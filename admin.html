@@ -1,0 +1,66 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ゲームソングプレイヤー</title><style>body{font:14px system-ui;background:#f3f5f8;color:#243044;margin:20px}h1{font-size:24px}section{background:white;border:1px solid #dbe1e9;border-radius:10px;padding:16px;margin:12px 0}button,input,select{font:inherit;padding:7px;border:1px solid #c6ceda;border-radius:5px}button{cursor:pointer;background:#e8effb}button:hover{background:#cdddf5}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}th{background:#e9eef5;position:sticky;top:0}th input{width:95%;box-sizing:border-box} .scroll{overflow:auto;max-height:55vh}.layout{display:grid;grid-template-columns:minmax(320px,1fr) minmax(280px,1fr);gap:16px}#player{max-width:100%}li{padding:5px}small{color:#53627a}@media(max-width:800px){.layout{grid-template-columns:1fr}}
+.layout{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}
+.layout>div{min-width:0}
+#player{display:block;width:100%;height:auto;aspect-ratio:16/9;max-width:100%;border:0}
+#now{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queue-scroll{height:340px;overflow:auto;margin-top:10px;border:1px solid #dbe1e9}
+.queue-scroll table{table-layout:fixed}
+.queue-scroll th,.queue-scroll td{overflow-wrap:anywhere}
+.queue-scroll th{z-index:1}
+.queue-scroll th:nth-child(1){width:35%}
+.queue-scroll th:nth-child(2){width:25%}
+.queue-scroll th:nth-child(3){width:20%}
+.queue-scroll th:nth-child(4){width:20%}
+.actions-cell{white-space:nowrap;width:1%}
+.actions-cell button+button{margin-left:4px}
+.queue-scroll .actions-cell button{padding:4px}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.queue-scroll{height:260px}}
+
+.scroll th:nth-child(1){width:7%;min-width:75px}
+.scroll th:nth-child(4){width:4%;min-width:42px}
+.scroll th:nth-child(1) input,.scroll th:nth-child(4) input{min-width:0;padding:4px}
+.queue-scroll tr.current-track td{background:#dbeafe;color:#164a91;font-weight:600}
+.queue-scroll tr.current-track td:first-child{box-shadow:inset 4px 0 #2563eb}
+.track-state{display:block;font-size:11px;color:#164a91}
+.queue-track{cursor:pointer}.queue-scroll tr:hover .queue-track{background:#edf4ff}.queue-track:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
+dialog{width:min(560px,85vw);border:1px solid #bbc6d6;border-radius:10px;padding:20px}dialog label{display:grid;grid-template-columns:100px 1fr;gap:8px;margin:8px 0}dialog input{min-width:0}dialog::backdrop{background:#0006}</style><body><h1>ゲームソング管理画面</h1><p>この画面の編集はブラウザ内の下書きです。公開するには songs.json を出力して GitHub にアップロードしてください。</p><p><a href="index.html">公開プレイヤーへ</a></p><section><input type="file" id="file" accept=".xlsx,.xls,.csv"><button id="import">追加インポート</button> <button id="export">Excel出力</button> <button id="publish">公開用JSON出力</button> <button id="loadpublic">公開データを読み込む</button> <button id="legacy">旧プレイヤーのデータを取り込む</button> <span id="status"></span><p><small>見出しで列を認識。空欄は既存値を維持します。データはこのブラウザに保存されます。</small></p></section><section class="layout"><div><h2 id="now">再生待機中</h2><div id="player"></div><p id="playstatus"></p></div><div><h2>再生キュー</h2><button id="start">先頭から再生</button> <button id="next">次の曲</button> <button id="clear">キューを空にする</button><span id="queueCount"></span><div class="queue-scroll"><table><thead><tr><th>ゲーム名</th><th>曲名</th><th>歌手名</th><th>操作</th></tr></thead><tbody id="queue"></tbody></table></div></div></section><section><input id="query" placeholder="全項目検索"> <button id="reset">絞り込み解除</button> <button id="addall">表示中の曲をキューに追加</button> <span id="count"></span><div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div></section><dialog id="editor"><h2>曲情報の編集</h2><form id="editform"><div id="fields"></div><button type="submit">保存</button> <button type="button" id="cancel">キャンセル</button></form></dialog><script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script>
+const $=x=>document.getElementById(x), cols=['発売日','ブランド名','ゲーム名','使用','曲名','歌手名','動画URL','開始秒','終了秒'], aliases={'ブランド':'ブランド名','ゲームタイトル':'ゲーム名','歌手':'歌手名'}, storage='erogeSongAdmin.v1';let songs=[],queue=[],queueCursor=-1,current=null,player,ready=false,active=false;try{songs=JSON.parse(localStorage.getItem(storage)||'[]');if(!Array.isArray(songs))songs=[]}catch(e){};const norm=x=>String(x??'').normalize('NFKC').trim().toLowerCase(), key=r=>['ブランド名','ゲーム名','曲名','歌手名'].map(c=>norm(r[c])).join('\u001f');function vid(s){try{let u=new URL(s),h=u.hostname.toLowerCase(),v=h==='youtu.be'?u.pathname.split('/')[1]:['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(h)?u.searchParams.get('v')||u.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]:null;return /^[\w-]{11}$/.test(v||'')?v:null}catch{return null}}function save(){try{localStorage.setItem(storage,JSON.stringify(songs));return true}catch(e){$('status').textContent='保存失敗：Excelに出力してください';return false}}function el(tag,text){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n}function btn(t,f){let b=el('button',t);b.onclick=f;return b}const displayCols=cols.slice(0,6);let filters={};let tr=el('tr');for(let c of displayCols){let th=el('th',c),i=el('input');i.placeholder='絞り込み';i.oninput=()=>{filters[c]=i.value;render()};i.dataset.col=c;th.append(el('br'),i);tr.append(th)}tr.append(el('th','操作'));$('head').append(tr);function visible(){return songs.filter(r=>cols.every(c=>norm(r[c]).includes(norm(filters[c])))&&cols.some(c=>norm(r[c]).includes(norm($('query').value))))}function render(){let a=visible();$('count').textContent=`${a.length} / ${songs.length} 曲`;$('rows').replaceChildren();for(let r of a){let t=el('tr');for(let c of displayCols){let d=el('td',r[c]??'');t.append(d)}let d=el('td');d.className='actions-cell';d.append(btn('再生',()=>{queueCursor=-1;play(r);renderQueue()}),btn('＋',()=>{queue.push(r);renderQueue()}),btn('編集',()=>edit(r)),btn('削除',()=>{if(confirm('削除しますか？ '+r['曲名'])){songs=songs.filter(x=>x!==r);save();render()}}));t.append(d);$('rows').append(t)}}$('query').oninput=render;$('reset').onclick=()=>{filters={};$('query').value='';document.querySelectorAll('th input').forEach(i=>i.value='');render()};$('import').onclick=async()=>{try{if(!window.XLSX)throw Error('Excelライブラリの読み込み失敗');let f=$('file').files[0];if(!f)throw Error('ファイルを選択してください');let w=XLSX.read(await f.arrayBuffer(),{type:'array'}), a=XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]],{header:1,defval:'',raw:false});let headers=(a.shift()||[]).map(x=>aliases[String(x).trim()]||String(x).trim());if(!headers.includes('ゲーム名')||!headers.includes('曲名'))throw Error('ゲーム名・曲名の見出しが必要です');let map=new Map(songs.map(r=>[key(r),r])),added=0,updated=0,skipped=0;for(let row of a){let r={};headers.forEach((c,i)=>{if(cols.includes(c))r[c]=String(row[i]??'').trim()});if(!r['ゲーム名']||!r['曲名']){skipped++;continue}if(r['動画URL']&&!vid(r['動画URL'])){skipped++;continue}let old=map.get(key(r));if(old){for(let c of cols)if(r[c]!==undefined&&r[c]!=='')old[c]=r[c];updated++}else{songs.push(r);map.set(key(r),r);added++}}if(save())$('status').textContent=`追加 ${added} / 更新 ${updated} / 除外 ${skipped}`;render()}catch(e){$('status').textContent=e.message}};$('export').onclick=()=>{if(!window.XLSX)return alert('Excelライブラリ未読込');let w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([cols,...songs.map(r=>cols.map(c=>r[c]??''))]),'楽曲');XLSX.writeFile(w,'eroge_songs.xlsx')};function renderQueue(){
+ const pane=document.querySelector('.queue-scroll'), scroll=pane.scrollTop;
+ $('queue').replaceChildren();$('queueCount').textContent=`　${queue.length} 曲`;
+ queue.forEach((r,i)=>{
+  let l=el('tr');
+  if(i===queueCursor&&!current?.detached){l.className='current-track';l.setAttribute('aria-current','true')}
+  for(let c of ['ゲーム名','曲名','歌手名']){
+   let d=el('td',r[c]??'');
+   d.className='queue-track';d.onclick=()=>playQueue(i);
+   if(c==='曲名'){d.tabIndex=0;d.setAttribute('role','button');d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();playQueue(i)}}}
+   if(c==='曲名'&&i===queueCursor&&!current?.detached)d.append(Object.assign(el('span',active?'▶ 再生中の曲':'選択中の曲'),{className:'track-state'}));
+   l.append(d)
+  }
+  let d=el('td');d.className='actions-cell';
+  d.append(btn('↑',()=>{if(i){[queue[i-1],queue[i]]=[queue[i],queue[i-1]];if(queueCursor===i)queueCursor=i-1;else if(queueCursor===i-1)queueCursor=i;renderQueue()}}),
+  btn('削除',()=>{queue.splice(i,1);if(i===queueCursor){queueCursor=i-1;if(current)current.detached=true}else if(i<queueCursor)queueCursor--;renderQueue()}));
+  l.append(d);$('queue').append(l)
+ });
+ pane.scrollTop=scroll;
+}
+$('addall').onclick=()=>{queue.push(...visible().filter(r=>vid(r['動画URL'])));renderQueue()};
+$('clear').onclick=()=>{queue=[];queueCursor=-1;renderQueue()};
+function playQueue(i){
+ active=false;
+ if(i>=0&&i<queue.length){
+  queueCursor=i;if(current)current.detached=false;play(queue[i]);renderQueue();
+  const pane=document.querySelector('.queue-scroll'), row=$('queue').children[i];
+  if(row){const top=row.getBoundingClientRect().top-pane.getBoundingClientRect().top;
+   if(top<35)pane.scrollTop+=top-35;else if(top+row.offsetHeight>pane.clientHeight)pane.scrollTop+=top+row.offsetHeight-pane.clientHeight;}
+ }else{if(ready)player.stopVideo();$('playstatus').textContent='キュー終了';renderQueue()}
+}
+function next(){playQueue(queueCursor+1)}
+$('next').onclick=next;$('start').onclick=()=>playQueue(0);
+function seconds(x){if(String(x??'').trim()==='')return null;let n=Number(x);return Number.isFinite(n)&&n>=0?n:NaN}function play(r){let id=vid(r['動画URL']),s=seconds(r['開始秒']),e=seconds(r['終了秒']);if(!id||Number.isNaN(s)||Number.isNaN(e)||(e!==null&&e<=(s??0))){$('playstatus').textContent='URLまたは再生区間が不正です。次の曲を選択してください。';return}if(!ready){$('playstatus').textContent='YouTubeプレイヤーの準備中です';return}current={r,end:e};active=true;$('now').textContent=[r['ゲーム名'],r['使用'],`『${r['曲名']||''}』`,r['歌手名']].filter(Boolean).join(' ');$('now').title=$('now').textContent;$('playstatus').textContent='再生中';let opts={videoId:id,startSeconds:s??0};if(e!==null)opts.endSeconds=e;player.loadVideoById(opts)}window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('player',{width:"100%",height:"100%",playerVars:{playsinline:1},events:{onReady:()=>{ready=true},onStateChange:e=>{if(active&&e.data===0)next()},onError:e=>{active=false;renderQueue();$('playstatus').textContent='再生不可（エラー '+e.data+'）。次の曲を選択してください。'}}})};setInterval(()=>{if(active&&ready&&current&&current.end!==null&&player.getPlayerState()===1&&player.getCurrentTime()>=current.end)next()},250);let editing=null;function edit(r){editing=r;$('fields').replaceChildren();for(const c of cols){let l=el('label',c),i=el('input');i.name=c;i.value=r[c]??'';l.append(i);$('fields').append(l)}$('editor').showModal()}
+$('cancel').onclick=()=>$('editor').close();$('editform').onsubmit=e=>{e.preventDefault();let r=Object.fromEntries(new FormData(e.target));if(!r['ゲーム名'].trim()||!r['曲名'].trim())return alert('ゲーム名と曲名は必須です');if(r['動画URL']&&!vid(r['動画URL']))return alert('YouTube URLを確認してください');let a=seconds(r['開始秒']),b=seconds(r['終了秒']);if(Number.isNaN(a)||Number.isNaN(b)||(b!==null&&b<=(a??0)))return alert('再生区間を確認してください');if(songs.some(x=>x!==editing&&key(x)===key(r)))return alert('同じ曲が登録されています');Object.assign(editing,r);save();render();renderQueue();$('editor').close()};
+$('publish').onclick=()=>{let u=URL.createObjectURL(new Blob([JSON.stringify(songs,null,2)],{type:'application/json'})),a=el('a');a.href=u;a.download='songs.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+function replaceData(a){if(!Array.isArray(a)||!a.every(r=>r&&typeof r==='object'&&r['ゲーム名']&&r['曲名']))throw Error('データ形式が不正です');if(songs.length&&!confirm('現在の下書き '+songs.length+' 曲を '+a.length+' 曲で置き換えますか？'))return;songs=a;save();render();$('status').textContent=songs.length+' 曲を読み込みました'}
+$('legacy').onclick=()=>{try{let a=localStorage.getItem('erogeSongPlayer.v2');if(!a)throw Error('旧データがありません。Excelから取り込んでください');replaceData(JSON.parse(a))}catch(e){alert(e.message)}};
+$('loadpublic').onclick=async()=>{try{let r=await fetch('songs.json',{cache:'no-cache'});if(!r.ok)throw Error('HTTP '+r.status);replaceData(await r.json())}catch(e){alert(e.message)}};
+render();renderQueue();</script><script src="https://www.youtube.com/iframe_api"></script></body></html>
