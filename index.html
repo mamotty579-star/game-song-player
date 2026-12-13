@@ -3,7 +3,7 @@
 .layout>div{min-width:0}
 #player{display:block;width:100%;height:auto;aspect-ratio:16/9;max-width:100%;border:0}
 #now{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.queue-scroll{height:340px;overflow:auto;margin-top:10px;border:1px solid #dbe1e9}
+.queue-scroll{height:340px;overflow:auto;overflow-anchor:none;margin-top:10px;border:1px solid #dbe1e9}
 .queue-scroll table{table-layout:fixed}
 .queue-scroll th,.queue-scroll td{overflow-wrap:anywhere}
 .queue-scroll th{z-index:1}
@@ -58,7 +58,7 @@ function renderQueue(){
 }
 $('addall').onclick=()=>{queue.push(...visible().filter(r=>vid(r['動画URL'])).map(song=>({song,error:null})));renderQueue()};
 $('clear').onclick=()=>{queue=[];visited.clear();queueCursor=-1;if(current)current.detached=true;renderQueue()};
-function playQueue(i){if(!ready){$('playstatus').textContent='YouTubeプレイヤーの準備中です';return}active=false;if(i>=0&&i<queue.length){queueCursor=i;let entry=queue[i];visited.add(entry);play(entry.song,entry);renderQueue();let pane=document.querySelector('.queue-scroll'),row=$('queue').children[i];if(row){let top=row.getBoundingClientRect().top-pane.getBoundingClientRect().top;if(top<35)pane.scrollTop+=top-35;else if(top+row.offsetHeight>pane.clientHeight)pane.scrollTop+=top+row.offsetHeight-pane.clientHeight}}else{attempt++;queueCursor=queue.length;current=null;if(ready)player.stopVideo();$('playstatus').textContent='キュー終了';renderQueue()}}
+function playQueue(i){if(!ready){$('playstatus').textContent='YouTubeプレイヤーの準備中です';return}active=false;if(i>=0&&i<queue.length){queueCursor=i;let entry=queue[i];visited.add(entry);play(entry.song,entry);renderQueue();let pane=document.querySelector('.queue-scroll'),row=$('queue').children[i];if(row){const header=pane.querySelector('thead');const headerHeight=header?header.getBoundingClientRect().height:0;const top=row.getBoundingClientRect().top-pane.getBoundingClientRect().top-pane.clientTop-headerHeight;pane.scrollTop=Math.max(0,Math.min(pane.scrollHeight-pane.clientHeight,pane.scrollTop+top))}}else{attempt++;queueCursor=queue.length;current=null;if(ready)player.stopVideo();$('playstatus').textContent='キュー終了';renderQueue()}}
 function next(){if(shuffle){let remaining=queue.map((e,i)=>visited.has(e)?-1:i).filter(i=>i>=0);playQueue(remaining.length?remaining[Math.floor(Math.random()*remaining.length)]:-1)}else playQueue(queueCursor+1)}
 $('next').onclick=next;$('start').onclick=()=>{visited.clear();if(shuffle)next();else playQueue(0)};
 function fail(reason){if(!current||!active)return;active=false;let token=attempt;if(current.entry)current.entry.error=reason;renderQueue();$('playstatus').textContent='再生不可：'+reason+'（自動スキップ）';setTimeout(()=>{if(token===attempt&&!active)next()},700)}
