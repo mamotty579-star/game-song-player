@@ -608,8 +608,8 @@ async function loadPublicLibrary() {
   try {
     if (location.protocol === "file:") throw Error("ローカル表示");
     const res = await fetch("songs.json", { cache: "no-cache", signal: AbortSignal.timeout(10000) });
-    if (!res.ok) throw Error("HTTP " + res.status);
-    const data = await res.json();
+    if (!res.ok && res.status !== 404) throw Error("HTTP " + res.status);
+    const data = res.status === 404 ? [] : await res.json();
     if (!Array.isArray(data) || data.some((r) => !r?.曲名)) throw Error("データ形式が不正です");
     publicSongs = normalizeRows(data);
   } catch (e) {
