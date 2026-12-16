@@ -123,6 +123,20 @@
   color: var(--warning);
   background: var(--warning-bg);
 }
+#rows .song .coverBtn svg {
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  background: var(--soft);
+  color: var(--accent);
+  stroke: currentColor;
+}
+#rows .coverBtn:hover svg,
+#rows .coverBtn:focus-visible svg,
+#rows .live .coverBtn svg {
+  background: var(--button);
+  color: white;
+}
 .editSong {
   color: var(--accent);
 }

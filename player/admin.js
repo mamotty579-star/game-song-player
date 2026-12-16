@@ -105,7 +105,6 @@ function applyDraft(rows, message) {
       current = null;
       queueCursor = -1;
       resumePoint = null;
-      $("playstatus").textContent = "再生待機中";
     } else current.r = replacement;
   }
   if (resumePoint && !queue.includes(resumePoint.entry)) resumePoint = null;

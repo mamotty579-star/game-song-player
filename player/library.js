@@ -383,7 +383,7 @@ function songRow(r) {
     live && active ? togglePlay() : single(r),
   );
   b.className = "coverBtn";
-  b.prepend(cover(r));
+  if (!management) b.prepend(cover(r));
   const info = trackInfo(r, false);
   info.firstChild.onclick = () => details(r);
   const row = div(
@@ -824,34 +824,4 @@ $("stats").onclick = () => {
   new ResizeObserver(apply).observe(layout);
   desktop.addEventListener("change", apply);
   apply();
-})();
-(() => {
-  const button = document.getElementById("nowFontSize"),
-    caption = button.parentElement,
-    sizes = [14, 16, 18, 21, 24, 28],
-    key = "gameSongPlayer.nowFontSize.v1";
-  let size = 21;
-  try {
-    const saved = Number(localStorage.getItem(key));
-    if (sizes.includes(saved)) size = saved;
-  } catch (e) {}
-  function apply() {
-    caption.style.setProperty("--now-font-size", size + "px");
-    button.title = "文字サイズを変更（現在 " + size + "px）";
-    button.setAttribute("aria-label", button.title);
-  }
-  apply();
-  button.addEventListener("click", () => {
-    size = sizes[(sizes.indexOf(size) + 1) % sizes.length];
-    apply();
-    try {
-      localStorage.setItem(key, String(size));
-    } catch (e) {}
-  });
-  window.addEventListener("storage", (e) => {
-    if (e.key === key && sizes.includes(Number(e.newValue))) {
-      size = Number(e.newValue);
-      apply();
-    }
-  });
 })();
