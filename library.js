@@ -1,4 +1,15 @@
+const management = document.body.hasAttribute("data-admin");
 const paths = {
+  edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
+  trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
+  download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
+  upload: "M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5",
+  sheet: "M5 2h10l5 5v15H5zM14 2v6h6M9 12l6 6m-6 0 6-6",
+  refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
+  check: "M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9ZM8 12l3 3 5-6",
+  help: "M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0M9 9a3 3 0 1 1 5 2.2c-1.7 1.1-2 1.4-2 2.8M12 17h.1",
+  expand: "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
+
   play: "M6 4v16l13-8Z",
   pause: "M6 5h4v14H6zm8 0h4v14h-4z",
   prev: "M5 5v14M19 5 8 12l11 7z",
@@ -124,7 +135,7 @@ for (const [id, dialog] of [
   ["terms", "legal"],
   ["playlistMenu", "playlistDialog"],
 ])
-  $(id).onclick = () => $(dialog).showModal();
+  if ($(id)) $(id).onclick = () => $(dialog).showModal();
 const isDemo = (r) => demoSongs.includes(r);
 const fields = {
   game: "ゲーム名",
@@ -139,9 +150,9 @@ let filters = { ...defaults },
   tab = "all",
   direction = -1,
   limit = 60,
-  smart = read("smart", []),
+  smart = read(management ? "smart.admin" : "smart", []),
   results = [];
-const colKey = "columns.index.v2",
+const colKey = management ? "columns.admin.v2" : "columns.index.v2",
   base = ["発売日", "ブランド名", "ゲーム名", "曲名", "歌手名"];
 const initialCols = [
   { order: base.slice(), shown: base.slice(2) },
@@ -177,7 +188,7 @@ function restoreCustom(data) {
       if (/^(seconds|\d{4}-\d{2})$/.test(k) && Number.isFinite(v)) m[k] = Math.max(m[k] || 0, v);
     write("metrics", m);
   }
-  write("smart", smart);
+  write(management ? "smart.admin" : "smart", smart);
 }
 function category(r) {
   return r.楽曲区分 || r.使用 || "";
@@ -189,9 +200,10 @@ function tags(r) {
     .filter(Boolean);
 }
 function demoMode() {
-  return !publicSongs.length && !personalSongs.length;
+  return !management && !publicSongs.length && !personalSongs.length;
 }
 function pool() {
+  if (management) return adminPool(filters.source);
   if (filters.source === "demo") return demoSongs;
   if (filters.source === "public") return publicSongs;
   if (filters.source === "personal") return personalSongs;
@@ -225,17 +237,18 @@ function visible() {
     return !x || !y ? Number(!x) - Number(!y) : direction * collator.compare(x, y);
   });
 }
+function toggleFavorite(r) {
+  const k = key(r);
+  refreshPrefs();
+  if (favorites.has(k)) favorites.delete(k);
+  else favorites.add(k);
+  savePrefs();
+  render();
+  renderQueue();
+}
 function favoriteStar(r) {
-  const k = key(r),
-    on = favorites.has(k),
-    b = ib("star", r.曲名 + " をお気に入り" + (on ? "から解除" : "に追加"), () => {
-      refreshPrefs();
-      if (favorites.has(k)) favorites.delete(k);
-      else favorites.add(k);
-      savePrefs();
-      render();
-      renderQueue();
-    });
+  const on = favorites.has(key(r)),
+    b = ib("star", r.曲名 + " をお気に入り" + (on ? "から解除" : "に追加"), () => toggleFavorite(r));
   b.className = "star";
   b.setAttribute("aria-pressed", on);
   return b;
@@ -309,6 +322,7 @@ function details(r) {
       d.close();
     }),
   );
+  if (management) addAdminActions(d, r);
   if (isPersonal(r))
     d.append(
       action("曲を編集", () => {
@@ -379,10 +393,12 @@ function songRow(r) {
     ib("plus", "キューの末尾に追加", () => enqueue([r])),
     ib("more", "曲の詳細・次に再生", () => details(r)),
   );
+  if (management) decorateAdminRow(row, r);
   return row;
 }
 function render() {
   results = visible();
+  if (management) updateAdminControls();
   const grouped = tab === "works",
     items = grouped ? groupBy(results, "ゲーム名") : results;
   $("count").textContent = grouped ? items.length + "作品" : items.length + "曲";
@@ -516,7 +532,7 @@ $("smart").onclick = () => {
           ib("close", "条件を削除", () => {
             if (confirm("「" + s.name + "」を削除しますか？")) {
               smart = smart.filter((t) => t !== s);
-              write("smart", smart);
+              write(management ? "smart.admin" : "smart", smart);
               paint();
             }
           }),
@@ -535,7 +551,7 @@ $("smart").onclick = () => {
         query: $("query").value,
         fav: tab === "favoriteFilter",
       });
-      write("smart", smart);
+      write(management ? "smart.admin" : "smart", smart);
       paint();
     }),
     menu,
@@ -690,7 +706,7 @@ $("stats").onclick = () => {
         " / " +
         all.length +
         " 曲を再生（" +
-        Math.round((played * 100) / all.length) +
+        Math.round((played * 100) / Math.max(1, all.length)) +
         "%）",
     ),
   );

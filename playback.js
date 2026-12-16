@@ -1,5 +1,7 @@
 const audio = new Audio(),
-  queueStore = "gameSongPlayer.queue.public.v1";
+  queueStore = document.body.hasAttribute("data-admin")
+    ? "gameSongPlayer.queue.admin.v1"
+    : "gameSongPlayer.queue.public.v1";
 let unresolvedQueue = false;
 let visited = new Set(),
   repeat = 0,
@@ -549,9 +551,7 @@ setInterval(() => {
     $("duration").textContent = time(n);
   } else if (current.end !== null && position() >= current.end) next(true);
 }, 250);
-async function init() {
-  document.querySelector("main").inert = true;
-  $("playstatus").textContent = "ライブラリを読み込み中…";
+async function loadPublicLibrary() {
   initPersonal();
   try {
     if (location.protocol === "file:") throw Error("ローカル表示");
@@ -563,9 +563,15 @@ async function init() {
   } catch (e) {
     $("status").textContent = "公開曲を読み込めません（" + e.message + "）";
   }
+  mergePersonal();
+}
+async function init() {
+  document.querySelector("main").inert = true;
+  $("playstatus").textContent = "ライブラリを読み込み中…";
+  if (document.body.hasAttribute("data-admin")) await initAdmin();
+  else await loadPublicLibrary();
   document.querySelector("main").inert = false;
   $("playstatus").textContent = "再生待機中";
-  mergePersonal();
   migratePlaylists();
   restoreQueueState();
   initialized = true;
