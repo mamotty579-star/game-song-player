@@ -636,7 +636,7 @@ $("settings").onclick = () => {
     panel.replaceChildren();
     columns.forEach(({ order, shown }, i) => {
       const section = el("section");
-      section.append(el("h3", i === 0 ? "再生キュー" : management ? "楽曲管理" : "ライブラリ"));
+      section.append(el("h3", i === 0 ? "再生キュー" : "ライブラリ"));
       panel.append(section);
       order.forEach((col, j) => {
         const l = el("label", col),
