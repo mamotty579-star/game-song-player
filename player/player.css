@@ -395,6 +395,7 @@ aside {
   flex-wrap: wrap;
 }
 #personalAdd,
+#radio,
 #filter,
 dialog .row > button,
 #editQueue button {
@@ -430,7 +431,7 @@ dialog .row > button,
   border-bottom: 1px solid var(--line);
   gap: 18px;
 }
-.tabs button {
+.tabs button:not(:where(#radio)) {
   min-height: 44px;
   border-radius: 0;
   border-bottom: 3px solid transparent;
