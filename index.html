@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=deck2" />
+    <link rel="stylesheet" href="player.css?v=4" />
   </head>
   <body>
     <header>
@@ -29,11 +29,7 @@
             <div id="video" hidden><div id="player"></div></div>
           </div>
           <div class="caption">
-            <div>
-              <small id="playstatus" role="status">再生待機中</small>
-              <h2 id="now">曲を選んでください</h2>
-              <div id="credits"></div>
-            </div>
+            <div id="credits" aria-live="polite" aria-atomic="true">曲を選んでください</div>
             <button id="starNow" title="お気に入り" data-icon="star"></button>
           </div>
           <div id="progress" hidden>
@@ -59,7 +55,6 @@
             <button id="sleep" data-icon="clock">タイマー</button
             ><time id="realClock" aria-label="現在時刻"></time
             ><button id="playerFullscreen" data-icon="expand" title="全画面表示"></button
-            ><button id="nowFontSize" title="曲名の文字サイズ">Aa</button
             ><button id="theaterToggle" data-icon="screen" title="シアターモード"></button>
           </div>
         </section>
@@ -203,7 +198,7 @@
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
     <script src="library-data.js"></script>
-    <script src="library.js?v=deck2"></script>
-    <script src="playback.js?v=3"></script>
+    <script src="library.js?v=4"></script>
+    <script src="playback.js?v=4"></script>
   </body>
 </html>

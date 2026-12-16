@@ -50,7 +50,7 @@ function saveQueueState() {
       }),
     );
   } catch {
-    $("playstatus").textContent = "キュー保存失敗";
+    notify("キュー保存失敗");
   }
 }
 function restoreQueueState() {
@@ -66,13 +66,9 @@ function restoreQueueState() {
         resumePoint = { entry: queue[queueCursor], pos: a.pos };
       repeat = a.one ? 2 : a.repeat ? 1 : 0;
       visited = new Set((a.visited || []).map((i) => entries[i]).filter(Boolean));
-      if (queue.length)
-        $("playstatus").textContent = resumePoint
-          ? "前回の続きから再生できます"
-          : "キューを復元しました";
     }
   } catch {
-    $("playstatus").textContent = "キューを復元できませんでした";
+    notify("キューを復元できませんでした");
   }
 }
 function rememberQueue() {
@@ -121,7 +117,6 @@ function replaceQueue(rows, autoplay) {
   queue = rows.map((song) => ({ song }));
   if (autoplay) playQueue(0);
   else {
-    $("playstatus").textContent = "再生待機中";
     renderQueue();
     render();
   }
@@ -164,16 +159,14 @@ $("dedupe").onclick = () => {
 };
 function updateDeck() {
   const r = current?.r || resumePoint?.entry.song || queue[0]?.song || results[0];
-  $("now").textContent = r?.曲名 || "曲を選んでください";
-  const credits = $("credits");
-  credits.textContent = r ? [r.ゲーム名, category(r), r.歌手名].filter(Boolean).join(" ・ ") : "";
   const year = String(r?.発売日 ?? "").match(/^[1-9][0-9]{3}/)?.[0];
-  if (r?.ブランド名 || year) {
-    const release = div("release");
-    if (r.ブランド名) release.append(el("span", r.ブランド名));
-    if (year) release.append(el("span", year + "年発売"));
-    credits.append(release);
-  }
+  const caption = r
+    ? [r.ブランド名, r.ゲーム名, r.曲名, r.歌手名, year && year + "年"]
+        .map((value) => String(value ?? "").trim())
+        .filter(Boolean)
+        .join("｜")
+    : "曲を選んでください";
+  if ($("credits").textContent !== caption) $("credits").textContent = caption;
   const art = r ? artwork(r) : 0;
   if ($("scene").dataset.art !== String(art)) {
     landscape($("scene"), art);
@@ -293,7 +286,6 @@ function playQueue(i) {
     current = null;
     queueCursor = -1;
     visited.clear();
-    $("playstatus").textContent = "キュー終了";
     render();
     renderQueue();
     return;
@@ -324,7 +316,7 @@ function fail(reason) {
   active = false;
   playing = false;
   if (current.entry) current.entry.error = reason;
-  $("playstatus").textContent = "再生不可 ・ " + reason;
+  notify("再生不可 ・ " + reason);
   renderQueue();
   render();
   if (current.entry && (queueCursor + 1 < queue.length || repeat === 1) && queue.some((e) => !e.error))
@@ -344,14 +336,12 @@ function loaded() {
   playing = true;
   progressTime = performance.now();
   if (current.entry) current.entry.error = null;
-  $("playstatus").textContent = "再生中";
   renderQueue();
   render();
 }
 function paused() {
   if (!active) return;
   playing = false;
-  $("playstatus").textContent = "一時停止中";
   renderQueue();
   render();
 }
@@ -381,7 +371,7 @@ function youtube() {
             if (!current?.demo) fail("YouTube エラー " + e.data);
           },
           onAutoplayBlocked: () => {
-            if (!current?.demo) $("playstatus").textContent = "動画内の再生ボタンを押してください";
+            if (!current?.demo) notify("動画内の再生ボタンを押してください");
           },
         },
       });
@@ -421,7 +411,6 @@ async function play(r, entry) {
   resumePoint = null;
   current = { r, entry, demo, end };
   active = true;
-  $("playstatus").textContent = "再生準備中";
   renderQueue();
   render();
   if (!demo && mobile.matches) $("deck").scrollIntoView({ block: "start" });
@@ -619,11 +608,9 @@ async function loadPublicLibrary() {
 }
 async function init() {
   document.querySelector("main").inert = true;
-  $("playstatus").textContent = "ライブラリを読み込み中…";
   if (document.body.hasAttribute("data-admin")) await initAdmin();
   else await loadPublicLibrary();
   document.querySelector("main").inert = false;
-  $("playstatus").textContent = "再生待機中";
   migratePlaylists();
   restoreQueueState();
   initialized = true;

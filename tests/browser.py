@@ -128,16 +128,19 @@ with sync_playwright() as pw:
     print('mobile passed')
     rows = [{'曲ID': 'A' + str(i), '発売日': '2002', '曲名': '目を閉じた時に見えた長い長い物語 ' + str(i), '曲名カナ': 'メヲトジタ', 'ゲーム名': '旅の夜明けと夕暮れの果てに ～消えた町の物語～', 'タグ': '泣き曲, 夜', '歌手名': 'テスト', '動画URL': 'https://youtu.be/abcdefghijk', '開始秒': '12', '終了秒': '80'} for i in range(1000)]
     rows[-1]['ブランド名'] = 'テストブランド'
+    expected = '｜'.join([rows[-1][k] for k in ('ブランド名', 'ゲーム名', '曲名', '歌手名')] + ['2002年'])
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60
     p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript', body='window.YT={Player:class {\n constructor(el,o){this.events=o.events;setTimeout(o.events.onReady,10)}\n loadVideoById(opts){window.args=opts;this.events.onStateChange({data:1})}\n stopVideo(){} getCurrentTime(){return 22} pauseVideo(){this.events.onStateChange({data:2})} playVideo(){this.events.onStateChange({data:1})}\n }};window.onYouTubeIframeAPIReady()'))
     p.fill('#query', 'めをとじた 999')
     p.wait_for_function('results.length===1')
+    assert p.locator('#rows .coverBtn img').count() == 1
     click('#rows .coverBtn')
     p.wait_for_function('isPlaying()')
     assert p.evaluate('args.startSeconds===12&&args.endSeconds===80')
-    assert p.locator('#credits .release span').all_text_contents() == ['テストブランド', '2002年発売']
+    assert p.locator('#playstatus, #nowFontSize').count() == 0
+    assert p.inner_text('#credits') == expected
     click('#start')
     click('#start')
     click('#reset')
@@ -165,8 +168,15 @@ with sync_playwright() as pw:
     print('desktop and mocked YouTube passed')
     p.goto(url + 'admin.html', wait_until='domcontentloaded', timeout=30000)
     p.wait_for_function('initialized && songs.length === 1000')
-    assert p.locator('#credits .release span').all_text_contents() == ['テストブランド', '2002年発売']
+    assert p.locator('#playstatus, #nowFontSize').count() == 0
+    assert p.inner_text('#credits') == expected
     assert p.evaluate("cols.includes('タグ')&&cols.includes('楽曲区分')")
+    assert p.locator('#rows .coverBtn img').count() == 0
+    click('#rows .coverBtn')
+    p.wait_for_function('isPlaying()')
+    click('#rows .coverBtn')
+    p.wait_for_function('!isPlaying()')
+    assert p.inner_text('#credits') == expected
     click('#rows button[title="キューの末尾に追加"]')
     click('#rows .editSong')
     p.fill('#fields [name="曲名"]', '下書きテスト')
@@ -177,6 +187,8 @@ with sync_playwright() as pw:
     p.wait_for_function('initialized')
     p.set_viewport_size({'width': 390, 'height': 844})
     p.select_option('#visibility', 'private')
+    icon = p.locator('#rows .coverBtn svg').bounding_box()
+    assert icon['width'] == icon['height'] >= 28
     assert p.evaluate('results.length === 1 && results[0].曲名 === "下書きテスト"')
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
     with p.expect_download() as info:
