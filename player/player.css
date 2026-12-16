@@ -469,8 +469,7 @@ dialog .row > button,
   color: var(--text);
   background: var(--panel);
 }
-.song,
-.work {
+.song {
   width: 100%;
   padding: 12px 0;
   border-top: 1px solid var(--line);
@@ -485,17 +484,11 @@ dialog .row > button,
 .song.live strong {
   color: var(--accent);
 }
-.cover,
 .coverBtn {
   width: 54px;
   height: 54px;
   border-radius: 9px;
-  display: block;
-  object-fit: cover;
-  image-rendering: pixelated;
   flex: none;
-}
-.coverBtn {
   display: grid;
   place-items: center;
   padding: 0 !important;
@@ -574,15 +567,47 @@ dialog .row > button,
 .meta .releaseYear {
   font-size: 11px;
 }
-.work {
-  display: flex;
-  gap: 14px;
-  text-align: left;
-  border-radius: 0;
+.songGroup + .songGroup {
+  margin-top: 12px;
 }
-.work strong,
-.work small {
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  background: var(--bg);
+  border-radius: 10px;
+}
+.groupHead > button {
+  color: var(--accent);
+  min-height: 40px;
+}
+.groupHead .groupToggle {
+  flex: 1;
+  text-align: left;
+  padding: 5px;
+  color: var(--text);
+}
+.groupToggle > svg {
+  width: 16px;
+  color: var(--muted);
+}
+.groupToggle[aria-expanded="false"] > svg {
+  transform: rotate(-90deg);
+}
+.groupLabel {
+  flex: 1;
+  min-width: 0;
+}
+.groupLabel small {
   display: block;
+  font-weight: normal;
+}
+.groupToggle > small {
+  white-space: nowrap;
+}
+.groupHead + .song {
+  border-top: 0;
 }
 #more {
   display: block;
@@ -851,7 +876,6 @@ dialog:has(.settings) {
     gap: 0;
     padding: 10px 0;
   }
-  .cover,
   .coverBtn {
     width: 43px;
     height: 43px;
@@ -910,7 +934,6 @@ dialog:has(.settings) {
   #rows .song {
     grid-template-columns: 42px minmax(0, 1fr) repeat(3, 35px);
   }
-  .cover,
   .coverBtn {
     width: 40px;
     height: 40px;
@@ -926,7 +949,6 @@ dialog:has(.settings) {
   #rows .song {
     grid-template-columns: 36px minmax(0, 1fr) repeat(3, 32px);
   }
-  .cover,
   .coverBtn {
     width: 34px;
     height: 36px;
@@ -943,6 +965,18 @@ dialog:has(.settings) {
   .fields,
   .personal-dialog[open] {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 400px) {
+  #library .tabs {
+    gap: 2px;
+  }
+  #library .tabs button {
+    font-size: 12px;
+    padding-inline: 0;
+  }
+  #library .tabs :is(#radio, #smart) {
+    padding-inline: 4px;
   }
 }
 #library.showQueue :is(.listTools, #notice, #rows, #more) {

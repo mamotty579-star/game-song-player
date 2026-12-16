@@ -31,6 +31,7 @@ const paths = {
   listPlus: "M3 5h16M3 11h10M3 17h7m8-4v8m-4-4h8",
   more: "M4 12h.3m7.7 0h.3m7.7 0h.3",
   folder: "M2 5h8l2 3h10v12H2Z",
+  chevron: "m6 9 6 6 6-6",
   down: "M12 4v16m-6-6 6 6 6-6",
   up: "M12 20V4m-6 6 6-6 6 6",
   screen: "M2 5h20v14H2z",
@@ -271,21 +272,19 @@ function favoriteStar(r) {
 function groupBy(rows, c) {
   const groups = new Map();
   for (const r of rows) {
-    const k = JSON.stringify([norm(r[c]), c === "ゲーム名" ? norm(r.ブランド名) : ""]);
+    const k = JSON.stringify([c, norm(r[c]), c === "ゲーム名" ? norm(r.ブランド名) : ""]);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
-  return [...groups.values()];
+  return groups;
 }
-function related(r, c = "ゲーム名", subset) {
-  const rows =
-    subset ||
-    songs.filter(
-      (s) =>
-        isDemo(r) === isDemo(s) &&
-        norm(s[c]) === norm(r[c]) &&
-        (c !== "ゲーム名" || norm(r.ブランド名) === norm(s.ブランド名)),
-    );
+function related(r, c = "ゲーム名") {
+  const rows = songs.filter(
+    (s) =>
+      isDemo(r) === isDemo(s) &&
+      norm(s[c]) === norm(r[c]) &&
+      (c !== "ゲーム名" || norm(r.ブランド名) === norm(s.ブランド名)),
+  );
   const d = modal(r[c] || "未設定");
   if (c === "ゲーム名") d.append(el("p", [r.ブランド名, r.発売日].filter(Boolean).join(" ・ ")));
   d.append(
@@ -350,30 +349,6 @@ function details(r) {
       }),
     );
 }
-function artwork(r) {
-  const n = isDemo(r)
-    ? demoSongs.indexOf(r)
-    : [...String(r.ゲーム名 || r.曲名)].reduce((a, c) => a + c.charCodeAt(0), 0) % 8;
-  return n;
-}
-const covers = new Map();
-function artFilter(n) {
-  return "hue-rotate(" + [0, 77, -60, -110, 35, -157, 116, 166][n % 8] + "deg)";
-}
-function cover(r) {
-  const n = artwork(r);
-  if (!covers.has(n)) {
-    const canvas = el("canvas");
-    landscape(canvas, n);
-    covers.set(n, canvas.toDataURL());
-  }
-  const img = el("img");
-  img.src = covers.get(n);
-  img.style.filter = artFilter(n);
-  img.alt = "";
-  img.className = "cover";
-  return img;
-}
 function trackInfo(r, q) {
   const conf = columns[q ? 0 : 1];
   const visible = conf.order.filter((c) => conf.shown.includes(c));
@@ -427,12 +402,40 @@ function songRow(r) {
   if (management) decorateAdminRow(row, r);
   return row;
 }
+const libraryTabs = ["all", "favoriteFilter", "brands", "works"];
+const collapsedGroups = new Set();
+function songGroup(column, id, rows, index) {
+  const first = rows[0];
+  const name = String(first[column] ?? "").trim() || column + "未設定";
+  const label = column === "ゲーム名" && first.ブランド名 ? name + "（" + first.ブランド名 + "）" : name;
+  const expanded = !collapsedGroups.has(id);
+  const section = el("section");
+  section.className = "songGroup";
+  const toggle = btn("", () => {
+    if (expanded) collapsedGroups.add(id);
+    else collapsedGroups.delete(id);
+    render();
+    $("rows").children[index]?.querySelector(".groupToggle")?.focus({ preventScroll: true });
+  });
+  toggle.className = "groupToggle";
+  toggle.setAttribute("aria-expanded", expanded);
+  const heading = div("groupLabel", el("strong", name));
+  if (column === "ゲーム名" && first.ブランド名) heading.append(el("small", first.ブランド名));
+  toggle.append(icon("chevron"), heading, el("small", rows.length + "曲"));
+  const play = ib("play", label + " を全曲再生", () => replaceQueue(rows, true));
+  const add = ib("listPlus", label + " をまとめてキューに追加", () => enqueue(rows));
+  section.append(div("groupHead", toggle, play, add));
+  return section;
+}
 function render() {
-  results = visible();
+  const matches = visible();
+  const column = tab === "works" ? "ゲーム名" : tab === "brands" ? "ブランド名" : null;
+  const groups = column && groupBy(matches, column);
+  results = groups ? [...groups.values()].flat() : matches;
   if (management) updateAdminControls();
-  const grouped = tab === "works",
-    items = grouped ? groupBy(results, "ゲーム名") : results;
-  $("count").textContent = grouped ? items.length + "作品" : items.length + "曲";
+  $("count").textContent = groups
+    ? groups.size + (tab === "works" ? "作品" : "ブランド")
+    : results.length + "曲";
   const filtered = Object.keys(defaults).some((k) => filters[k] !== defaults[k]);
   $("filter").setAttribute("aria-pressed", filtered);
   $("reset").hidden = !filtered && !$("query").value;
@@ -443,37 +446,41 @@ function render() {
       : "";
   const list = $("rows");
   list.replaceChildren();
-  if (!items.length)
+  if (!results.length)
     list.append(
       div(
         "empty",
         tab === "favoriteFilter" ? "☆ を押すとお気に入りに登録できます" : "該当する曲がありません",
       ),
     );
-  for (const item of items.slice(0, limit)) {
-    if (grouped) {
-      const r = item[0],
-        b = btn("", () => related(r, "ゲーム名", item));
-      b.className = "work";
-      b.append(
-        cover(r),
-        div("trackInfo", el("strong", r.ゲーム名 || "ゲーム名未設定"), el("small", r.ブランド名 || "")),
-        el("span", item.length + "曲　›"),
-      );
-      list.append(b);
-    } else list.append(songRow(item));
+  if (!groups) {
+    for (const r of results.slice(0, limit)) list.append(songRow(r));
+    $("more").hidden = results.length <= limit;
+    return;
   }
-  $("more").hidden = items.length <= limit;
+  let remaining = limit;
+  for (const [id, rows] of groups) {
+    const collapsed = collapsedGroups.has(id);
+    if (remaining > 0) {
+      const section = songGroup(column, id, rows, list.childElementCount);
+      if (!collapsed) {
+        for (const r of rows.slice(0, remaining)) section.append(songRow(r));
+      }
+      list.append(section);
+    }
+    remaining -= collapsed ? 1 : rows.length;
+  }
+  $("more").hidden = remaining >= 0;
 }
 function refresh() {
   limit = 60;
+  collapsedGroups.clear();
   render();
   if (!current && !queue.length) updateDeck();
 }
 function setTab(t) {
-  showMobileQueue(false);
   tab = t;
-  for (const id of ["all", "favoriteFilter", "works"]) $(id).setAttribute("aria-pressed", id === t);
+  showMobileQueue(false);
   refresh();
 }
 const mobile = matchMedia("(max-width:980px)");
@@ -483,12 +490,11 @@ function showMobileQueue(open) {
   else document.querySelector("aside").append(q);
   $("library").classList.toggle("showQueue", open && mobile.matches);
   $("mobileQueue").setAttribute("aria-pressed", open && mobile.matches);
-  for (const id of ["all", "favoriteFilter", "works"])
-    $(id).setAttribute("aria-pressed", !open && tab === id);
+  for (const id of libraryTabs) $(id).setAttribute("aria-pressed", !open && tab === id);
 }
 mobile.onchange = () => showMobileQueue(false);
 $("mobileQueue").onclick = () => showMobileQueue(true);
-for (const id of ["all", "favoriteFilter", "works"]) $(id).onclick = () => setTab(id);
+for (const id of libraryTabs) $(id).onclick = () => setTab(id);
 $("more").onclick = () => {
   limit += 60;
   render();
@@ -541,7 +547,11 @@ $("reset").onclick = () => {
   setTab("all");
 };
 $("filterClear").onclick = () => fill(defaults);
-$("addall").onclick = () => enqueue(visible());
+$("addall").onclick = () => {
+  clearTimeout(delay);
+  render();
+  enqueue(results);
+};
 $("smart").onclick = () => {
   const d = modal("スマートプレイリスト");
   d.append(
