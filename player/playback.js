@@ -157,16 +157,32 @@ $("dedupe").onclick = () => {
   if (!queueSelection.size) return notify("重複はありません");
   $("deleteSelectedQueue").onclick();
 };
+function updateCredits(r) {
+  const credits = $("credits");
+  const fields = r
+    ? [
+        ["🏢", r.ブランド名],
+        ["🎮", r.ゲーム名],
+        ["♫", r.曲名],
+        ["🎤", r.歌手名],
+        ["📅", releaseYear(r)],
+      ]
+    : [];
+  const parts = fields.flatMap(([icon, value]) => {
+    const text = String(value ?? "").trim();
+    return text ? [icon + text] : [];
+  });
+  if (!parts.length) parts.push("曲を選んでください");
+  if (credits.textContent === parts.join("　")) return;
+  credits.replaceChildren();
+  parts.forEach((text, i) => {
+    if (i) credits.append("　");
+    credits.append(el("span", text));
+  });
+}
 function updateDeck() {
   const r = current?.r || resumePoint?.entry.song || queue[0]?.song || results[0];
-  const year = String(r?.発売日 ?? "").match(/^[1-9][0-9]{3}/)?.[0];
-  const caption = r
-    ? [r.ブランド名, r.ゲーム名, r.曲名, r.歌手名, year && year + "年"]
-        .map((value) => String(value ?? "").trim())
-        .filter(Boolean)
-        .join("｜")
-    : "曲を選んでください";
-  if ($("credits").textContent !== caption) $("credits").textContent = caption;
+  updateCredits(r);
   $("video").hidden = !(current && !current.demo && active);
   $("progress").hidden = !current?.demo;
   const star = $("starNow");
