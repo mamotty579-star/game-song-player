@@ -640,27 +640,3 @@ $("publish").onclick = () => {
     XLSX.writeFile(w, "playability_check.xlsx");
   };
 })();
-const clock = $("realClock");
-function showTime() {
-  clock.textContent = new Date().toLocaleTimeString("ja-JP", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-showTime();
-setInterval(showTime, 1000);
-$("playerFullscreen").onclick = async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else if ($("deck").requestFullscreen) await $("deck").requestFullscreen();
-    else throw Error("このブラウザは全画面表示に対応していません");
-  } catch (e) {
-    notify(e.message);
-  }
-};
-document.addEventListener("fullscreenchange", () => {
-  const active = document.fullscreenElement === $("deck");
-  mark($("playerFullscreen"), "expand", active ? "全画面表示を終了" : "全画面表示");
-  $("playerFullscreen").setAttribute("aria-pressed", active);
-});

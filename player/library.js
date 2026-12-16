@@ -8,6 +8,7 @@ const paths = {
   refresh: "M20 10a8 8 0 1 0-1 7M20 4v6h-6",
   check: "M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9ZM8 12l3 3 5-6",
   help: "M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0M9 9a3 3 0 1 1 5 2.2c-1.7 1.1-2 1.4-2 2.8M12 17h.1",
+  collapse: "M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6",
   expand: "M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6",
 
   play: "M6 4v16l13-8Z",

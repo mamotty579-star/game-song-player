@@ -165,7 +165,15 @@ $("dedupe").onclick = () => {
 function updateDeck() {
   const r = current?.r || resumePoint?.entry.song || queue[0]?.song || results[0];
   $("now").textContent = r?.曲名 || "曲を選んでください";
-  $("credits").textContent = r ? [r.ゲーム名, category(r), r.歌手名].filter(Boolean).join(" ・ ") : "";
+  const credits = $("credits");
+  credits.textContent = r ? [r.ゲーム名, category(r), r.歌手名].filter(Boolean).join(" ・ ") : "";
+  const year = String(r?.発売日 ?? "").match(/^[1-9][0-9]{3}/)?.[0];
+  if (r?.ブランド名 || year) {
+    const release = div("release");
+    if (r.ブランド名) release.append(el("span", r.ブランド名));
+    if (year) release.append(el("span", year + "年発売"));
+    credits.append(release);
+  }
   const art = r ? artwork(r) : 0;
   if ($("scene").dataset.art !== String(art)) {
     landscape($("scene"), art);
@@ -494,7 +502,47 @@ function updateSleep() {
     ? "残り " + Math.ceil((sleepEnd - Date.now()) / 60000) + "分"
     : "タイマー";
 }
+const clockFormat = new Intl.DateTimeFormat("ja-JP", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+function showTime() {
+  const time = clockFormat.format(new Date());
+  if ($("realClock").textContent !== time) $("realClock").textContent = time;
+}
+showTime();
+setInterval(showTime, 1000);
+document.addEventListener("visibilitychange", showTime);
+
+const deck = $("deck");
+const fullscreenButton = $("playerFullscreen");
+function updateFullscreen() {
+  const on = document.fullscreenElement === deck || deck.classList.contains("windowFill");
+  deck.classList.toggle("expanded", on);
+  mark(fullscreenButton, on ? "collapse" : "expand", on ? "全画面表示を終了" : "全画面表示");
+  fullscreenButton.setAttribute("aria-pressed", on);
+}
+document.addEventListener("fullscreenchange", updateFullscreen);
+fullscreenButton.onclick = async () => {
+  if (deck.classList.contains("windowFill")) {
+    deck.classList.remove("windowFill");
+    updateFullscreen();
+  } else if (document.fullscreenElement === deck) {
+    await document.exitFullscreen();
+  } else {
+    // 要素の全画面表示に対応しない端末ではブラウザの表示領域まで広げる。
+    try {
+      await deck.requestFullscreen();
+    } catch {
+      deck.classList.add("windowFill");
+    }
+    updateFullscreen();
+  }
+};
+updateFullscreen();
 $("theaterToggle").onclick = () => {
+  if (deck.classList.contains("expanded")) return;
   const on = document.body.classList.toggle("theater");
   $("theaterToggle").setAttribute("aria-pressed", on);
   if (on) {
@@ -516,7 +564,11 @@ document.addEventListener("keydown", (e) => {
   const b = { " ": "start", ArrowLeft: "prev", ArrowRight: "next", r: "repeat", f: "theaterToggle" }[
     e.key
   ];
-  if (e.key === "/") {
+  if (e.key === "Escape" && deck.classList.contains("expanded")) {
+    if (deck.classList.contains("windowFill")) fullscreenButton.click();
+    return;
+  }
+  if (e.key === "/" && !deck.classList.contains("expanded")) {
     e.preventDefault();
     $("query").focus();
   }
