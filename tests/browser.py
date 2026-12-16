@@ -1,0 +1,151 @@
+"""Chromium smoke tests for the static player. No external account or YouTube API required."""
+from playwright.sync_api import sync_playwright
+import json, shutil
+from pathlib import Path
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from threading import Thread
+root = Path(__file__).resolve().parents[1]
+server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+Thread(target=server.serve_forever, daemon=True).start()
+url = 'http://127.0.0.1:%s/' % server.server_port
+errors = []
+with sync_playwright() as pw:
+    b = pw.chromium.launch(executable_path=shutil.which('chromium'))
+
+    def create(w, rows=None):
+        p = b.new_page(viewport={'width': w, 'height': 880}, locale='ja-JP')
+        p.set_default_timeout(10000)
+        p.on('pageerror', lambda e: (errors.append(e), print('ERR', e, e.stack)))
+        p.on('dialog', lambda d: d.accept('条件A') if d.type == 'prompt' else d.accept())
+        if rows != None:
+            p.route('**/songs.json', lambda r: r.fulfill(json=rows))
+        if rows is None:
+            p.route('**/songs.json', lambda r: r.fulfill(json=[]))
+        p.route('**/iframe_api', lambda r: r.abort())
+        p.route('https://**/*xlsx*', lambda r: r.abort())
+        p.goto(url)
+        p.wait_for_function('initialized')
+        return p
+    p = create(390)
+    click = p.click
+    click('#theme')
+    click('#rows .star')
+    click('#favoriteFilter')
+    assert p.locator('#rows .song').count() == 1
+    click('#works')
+    click('.work')
+    click('dialog[open] .row button')
+    p.wait_for_function('audio.currentTime>0')
+    click('#mobileQueue')
+    assert p.locator('#queue .song').count() == 2
+    click('#queue .song button[title="キューから削除"]')
+    click('#toast button')
+    assert p.locator('#queue .song').count() == 2
+    click('#next')
+    p.wait_for_function('queueCursor===1 && isPlaying()')
+    click('#prev')
+    p.wait_for_function('queueCursor===0&&isPlaying()')
+    click('#repeat')
+    click('#repeat')
+    p.evaluate('audio.currentTime=audio.duration-0.09')
+    p.wait_for_function('audio.currentTime<3 && isPlaying() && queueCursor===0')
+    click('#start')
+    p.wait_for_function('!isPlaying()')
+    click('#all')
+    click('#rows .song:nth-child(3) button[title^="曲の詳細"]')
+    click('dialog[open] button:text-is("次に再生")')
+    assert p.evaluate('queue[1].song.曲名') == 'Blue Horizon'
+    click('#mobileQueue')
+    click('#playlistMenu')
+    click('#plSave')
+    click('dialog[open] .close')
+    click('#selectionMenu')
+    click('#clear')
+    assert not p.evaluate('queue.length')
+    click('#playlistMenu')
+    click('#plLoad')
+    click('dialog[open] .close')
+    assert p.evaluate('queue.length') == 3
+    click('#all')
+    click('#filter')
+    p.select_option('#kind', 'OP')
+    p.fill('#from', '2000')
+    p.fill('#until', '2009')
+    click('#apply')
+    assert p.locator('#rows .song').count() == 2
+    click('#smart')
+    click('dialog[open] .action')
+    click('dialog[open] .close')
+    click('#reset')
+    click('#smart')
+    click('.saved .detail button')
+    assert p.locator('#rows .song').count() == 2
+    click('#radio')
+    click('dialog[open] .action')
+    p.wait_for_function('audio.currentTime>0.1')
+    assert p.evaluate('queue.length') == 2
+    assert p.locator('#elapsed').evaluate('(e)=>e.offsetHeight<25')
+    click('#start')
+    click('#stats')
+    click('dialog[open] .close')
+    click('#history')
+    click('dialog[open] .close')
+    p.reload()
+    p.wait_for_function('initialized')
+    assert p.evaluate('!!resumePoint')
+    click('#start')
+    p.wait_for_function('audio.currentTime>0.1')
+    click('#personalAdd')
+    p.fill('.personal-dialog input[placeholder="曲名を入力"]', 'テスト')
+    p.fill('.personal-dialog input[placeholder*="URL"]', 'https://www.youtube.com/watch?v=abcdefghijk')
+    click('.personal-dialog button:text-is("保存")')
+    assert p.evaluate('personalSongs.length') == 1
+    click('#dataMenu')
+    with p.expect_download() as info:
+        click('#personalBackup')
+    backup = json.load(open(info.value.path()))
+    assert backup['songs'][0]['曲名'] == 'テスト' and len(backup['custom']['smart']) == 1
+    p.set_input_files('#personalFile', info.value.path())
+    p.wait_for_function("document.getElementById('personalStatus').textContent.includes('復元しました')")
+    assert p.evaluate('personalSongs.length') == 1
+    p.close()
+    print('mobile passed')
+    rows = [{'曲ID': 'A' + str(i), '発売日': '2002', '曲名': '目を閉じた時に見えた長い長い物語 ' + str(i), '曲名カナ': 'メヲトジタ', 'ゲーム名': '旅の夜明けと夕暮れの果てに ～消えた町の物語～', 'タグ': '泣き曲, 夜', '歌手名': 'テスト', '動画URL': 'https://youtu.be/abcdefghijk', '開始秒': '12', '終了秒': '80'} for i in range(1000)]
+    p = create(1366, rows)
+    click = p.click
+    assert p.locator('#rows .song').count() == 60
+    p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript', body='window.YT={Player:class {\n constructor(el,o){this.events=o.events;setTimeout(o.events.onReady,10)}\n loadVideoById(opts){window.args=opts;this.events.onStateChange({data:1})}\n stopVideo(){} getCurrentTime(){return 22} pauseVideo(){this.events.onStateChange({data:2})} playVideo(){this.events.onStateChange({data:1})}\n }};window.onYouTubeIframeAPIReady()'))
+    p.fill('#query', 'めをとじた 999')
+    p.wait_for_function('results.length===1')
+    click('#rows .coverBtn')
+    p.wait_for_function('isPlaying()')
+    assert p.evaluate('args.startSeconds===12&&args.endSeconds===80')
+    click('#start')
+    click('#start')
+    click('#reset')
+    click('#rows .song .star')
+    click('#favoriteFilter')
+    click('#addall')
+    click('#addall')
+    click('#selectionMenu')
+    click('#dedupe')
+    assert p.evaluate('queue.length') == 1
+    click('#settings')
+    click('.settings input')
+    click('dialog[open] .close')
+    click('#theaterToggle')
+    click('#theaterToggle')
+    click('#all')
+    for width in [320, 375, 390, 410, 460, 670, 800, 980, 981, 1024, 1366]:
+        p.set_viewport_size({'width': width, 'height': 820})
+        p.wait_for_timeout(100)
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth'), width
+    click('#filter')
+    p.fill('#tag', '泣き曲')
+    click('#apply')
+    assert p.evaluate('results.length') == 1000
+    print('desktop and mocked YouTube passed')
+    p.goto(url + 'admin.html', wait_until='domcontentloaded', timeout=30000)
+    assert p.evaluate("cols.includes('タグ')&&cols.includes('楽曲区分')")
+    assert not errors, errors
