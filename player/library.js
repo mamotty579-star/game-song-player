@@ -153,22 +153,29 @@ let filters = { ...defaults },
   limit = 60,
   smart = read(management ? "smart.admin" : "smart", []),
   results = [];
-const colKey = management ? "columns.admin.v2" : "columns.index.v2",
-  base = ["発売日", "ブランド名", "ゲーム名", "曲名", "歌手名"];
+const colKey = management ? "columns.admin.v2" : "columns.index.v2";
+const base = ["曲名", "楽曲区分", "ゲーム名", "歌手名", "発売日", "ブランド名", "タグ"];
 const initialCols = [
-  { order: base.slice(), shown: base.slice(2) },
-  { order: base.slice(), shown: base.slice() },
+  { order: base.slice(), shown: ["曲名", "楽曲区分", "ゲーム名", "歌手名"] },
+  { order: base.slice(), shown: base.filter((c) => c !== "タグ") },
 ];
-let columns = read(colKey, structuredClone(initialCols));
-if (
-  !Array.isArray(columns) ||
-  columns.length !== 2 ||
-  columns.some(
-    (c) =>
-      !Array.isArray(c?.shown) || !Array.isArray(c.order) || !base.every((x) => c.order.includes(x)),
-  )
-)
-  columns = structuredClone(initialCols);
+function loadColumns() {
+  const saved = read(colKey, null);
+  return initialCols.map((defaults, index) => {
+    const config = saved?.[index];
+    if (!Array.isArray(config?.order) || !Array.isArray(config.shown)) return structuredClone(defaults);
+    // 旧版にない列だけを補い、既存の並びと表示選択を維持する。
+    const order = [...new Set(config.order.filter((c) => base.includes(c)))];
+    const shown = order.filter((c) => config.shown.includes(c));
+    for (const c of base) {
+      if (order.includes(c)) continue;
+      order.push(c);
+      if (defaults.shown.includes(c)) shown.push(c);
+    }
+    return shown.length ? { order, shown } : structuredClone(defaults);
+  });
+}
+let columns = loadColumns();
 function customBackup() {
   flush();
   return { smart, metrics: read("metrics", {}) };
@@ -361,19 +368,34 @@ function cover(r) {
   return img;
 }
 function trackInfo(r, q) {
-  const conf = columns[q ? 0 : 1],
-    show = (c) => conf.shown.includes(c);
-  const main = show("曲名") ? "曲名" : conf.order.find(show);
-  const title = el("strong", r[main] || "未設定");
+  const conf = columns[q ? 0 : 1];
+  const visible = conf.order.filter((c) => conf.shown.includes(c));
+  const value = (c) => {
+    if (c === "楽曲区分") return category(r);
+    if (c === "タグ") return tags(r).join("、");
+    return r[c];
+  };
+  const main = visible.includes("曲名") ? "曲名" : visible.find((c) => value(c)) || visible[0];
+  const title = el("strong", value(main) || "未設定");
   const d = div("trackInfo", div("songTitle", title));
-  if (category(r)) d.firstChild.append(el("small", category(r)));
   const meta = div("meta");
-  for (const c of conf.order)
-    if (c !== main && show(c) && r[c]) {
-      let item = c === "発売日" || q ? el("span", r[c]) : btn(r[c], () => related(r, c));
-      if (c === "ブランド名" || c === "発売日") item.className = "secondary";
-      meta.append(item);
+  for (const c of visible) {
+    if (c === main) continue;
+    const text = value(c);
+    if (!text) continue;
+    if (c === "楽曲区分") {
+      const badge = el("small", text);
+      badge.className = "category";
+      if (!meta.childElementCount) d.firstChild.append(badge);
+      else meta.append(badge);
+      continue;
     }
+    const link = !q && ["ブランド名", "ゲーム名", "歌手名"].includes(c);
+    const item = link ? btn(text, () => related(r, c)) : el("span", text);
+    if (c === "ブランド名" || c === "発売日") item.className = "secondary";
+    if (c === "タグ") item.className = "trackTags";
+    meta.append(item);
+  }
   if (meta.childElementCount) d.append(meta);
   return d;
 }
@@ -383,7 +405,6 @@ function songRow(r) {
     live && active ? togglePlay() : single(r),
   );
   b.className = "coverBtn";
-  if (!management) b.prepend(cover(r));
   const info = trackInfo(r, false);
   info.firstChild.onclick = () => details(r);
   const row = div(
@@ -605,7 +626,9 @@ $("settings").onclick = () => {
   function draw() {
     panel.replaceChildren();
     columns.forEach(({ order, shown }, i) => {
-      panel.append(el("h3", i ? "ライブラリ" : "再生キュー"));
+      const section = el("section");
+      section.append(el("h3", i === 0 ? "再生キュー" : management ? "楽曲管理" : "ライブラリ"));
+      panel.append(section);
       order.forEach((col, j) => {
         const l = el("label", col),
           box = el("input");
@@ -623,14 +646,14 @@ $("settings").onclick = () => {
         };
         const line = div("row", l);
         for (const delta of [-1, 1]) {
-          const b = ib(delta === 1 ? "down" : "up", col + "を移動", () => {
+          const b = ib(delta === 1 ? "down" : "up", col + (delta === 1 ? "を下へ" : "を上へ"), () => {
             [order[j], order[j + delta]] = [order[j + delta], order[j]];
             update();
           });
           b.disabled = !order[j + delta];
           line.append(b);
         }
-        panel.append(line);
+        section.append(line);
       });
     });
   }
