@@ -268,7 +268,12 @@ aside {
   font-size: 13px;
   line-height: 1.65;
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-wrap: balance;
+}
+#credits > span {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
 }
 #starNow svg {
   width: 23px;
@@ -564,7 +569,8 @@ dialog .row > button,
 .meta button:hover {
   text-decoration: underline;
 }
-.meta .secondary {
+.meta .secondary,
+.meta .releaseYear {
   font-size: 11px;
 }
 .work {

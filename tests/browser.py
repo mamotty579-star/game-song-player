@@ -162,7 +162,8 @@ with sync_playwright() as pw:
     print('mobile passed')
     rows = [{'曲ID': 'A' + str(i), '発売日': '2002', '曲名': '目を閉じた時に見えた長い長い物語 ' + str(i), '曲名カナ': 'メヲトジタ', 'ゲーム名': '旅の夜明けと夕暮れの果てに ～消えた町の物語～', 'タグ': '泣き曲, 夜', '歌手名': 'テスト', '動画URL': 'https://youtu.be/abcdefghijk', '開始秒': '12', '終了秒': '80'} for i in range(1000)]
     rows[-1]['ブランド名'] = 'テストブランド'
-    expected = '｜'.join([rows[-1][k] for k in ('ブランド名', 'ゲーム名', '曲名', '歌手名')] + ['2002年'])
+    rows[-1]['発売日'] = '2002/11/23'
+    expected = f"🏢テストブランド　🎮{rows[-1]['ゲーム名']}　♫{rows[-1]['曲名']}　🎤テスト　📅2002"
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60
@@ -173,6 +174,7 @@ with sync_playwright() as pw:
     click('#rows .coverBtn')
     p.wait_for_function('isPlaying()')
     assert p.evaluate('args.startSeconds===12&&args.endSeconds===80')
+    assert p.inner_text('#rows .releaseYear') == '2002'
     assert p.is_visible('#screen') and p.is_visible('#video')
     assert p.locator('#playstatus, #nowFontSize').count() == 0
     assert p.inner_text('#credits') == expected
@@ -203,6 +205,8 @@ with sync_playwright() as pw:
     print('desktop and mocked YouTube passed')
     p.goto(url + 'admin.html', wait_until='domcontentloaded', timeout=30000)
     p.wait_for_function('initialized && songs.length === 1000')
+    assert p.inner_text('#rows .releaseYear') == '2002'
+    assert '2002/11/23' not in p.locator('#rows .song').first.inner_text()
     assert p.locator('#playstatus, #nowFontSize').count() == 0
     assert p.inner_text('#credits') == expected
     assert p.evaluate("cols.includes('タグ')&&cols.includes('楽曲区分')")
@@ -214,6 +218,7 @@ with sync_playwright() as pw:
     assert p.inner_text('#credits') == expected
     click('#rows button[title="キューの末尾に追加"]')
     click('#rows .editSong')
+    assert p.input_value('#fields [name="発売日"]') == '2002/11/23'
     p.fill('#fields [name="曲名"]', '下書きテスト')
     p.select_option('#fields [name="公開"]', '非公式')
     click('#editform [type="submit"]')
@@ -222,6 +227,8 @@ with sync_playwright() as pw:
     p.wait_for_function('initialized')
     p.set_viewport_size({'width': 390, 'height': 844})
     p.select_option('#visibility', 'private')
+    assert p.is_visible('#rows .releaseYear') and p.inner_text('#rows .releaseYear') == '2002'
+    assert p.evaluate('results[0].発売日') == '2002/11/23'
     icon = p.locator('#rows .coverBtn svg').bounding_box()
     assert icon['width'] == icon['height'] >= 28
     assert p.evaluate('results.length === 1 && results[0].曲名 === "下書きテスト"')

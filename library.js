@@ -201,6 +201,13 @@ function restoreCustom(data) {
 function category(r) {
   return r.楽曲区分 || r.使用 || "";
 }
+function releaseYear(r) {
+  return (
+    String(r.発売日 ?? "")
+      .trim()
+      .match(/^[1-9]\d{3}/)?.[0] ?? ""
+  );
+}
 function tags(r) {
   return String(r.タグ || "")
     .split(/[,、，;；]/)
@@ -371,6 +378,7 @@ function trackInfo(r, q) {
   const conf = columns[q ? 0 : 1];
   const visible = conf.order.filter((c) => conf.shown.includes(c));
   const value = (c) => {
+    if (!q && c === "発売日") return releaseYear(r);
     if (c === "楽曲区分") return category(r);
     if (c === "タグ") return tags(r).join("、");
     return r[c];
@@ -392,7 +400,8 @@ function trackInfo(r, q) {
     }
     const link = !q && ["ブランド名", "ゲーム名", "歌手名"].includes(c);
     const item = link ? btn(text, () => related(r, c)) : el("span", text);
-    if (c === "ブランド名" || c === "発売日") item.className = "secondary";
+    if (c === "ブランド名" || (q && c === "発売日")) item.className = "secondary";
+    if (!q && c === "発売日") item.className = "releaseYear";
     if (c === "タグ") item.className = "trackTags";
     meta.append(item);
   }
