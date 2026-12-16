@@ -31,6 +31,7 @@ function auditDraft(rows) {
 }
 async function loadCatalog() {
   const response = await fetch("songs.json", { cache: "no-cache", signal: AbortSignal.timeout(12000) });
+  if (response.status === 404) return [];
   if (!response.ok) throw Error("HTTP " + response.status);
   return auditDraft(await response.json());
 }

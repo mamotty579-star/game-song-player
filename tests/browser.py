@@ -18,16 +18,22 @@ with sync_playwright() as pw:
         p.set_default_timeout(10000)
         p.on('pageerror', lambda e: (errors.append(e), print('ERR', e, e.stack)))
         p.on('dialog', lambda d: d.accept('条件A') if d.type == 'prompt' else d.accept())
-        if rows != None:
+        if rows is not None:
             p.route('**/songs.json', lambda r: r.fulfill(json=rows))
-        if rows is None:
-            p.route('**/songs.json', lambda r: r.fulfill(json=[]))
+        else:
+            p.route('**/songs.json', lambda r: r.fulfill(status=404, body='Not Found'))
         p.route('**/iframe_api', lambda r: r.abort())
         p.route('https://**/*xlsx*', lambda r: r.abort())
         p.goto(url)
         p.wait_for_function('initialized')
         return p
     p = create(390)
+    assert p.evaluate('demoMode() && !$("status").textContent.includes("読み込めません")')
+    p.goto(url + 'admin.html')
+    p.wait_for_function('initialized')
+    assert p.evaluate('songs.length === 0 && !$("status").classList.contains("error")')
+    p.goto(url)
+    p.wait_for_function('initialized')
     click = p.click
     assert p.evaluate('$("realClock").textContent === clockFormat.format(new Date())')
     for width, height in [(390, 844), (844, 390)]:
