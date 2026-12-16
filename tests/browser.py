@@ -27,6 +27,40 @@ with sync_playwright() as pw:
         p.goto(url)
         p.wait_for_function('initialized')
         return p
+    p = create(1280)
+    p.evaluate("""() => {
+        const order = ["歌手名", "ブランド名", "曲名", "ゲーム名", "発売日"];
+        write(colKey, [0, 1].map(() => ({order, shown: ["歌手名", "曲名"]})));
+    }""")
+    p.reload()
+    p.wait_for_function('initialized')
+    assert p.evaluate('columns.every(c => c.order[0]==="歌手名" && !c.shown.includes("ゲーム名"))')
+    for page in ['', 'admin.html']:
+        if page:
+            p.evaluate('localStorage.setItem("erogeSongAdmin.v1", JSON.stringify([demoSongs[0]]))')
+            p.goto(url + page)
+            p.wait_for_function('initialized')
+        assert p.is_hidden('#screen')
+        assert p.locator('#scene, #rows .coverBtn img').count() == 0
+        p.click('#rows button[title="キューの末尾に追加"]')
+        p.click('#settings')
+        for index, target in enumerate(['#queue', '#rows']):
+            section = p.locator('.settings section').nth(index)
+            row = p.locator(target + ' .trackInfo').first
+            assert row.locator('.category').text_content() == 'OP'
+            assert row.locator('.trackTags').count() == 0
+            section.get_by_label('楽曲区分', exact=True).uncheck()
+            section.get_by_label('タグ', exact=True).check()
+            assert row.locator('.category').count() == 0
+            assert row.locator('.trackTags').text_content() == '幻想的、夜'
+            section.get_by_title('タグを上へ').click()
+        p.reload()
+        p.wait_for_function('initialized')
+        assert p.evaluate('columns.every(c=>c.order.at(-2)==="タグ" && !c.shown.includes("楽曲区分"))')
+        assert p.locator('#rows .trackTags, #queue .trackTags').count() >= 2
+        assert p.locator('.trackInfo .category').count() == 0
+    p.close()
+    print('display settings and idle screens passed')
     p = create(390)
     assert p.evaluate('demoMode() && !$("status").textContent.includes("読み込めません")')
     p.goto(url + 'admin.html')
@@ -135,10 +169,11 @@ with sync_playwright() as pw:
     p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript', body='window.YT={Player:class {\n constructor(el,o){this.events=o.events;setTimeout(o.events.onReady,10)}\n loadVideoById(opts){window.args=opts;this.events.onStateChange({data:1})}\n stopVideo(){} getCurrentTime(){return 22} pauseVideo(){this.events.onStateChange({data:2})} playVideo(){this.events.onStateChange({data:1})}\n }};window.onYouTubeIframeAPIReady()'))
     p.fill('#query', 'めをとじた 999')
     p.wait_for_function('results.length===1')
-    assert p.locator('#rows .coverBtn img').count() == 1
+    assert p.locator('#rows .coverBtn img').count() == 0
     click('#rows .coverBtn')
     p.wait_for_function('isPlaying()')
     assert p.evaluate('args.startSeconds===12&&args.endSeconds===80')
+    assert p.is_visible('#screen') and p.is_visible('#video')
     assert p.locator('#playstatus, #nowFontSize').count() == 0
     assert p.inner_text('#credits') == expected
     click('#start')

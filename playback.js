@@ -167,14 +167,7 @@ function updateDeck() {
         .join("｜")
     : "曲を選んでください";
   if ($("credits").textContent !== caption) $("credits").textContent = caption;
-  const art = r ? artwork(r) : 0;
-  if ($("scene").dataset.art !== String(art)) {
-    landscape($("scene"), art);
-    $("scene").dataset.art = art;
-  }
-  const video = current && !current.demo && active;
-  $("video").hidden = !video;
-  $("scene").hidden = !!video;
+  $("video").hidden = !(current && !current.demo && active);
   $("progress").hidden = !current?.demo;
   const star = $("starNow");
   star.hidden = !r;

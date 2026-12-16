@@ -245,24 +245,20 @@ aside {
 #deck {
   padding: 14px 14px 6px;
 }
-#screen {
-  border-radius: 12px;
-  overflow: hidden;
-  position: relative;
-  background: var(--sub);
+#screen:has(#video[hidden]) {
+  display: none;
 }
-#scene,
 #video,
-iframe {
+#video iframe {
   width: 100%;
+  min-height: 200px;
   aspect-ratio: 16/9;
   display: block;
-  image-rendering: pixelated;
   border: 0;
+  background: #000;
 }
-#video,
-iframe {
-  min-height: 200px;
+#deck:has(#video[hidden]) .caption {
+  padding-top: 0;
 }
 .caption {
   padding: 12px 6px 4px;
@@ -494,23 +490,25 @@ dialog .row > button,
   flex: none;
 }
 .coverBtn {
-  position: relative;
+  display: grid;
+  place-items: center;
   padding: 0 !important;
-  overflow: hidden;
   margin-right: 9px;
 }
-.coverBtn svg {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  stroke: white;
-  color: white;
-  width: 30px;
-  height: 30px;
-  padding: 6px;
-  background: #10123270;
+#rows .song .coverBtn svg {
+  width: 32px;
+  height: 32px;
+  padding: 7px;
   border-radius: 50%;
+  background: var(--soft);
+  color: var(--accent);
+  stroke: currentColor;
+}
+#rows .coverBtn:hover svg,
+#rows .coverBtn:focus-visible svg,
+#rows .live .coverBtn svg {
+  background: var(--button);
+  color: white;
 }
 .trackInfo {
   flex: 1;
@@ -529,7 +527,8 @@ dialog .row > button,
 #rows .songTitle {
   cursor: pointer;
 }
-.songTitle small {
+.songTitle small,
+.meta .category {
   color: var(--accent);
   font-size: 11px;
   background: var(--soft);
@@ -539,8 +538,17 @@ dialog .row > button,
   flex: none;
   max-width: 32%;
 }
+.meta .category,
+.meta .trackTags {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.meta .trackTags {
+  color: var(--accent);
+}
 .meta {
   display: flex;
+  align-items: center;
   gap: 2px 10px;
   flex-wrap: wrap;
   margin-top: 4px;
@@ -557,7 +565,6 @@ dialog .row > button,
   text-decoration: underline;
 }
 .meta .secondary {
-  order: 2;
   font-size: 11px;
 }
 .work {
@@ -664,6 +671,19 @@ dialog .close {
   width: 100%;
   margin-top: 4px;
 }
+dialog:has(.settings) {
+  width: min(640px, 94vw);
+}
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+  gap: 12px 28px;
+}
+.settings h3 {
+  color: var(--accent);
+  font-size: 15px;
+  margin: 6px 0;
+}
 .settings label {
   display: flex;
   align-items: center;
@@ -719,33 +739,11 @@ dialog .close {
   footer {
     padding-inline: 14px;
   }
-  #deck:not(.expanded):has(#video[hidden]) {
-    display: grid;
-    grid-template-columns: 90px minmax(0, 1fr);
-    gap: 6px 10px;
-    align-items: center;
-  }
-  #video[hidden] + * {
-    display: none;
-  }
-  #deck:not(.expanded):has(#video[hidden]) #scene {
-    aspect-ratio: 1;
-    object-fit: cover;
-  }
-  #deck:not(.expanded):has(#video[hidden]) :is(#transport, #progress, .deckFoot) {
-    grid-column: 1/-1;
-  }
   .caption {
     padding: 6px 0;
   }
   #transport {
     margin: 0 0 4px;
-  }
-  .theater #deck:not(.expanded) {
-    display: block !important;
-  }
-  .theater #deck:not(.expanded) #scene {
-    aspect-ratio: 16/9 !important;
   }
 }
 @media (max-width: 670px) {
@@ -788,9 +786,6 @@ dialog .close {
   }
   #deck {
     padding: 10px 12px 4px;
-  }
-  #deck:not(.expanded):has(#video[hidden]) {
-    grid-template-columns: 74px minmax(0, 1fr);
   }
   #credits {
     font-size: 12px;
@@ -863,7 +858,8 @@ dialog .close {
   .songTitle {
     gap: 3px;
   }
-  .songTitle small {
+  .songTitle small,
+  .meta .category {
     padding: 1px 3px;
     font-size: 10px;
   }
@@ -882,9 +878,6 @@ dialog .close {
   }
   #rows .song > button svg {
     width: 18px;
-  }
-  #rows .coverBtn svg {
-    width: 28px;
   }
   footer {
     gap: 10px;
@@ -987,9 +980,6 @@ dialog .close {
 #queue .song[draggable="true"] {
   cursor: grab;
 }
-#screen:has(#video:not([hidden])) {
-  border-radius: 0;
-}
 @media (min-width: 981px) {
   aside {
     max-height: calc(100dvh - 24px);
@@ -1049,12 +1039,18 @@ body:has(#deck.windowFill) {
   overflow: auto;
   overscroll-behavior: contain;
 }
+#deck.expanded:has(#video[hidden]) {
+  justify-content: center;
+}
+#deck.expanded:has(#video[hidden]) > * {
+  width: min(100%, 680px);
+  margin-inline: auto;
+}
 #deck.expanded #screen {
   flex: 1 0 200px;
 }
-#deck.expanded #screen :is(#video, iframe, #scene) {
+#deck.expanded #screen :is(#video, iframe) {
   height: 100%;
-  object-fit: cover;
   aspect-ratio: auto;
 }
 #deck.expanded #transport {
@@ -1065,7 +1061,7 @@ body:has(#deck.windowFill) {
   display: none;
 }
 @media (max-height: 520px) and (min-width: 560px) {
-  #deck.expanded {
+  #deck.expanded:has(#video:not([hidden])) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(262px, 32%);
     grid-template-rows: 1fr auto auto auto;
