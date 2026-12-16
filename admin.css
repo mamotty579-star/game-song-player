@@ -313,7 +313,6 @@
   #rows .song .star {
     display: none;
   }
-  #rows .cover,
   #rows .coverBtn {
     width: 44px;
     height: 44px;
@@ -409,7 +408,6 @@
   #library #rows .song {
     grid-template-columns: 42px minmax(0, 1fr) repeat(3, 38px);
   }
-  #rows .cover,
   #rows .coverBtn {
     width: 40px;
     height: 40px;
@@ -435,7 +433,7 @@
     height: 14px;
   }
   #library .tabs button {
-    font-size: 12px;
+    letter-spacing: -0.03em;
   }
   #library .tabs svg {
     width: 16px;
@@ -449,7 +447,6 @@
   #library #rows .song {
     grid-template-columns: 40px minmax(0, 1fr) repeat(3, 34px);
   }
-  #library #rows .cover,
   #library #rows .coverBtn {
     width: 37px;
     height: 40px;
@@ -469,5 +466,19 @@
   }
   #editor .actions button {
     padding: 7px;
+  }
+}
+@media (max-width: 400px) {
+  #library .tabs {
+    gap: 2px;
+  }
+  #library .tabs button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 340px) {
+  #library .tabs {
+    margin-inline: -6px;
+    gap: 1px;
   }
 }

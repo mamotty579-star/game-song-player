@@ -82,9 +82,20 @@ with sync_playwright() as pw:
     click('#rows .star')
     click('#favoriteFilter')
     assert p.locator('#rows .song').count() == 1
+    assert p.locator('.tabs button').all_text_contents()[:4] == ['すべて', 'お気に入り', 'ブランド別', '作品別']
+    favorite_row = p.locator('#rows .song').first.inner_html()
+    click('#brands')
+    assert p.inner_text('#count') == '3ブランド'
+    assert p.locator('.songGroup').first.locator('.song').count() == 4
+    assert p.locator('#rows .song').first.inner_html() == favorite_row
+    click('.groupToggle')
+    assert p.locator('#rows .song').count() == 4
+    click('.groupToggle')
+    assert p.locator('#rows .song').count() == 8
     click('#works')
-    click('.work')
-    click('dialog[open] .row button')
+    assert p.inner_text('#count') == '4作品'
+    assert p.locator('#rows .song').first.inner_html() == favorite_row
+    click('.groupHead button[title$="を全曲再生"]')
     p.wait_for_function('audio.currentTime>0')
     click('#mobileQueue')
     assert p.locator('#queue .song').count() == 2
@@ -167,6 +178,15 @@ with sync_playwright() as pw:
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60
+    click('#brands')
+    assert p.inner_text('#count') == '2ブランド'
+    assert p.locator('#rows .song').count() == 60
+    click('#more')
+    assert p.locator('#rows .song').count() == 120
+    click('.groupToggle')
+    assert p.locator('.groupLabel strong').all_text_contents() == ['ブランド名未設定', 'テストブランド']
+    assert p.locator('#rows .song').count() == 1
+    click('#all')
     p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript', body='window.YT={Player:class {\n constructor(el,o){this.events=o.events;setTimeout(o.events.onReady,10)}\n loadVideoById(opts){window.args=opts;this.events.onStateChange({data:1})}\n stopVideo(){} getCurrentTime(){return 22} pauseVideo(){this.events.onStateChange({data:2})} playVideo(){this.events.onStateChange({data:1})}\n }};window.onYouTubeIframeAPIReady()'))
     p.fill('#query', 'めをとじた 999')
     p.wait_for_function('results.length===1')
@@ -205,6 +225,12 @@ with sync_playwright() as pw:
     print('desktop and mocked YouTube passed')
     p.goto(url + 'admin.html', wait_until='domcontentloaded', timeout=30000)
     p.wait_for_function('initialized && songs.length === 1000')
+    all_row = p.locator('#rows .song').first.inner_html()
+    for group_tab in ['#works', '#brands']:
+        click(group_tab)
+        assert p.locator('.songGroup').count() == 2
+        assert p.locator('#rows .song').first.inner_html() == all_row
+        assert p.locator('#rows .editSong').count() == 60
     assert p.inner_text('#rows .releaseYear') == '2002'
     assert '2002/11/23' not in p.locator('#rows .song').first.inner_text()
     assert p.locator('#playstatus, #nowFontSize').count() == 0
@@ -216,7 +242,8 @@ with sync_playwright() as pw:
     click('#rows .coverBtn')
     p.wait_for_function('!isPlaying()')
     assert p.inner_text('#credits') == expected
-    click('#rows button[title="キューの末尾に追加"]')
+    click('.groupHead button[title$="をまとめてキューに追加"]')
+    assert p.evaluate('queue.length === 1')
     click('#rows .editSong')
     assert p.input_value('#fields [name="発売日"]') == '2002/11/23'
     p.fill('#fields [name="曲名"]', '下書きテスト')
