@@ -1,0 +1,576 @@
+const audio = new Audio(),
+  queueStore = "gameSongPlayer.queue.public.v1";
+let unresolvedQueue = false;
+let visited = new Set(),
+  repeat = 0,
+  attempt = 0,
+  editingQueue = false,
+  resumePoint = null,
+  initialized = false;
+let sleepEnd = 0,
+  dragEntry,
+  apiPromise,
+  playing = false,
+  progressTime = 0,
+  elapsedSeconds = 0;
+function seconds(x) {
+  if (!String(x ?? "").trim()) return null;
+  const n = Number(x);
+  return Number.isFinite(n) && n >= 0 ? n : NaN;
+}
+function isPlaying() {
+  return active && playing;
+}
+function time(t) {
+  return Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+}
+function position() {
+  return current?.demo ? audio.currentTime : ready ? player.getCurrentTime() || 0 : 0;
+}
+function saveQueueState() {
+  if (!initialized || unresolvedQueue) return;
+  try {
+    const pos =
+      current?.entry && current.entry === queue[queueCursor] && current.started
+        ? position()
+        : resumePoint?.entry && resumePoint.entry === queue[queueCursor]
+          ? resumePoint.pos
+          : null;
+    localStorage.setItem(
+      queueStore,
+      JSON.stringify({
+        keys: queue.map((e) => key(e.song)),
+        cursor: queueCursor,
+        pos,
+        repeat: repeat === 1,
+        one: repeat === 2,
+        visited: queue.flatMap((e, i) => (visited.has(e) ? [i] : [])),
+      }),
+    );
+  } catch {
+    $("playstatus").textContent = "キュー保存失敗";
+  }
+}
+function restoreQueueState() {
+  try {
+    const a = JSON.parse(localStorage.getItem(queueStore));
+    if (a && Array.isArray(a.keys) && !queue.length) {
+      const entries = a.keys.map((k) => resolveKey(k)).map((song) => (song ? { song } : null));
+      queue = entries.filter(Boolean);
+      unresolvedQueue = queue.length < a.keys.length;
+      if (unresolvedQueue) notify("一部の曲が見つかりません。キュー編集まで元データを保持します");
+      queueCursor = entries[a.cursor] ? queue.indexOf(entries[a.cursor]) : -1;
+      if (queueCursor >= 0 && Number.isFinite(a.pos))
+        resumePoint = { entry: queue[queueCursor], pos: a.pos };
+      repeat = a.one ? 2 : a.repeat ? 1 : 0;
+      visited = new Set((a.visited || []).map((i) => entries[i]).filter(Boolean));
+      if (queue.length)
+        $("playstatus").textContent = resumePoint
+          ? "前回の続きから再生できます"
+          : "キューを復元しました";
+    }
+  } catch {
+    $("playstatus").textContent = "キューを復元できませんでした";
+  }
+}
+function rememberQueue() {
+  const copy = queue.slice(),
+    cursor = queueCursor,
+    oldCurrent = current,
+    oldVisited = new Set(visited),
+    wasDetached = current?.detached;
+  notify("キューから削除しました", () => {
+    const entry = queue[queueCursor];
+    queue = copy;
+    visited = oldVisited;
+    if (current === oldCurrent) {
+      queueCursor = cursor;
+      if (current) current.detached = wasDetached;
+    } else queueCursor = queue.indexOf(entry);
+    renderQueue();
+  });
+}
+function mix(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+}
+function enqueue(rows, first = false) {
+  unresolvedQueue = false;
+  if (!rows.length) return;
+  const insert = rows.map((song) => ({ song }));
+  if (queueCursor >= queue.length) queueCursor = queue.length - 1;
+  const i = first ? queueCursor + 1 : queue.length;
+  queue = queue.slice(0, i).concat(insert, queue.slice(i));
+  renderQueue();
+  notify(first ? "次に再生 ・ " + rows[0].曲名 : rows.length + "曲をキューに追加しました");
+}
+function replaceQueue(rows, autoplay) {
+  if (!rows.length || (autoplay && queue.length && !confirm("現在のキューを置き換えて再生しますか？")))
+    return false;
+  unresolvedQueue = false;
+  $("toast").hidden = true;
+  stop();
+  current = null;
+  visited.clear();
+  resumePoint = null;
+  queueCursor = -1;
+  queue = rows.map((song) => ({ song }));
+  if (autoplay) playQueue(0);
+  else {
+    $("playstatus").textContent = "再生待機中";
+    renderQueue();
+    render();
+  }
+  return true;
+}
+$("shuffle").onclick = () => {
+  const slots = queue.map((e, i) => (i > queueCursor && !visited.has(e) ? i : -1)).filter((i) => i >= 0);
+  if (slots.length < 2) return notify("未再生の曲が2曲以上必要です");
+  const entries = slots.map((i) => queue[i]);
+  mix(entries);
+  slots.forEach((i, j) => (queue[i] = entries[j]));
+  renderQueue();
+  notify("未再生曲をシャッフルしました");
+};
+$("selectionMenu").onclick = () => {
+  editingQueue = !editingQueue;
+  renderQueue();
+};
+$("clear").onclick = () => {
+  if (!queue.length || !confirm("再生キューを空にしますか？")) return;
+  unresolvedQueue = false;
+  rememberQueue();
+  queue = [];
+  queueCursor = -1;
+  if (current) current.detached = true;
+  visited.clear();
+  renderQueue();
+};
+$("dedupe").onclick = () => {
+  const keep = new Map();
+  if (queue[queueCursor]) keep.set(key(queue[queueCursor].song), queue[queueCursor]);
+  queueSelection.clear();
+  for (const e of queue) {
+    const k = key(e.song);
+    if (keep.has(k) && keep.get(k) !== e) queueSelection.add(e);
+    else keep.set(k, e);
+  }
+  if (!queueSelection.size) return notify("重複はありません");
+  $("deleteSelectedQueue").onclick();
+};
+function updateDeck() {
+  const r = current?.r || resumePoint?.entry.song || queue[0]?.song || results[0];
+  $("now").textContent = r?.曲名 || "曲を選んでください";
+  $("credits").textContent = r ? [r.ゲーム名, category(r), r.歌手名].filter(Boolean).join(" ・ ") : "";
+  const art = r ? artwork(r) : 0;
+  if ($("scene").dataset.art !== String(art)) {
+    landscape($("scene"), art);
+    $("scene").dataset.art = art;
+  }
+  const video = current && !current.demo && active;
+  $("video").hidden = !video;
+  $("scene").hidden = !!video;
+  $("progress").hidden = !current?.demo;
+  const star = $("starNow");
+  star.hidden = !r;
+  star.className = "star";
+  star.setAttribute("aria-pressed", !!r && favorites.has(key(r)));
+  star.onclick = () => favoriteStar(r).click();
+  mark($("start"), isPlaying() ? "pause" : "play", isPlaying() ? "一時停止" : "再生");
+  $("repeat").setAttribute("aria-pressed", repeat > 0);
+  $("repeat").dataset.mode = repeat;
+  $("repeat").title = ["リピート オフ", "全曲リピート", "1曲リピート"][repeat];
+  $("repeat").setAttribute("aria-label", $("repeat").title);
+}
+function renderQueue() {
+  saveQueueState();
+  updateDeck();
+  const pane = $("queue"),
+    offset = pane.scrollTop;
+  pane.replaceChildren();
+  for (const e of queueSelection) if (!queue.includes(e)) queueSelection.delete(e);
+  if (!queue.includes(selectionAnchor)) selectionAnchor = null;
+  $("queueCount").textContent = queue.length + "曲";
+  $("editQueue").hidden = !editingQueue;
+  $("selectionMenu").setAttribute("aria-pressed", editingQueue);
+  $("selectionCount").textContent = queueSelection.size + "曲選択";
+  for (const id of [
+    "moveTop",
+    "moveUp",
+    "moveDown",
+    "moveBottom",
+    "deleteSelectedQueue",
+    "clearQueueSelection",
+  ])
+    $(id).disabled = !queueSelection.size;
+  if (!queue.length) pane.append(div("empty", "＋ で曲を追加できます"));
+  queue.forEach((e, i) => {
+    const live = i === queueCursor && !current?.detached;
+    const row = div("song" + (live ? " live" : ""));
+    row.draggable = true;
+    row.ondragstart = (event) => {
+      dragEntry = e;
+      event.dataTransfer.setData("text/plain", String(i));
+    };
+    row.ondragend = () => (dragEntry = null);
+    row.ondragover = (event) => {
+      if (dragEntry) event.preventDefault();
+    };
+    row.ondrop = (event) => {
+      event.preventDefault();
+      const old = queue[queueCursor],
+        from = queue.indexOf(dragEntry);
+      if (from === -1 || i === from) return;
+      queue.splice(from, 1);
+      queue.splice(i, 0, dragEntry);
+      if (old) queueCursor = queue.indexOf(old);
+      renderQueue();
+    };
+    if (editingQueue) {
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.checked = queueSelection.has(e);
+      cb.setAttribute("aria-label", e.song.曲名 + "を選択");
+      cb.onclick = (event) => {
+        const start = event.shiftKey && selectionAnchor ? queue.indexOf(selectionAnchor) : i;
+        for (let j = Math.min(start, i); j <= Math.max(i, start); j++)
+          if (cb.checked) queueSelection.add(queue[j]);
+          else queueSelection.delete(queue[j]);
+        selectionAnchor = e;
+        renderQueue();
+      };
+      row.append(cb);
+    } else row.append(el("small", live ? "▶" : String(i + 1).padStart(2, "0")));
+    const button = btn("", () => playQueue(i));
+    button.className = "queued";
+    const info = trackInfo(e.song, true);
+    if (e.error) info.append(el("small", "再生不可 ・ " + e.error));
+    button.append(info);
+    row.append(
+      button,
+      favoriteStar(e.song),
+      ib("close", "キューから削除", () => {
+        queueSelection.clear();
+        queueSelection.add(e);
+        $("deleteSelectedQueue").onclick();
+      }),
+    );
+    pane.append(row);
+  });
+  pane.scrollTop = offset;
+}
+function stop() {
+  ++attempt;
+  active = false;
+  playing = false;
+  audio.pause();
+  if (audio.getAttribute("src")) {
+    URL.revokeObjectURL(audio.src);
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  if (ready) player.stopVideo();
+}
+function single(r) {
+  queueCursor = -1;
+  play(r, null);
+}
+function playQueue(i) {
+  if (i < 0 || i >= queue.length) {
+    stop();
+    current = null;
+    queueCursor = -1;
+    visited.clear();
+    $("playstatus").textContent = "キュー終了";
+    render();
+    renderQueue();
+    return;
+  }
+  queueCursor = i;
+  const e = queue[i];
+  visited.add(e);
+  play(e.song, e);
+  const el = $("queue").children[i],
+    pane = $("queue");
+  if (el) pane.scrollTop = Math.max(0, el.offsetTop - 6);
+}
+function next(auto = false) {
+  if (auto && repeat === 2 && current?.started && !current.detached) {
+    play(current.r, current.entry);
+    return;
+  }
+  let i = queueCursor + 1;
+  if (i >= queue.length && repeat === 1 && queue.some((e) => !e.error)) {
+    visited.clear();
+    i = 0;
+  }
+  playQueue(i);
+}
+function fail(reason) {
+  if (!active || !current) return;
+  const token = attempt;
+  active = false;
+  playing = false;
+  if (current.entry) current.entry.error = reason;
+  $("playstatus").textContent = "再生不可 ・ " + reason;
+  renderQueue();
+  render();
+  if (current.entry && (queueCursor + 1 < queue.length || repeat === 1) && queue.some((e) => !e.error))
+    setTimeout(() => {
+      if (token === attempt && !active) next();
+    }, 1700);
+}
+function loaded() {
+  if (!active || !current) return;
+  if (!current.counted) {
+    const m = read("metrics", {});
+    m[monthKey()] = (m[monthKey()] || 0) + 1;
+    write("metrics", m);
+    recordPlay();
+  }
+  current.started = true;
+  playing = true;
+  progressTime = performance.now();
+  if (current.entry) current.entry.error = null;
+  $("playstatus").textContent = "再生中";
+  renderQueue();
+  render();
+}
+function paused() {
+  if (!active) return;
+  playing = false;
+  $("playstatus").textContent = "一時停止中";
+  renderQueue();
+  render();
+}
+function youtube() {
+  if (ready) return Promise.resolve();
+  if (apiPromise) return apiPromise;
+  apiPromise = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error("YouTubeの接続を確認してください")), 15000);
+    window.onYouTubeIframeAPIReady = () => {
+      player = new YT.Player("player", {
+        width: "100%",
+        height: "100%",
+        playerVars: { playsinline: 1 },
+        events: {
+          onReady: () => {
+            ready = true;
+            clearTimeout(timer);
+            resolve();
+          },
+          onStateChange: (e) => {
+            if (!active || current?.demo) return;
+            if (e.data === 1) loaded();
+            if (e.data === 2) paused();
+            if (e.data === 0 && current.started) next(true);
+          },
+          onError: (e) => {
+            if (!current?.demo) fail("YouTube エラー " + e.data);
+          },
+          onAutoplayBlocked: () => {
+            if (!current?.demo) $("playstatus").textContent = "動画内の再生ボタンを押してください";
+          },
+        },
+      });
+    };
+    if (window.YT?.Player) window.onYouTubeIframeAPIReady();
+    else {
+      const script = el("script");
+      script.src = "https://www.youtube.com/iframe_api";
+      script.onerror = () => {
+        clearTimeout(timer);
+        reject(Error("YouTubeに接続できません"));
+      };
+      document.head.append(script);
+    }
+  }).catch((e) => {
+    apiPromise = null;
+    throw e;
+  });
+  return apiPromise;
+}
+async function play(r, entry) {
+  stop();
+  const token = attempt;
+  const demo = isDemo(r),
+    start = seconds(r.開始秒) ?? 0,
+    end = seconds(r.終了秒),
+    id = vid(r.動画URL);
+  let pos = start;
+  if (
+    entry &&
+    resumePoint?.entry === entry &&
+    Number.isFinite(resumePoint.pos) &&
+    resumePoint.pos >= start &&
+    (end === null || resumePoint.pos < end)
+  )
+    pos = resumePoint.pos;
+  resumePoint = null;
+  current = { r, entry, demo, end };
+  active = true;
+  $("playstatus").textContent = "再生準備中";
+  renderQueue();
+  render();
+  if (!demo && mobile.matches) $("deck").scrollIntoView({ block: "start" });
+  try {
+    if (demo) {
+      audio.src = demoAudio(demoSongs.indexOf(r));
+      audio.currentTime = pos;
+      audio.onplaying = () => {
+        if (token === attempt) loaded();
+      };
+      audio.onpause = () => {
+        if (token === attempt && audio.paused && !audio.ended) paused();
+      };
+      audio.onended = () => {
+        if (token === attempt && audio.ended) next(true);
+      };
+      await audio.play();
+    } else {
+      if (!id || !Number.isFinite(start) || (end !== null && (!Number.isFinite(end) || end <= start)))
+        return fail("URLまたは再生区間が不正です");
+      await youtube();
+      if (token !== attempt) return;
+      const opts = { videoId: id, startSeconds: pos };
+      if (end !== null) opts.endSeconds = end;
+      player.loadVideoById(opts);
+    }
+  } catch (e) {
+    if (token === attempt) fail(e.message);
+  }
+}
+function togglePlay() {
+  if (!active) {
+    if (current && !current.detached) return play(current.r, current.entry);
+    if (resumePoint && queue.includes(resumePoint.entry))
+      return playQueue(queue.indexOf(resumePoint.entry));
+    if (queue.length) return playQueue(0);
+    if (results.length) return replaceQueue(results, true);
+    return notify("曲を選んでください");
+  }
+  if (current.demo) {
+    if (audio.paused) audio.play().catch((e) => fail(e.message));
+    else audio.pause();
+  } else if (ready) {
+    if (playing) player.pauseVideo();
+    else player.playVideo();
+  }
+}
+$("start").onclick = togglePlay;
+$("next").onclick = () => (queue.length ? next() : notify("キューは空です"));
+$("prev").onclick = () =>
+  queue.length ? playQueue(Math.max(0, queueCursor - 1)) : current && single(current.r);
+$("repeat").onclick = () => {
+  repeat = (repeat + 1) % 3;
+  renderQueue();
+  notify($("repeat").title);
+};
+$("seek").oninput = () => {
+  if (current?.demo) audio.currentTime = +$("seek").value;
+};
+$("sleep").onclick = () => {
+  const d = modal("スリープタイマー");
+  for (const n of [15, 30, 45, 60, 90, 0])
+    d.append(
+      action(n ? n + "分後に停止" : "タイマー解除", () => {
+        sleepEnd = n ? Date.now() + n * 60000 : 0;
+        updateSleep();
+        d.close();
+      }),
+    );
+};
+function updateSleep() {
+  if (sleepEnd && Date.now() >= sleepEnd) {
+    sleepEnd = 0;
+    if (isPlaying()) togglePlay();
+    notify("タイマーで停止しました");
+  }
+  $("sleep").lastChild.textContent = sleepEnd
+    ? "残り " + Math.ceil((sleepEnd - Date.now()) / 60000) + "分"
+    : "タイマー";
+}
+$("theaterToggle").onclick = () => {
+  const on = document.body.classList.toggle("theater");
+  $("theaterToggle").setAttribute("aria-pressed", on);
+  if (on) {
+    showMobileQueue(false);
+    $("deck").scrollIntoView({ block: "start" });
+  }
+};
+document.addEventListener("keydown", (e) => {
+  if (
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.isComposing ||
+    document.querySelector("dialog[open]") ||
+    e.target.closest("input,select,textarea,[role=separator]") ||
+    (e.key === " " && e.target.closest("button"))
+  )
+    return;
+  const b = { " ": "start", ArrowLeft: "prev", ArrowRight: "next", r: "repeat", f: "theaterToggle" }[
+    e.key
+  ];
+  if (e.key === "/") {
+    e.preventDefault();
+    $("query").focus();
+  }
+  if (b) {
+    e.preventDefault();
+    $(b).click();
+  }
+  if (e.key === "Escape" && document.body.classList.contains("theater")) $("theaterToggle").click();
+});
+function flush() {
+  saveQueueState();
+  if (elapsedSeconds > 0) {
+    const m = read("metrics", {});
+    m.seconds = (m.seconds || 0) + elapsedSeconds;
+    write("metrics", m);
+    elapsedSeconds = 0;
+  }
+}
+window.addEventListener("pagehide", flush);
+setInterval(flush, 5000);
+setInterval(() => {
+  if (sleepEnd) updateSleep();
+  if (!isPlaying()) return;
+  const t = performance.now();
+  elapsedSeconds += Math.min(60, (t - progressTime) / 1000);
+  progressTime = t;
+  if (current.demo) {
+    const n = audio.duration || 0;
+    $("seek").max = n;
+    $("seek").value = audio.currentTime;
+    $("elapsed").textContent = time(audio.currentTime);
+    $("duration").textContent = time(n);
+  } else if (current.end !== null && position() >= current.end) next(true);
+}, 250);
+async function init() {
+  document.querySelector("main").inert = true;
+  $("playstatus").textContent = "ライブラリを読み込み中…";
+  initPersonal();
+  try {
+    if (location.protocol === "file:") throw Error("ローカル表示");
+    const res = await fetch("songs.json", { cache: "no-cache", signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw Error("HTTP " + res.status);
+    const data = await res.json();
+    if (!Array.isArray(data) || data.some((r) => !r?.曲名)) throw Error("データ形式が不正です");
+    publicSongs = normalizeRows(data);
+  } catch (e) {
+    $("status").textContent = "公開曲を読み込めません（" + e.message + "）";
+  }
+  document.querySelector("main").inert = false;
+  $("playstatus").textContent = "再生待機中";
+  mergePersonal();
+  migratePlaylists();
+  restoreQueueState();
+  initialized = true;
+  render();
+  renderQueue();
+  showMobileQueue(false);
+}
+init();

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>ゲームソングプレイヤー</title>
+    <link rel="stylesheet" href="player.css" />
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <h1>
+          <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+            <rect width="34" height="34" rx="10" fill="currentColor" />
+            <path d="M7 14h3v7H7zm5-6h3v18h-3zm5 4h3v10h-3zm5-2h3v14h-3z" fill="white" /></svg
+          >ゲームソングプレイヤー
+        </h1>
+        <button id="history" title="再生履歴" data-icon="clock">再生履歴</button
+        ><button id="stats" title="統計" data-icon="stats">統計</button>
+        <button id="theme" data-icon="moon" title="ダークモード"></button
+        ><button id="settings" data-icon="gear" title="設定"></button>
+      </div>
+    </header>
+    <main class="layout">
+      <aside>
+        <section class="box" id="deck">
+          <div id="screen">
+            <canvas width="384" height="216" id="scene" aria-hidden="true"></canvas>
+            <div id="video" hidden><div id="player"></div></div>
+          </div>
+          <div class="caption">
+            <div>
+              <small id="playstatus" role="status">再生待機中</small>
+              <h2 id="now">曲を選んでください</h2>
+              <div id="credits"></div>
+            </div>
+            <button id="starNow" title="お気に入り" data-icon="star"></button>
+          </div>
+          <div id="progress" hidden>
+            <span id="elapsed"></span
+            ><input
+              type="range"
+              id="seek"
+              min="0"
+              max="100"
+              value="0"
+              step=".1"
+              aria-label="再生位置"
+            /><span id="duration"></span>
+          </div>
+          <div id="transport">
+            <button id="shuffle" title="残りの曲をシャッフル" data-icon="shuffle"></button>
+            <button id="prev" title="前の曲" data-icon="prev"></button>
+            <button id="start" title="再生" data-icon="play"></button>
+            <button id="next" title="次の曲" data-icon="next"></button>
+            <button id="repeat" title="リピート オフ" data-icon="repeat"></button>
+          </div>
+          <div class="deckFoot">
+            <button id="sleep" data-icon="clock">タイマー</button
+            ><button id="nowFontSize" title="曲名の文字サイズ">Aa</button
+            ><button id="theaterToggle" data-icon="screen" title="シアターモード"></button>
+          </div>
+        </section>
+        <section class="box" id="queueBox">
+          <div class="row">
+            <h2>再生キュー <small id="queueCount"></small></h2>
+            <button id="playlistMenu" data-icon="list" title="プレイリスト"></button
+            ><button id="selectionMenu" data-icon="more" title="キューの編集"></button>
+          </div>
+          <div class="row" id="editQueue" hidden>
+            <span id="selectionCount"></span><button id="moveTop">先頭</button
+            ><button id="moveUp">↑</button><button id="moveDown">↓</button
+            ><button id="moveBottom">末尾</button><button id="deleteSelectedQueue">選択を削除</button
+            ><button id="clearQueueSelection">選択解除</button><button id="dedupe">重複を削除</button
+            ><button id="clear">空にする</button>
+          </div>
+          <div id="queue"></div>
+        </section>
+      </aside>
+      <div
+        id="layoutResizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="再生パネルの幅"
+        tabindex="0"
+      ></div>
+      <section id="library" class="box">
+        <div class="row libtitle">
+          <h2>ライブラリ <small id="count" aria-live="polite"></small></h2>
+          <button id="personalAdd" data-icon="plus">曲を追加</button
+          ><button class="primary" id="radio" data-icon="radio">おまかせラジオ</button>
+        </div>
+        <div class="row search">
+          <label
+            ><i data-icon="search"></i
+            ><input
+              id="query"
+              type="search"
+              placeholder="曲名・作品・歌手・タグで検索"
+              aria-label="全項目検索" /></label
+          ><button id="filter" title="絞り込み" data-icon="filter">絞り込み</button>
+        </div>
+        <div class="row tabs">
+          <button id="all" aria-pressed="true">すべて</button
+          ><button id="favoriteFilter">お気に入り</button><button id="works">作品別</button
+          ><button id="mobileQueue">キュー</button>
+          <button id="smart" data-icon="folder" title="スマートプレイリスト"></button>
+        </div>
+        <div id="notice" role="status"></div>
+        <div class="row listTools">
+          <select id="sort" aria-label="並び順">
+            <option value="">登録順</option>
+            <option>発売日</option>
+            <option>曲名</option>
+            <option>ゲーム名</option>
+            <option>歌手名</option>
+            <option>ブランド名</option></select
+          ><button id="direction" title="並び順を反転" data-icon="down"></button
+          ><button id="reset" hidden>条件解除</button
+          ><button id="addall" data-icon="listPlus" title="表示中の曲をキューに追加">一括追加</button>
+        </div>
+        <div id="rows"></div>
+        <button id="more" hidden>続きを表示</button>
+      </section>
+    </main>
+    <footer>
+      <span id="status" role="status"></span><button id="dataMenu">バックアップ・復元</button
+      ><button id="terms">利用規約</button
+      ><a
+        href="https://github.com/mamotty579-star/game-song-player/issues"
+        target="_blank"
+        rel="noopener"
+        >お問い合わせ</a
+      >
+    </footer>
+    <dialog id="filters">
+      <h2>絞り込み</h2>
+      <div id="filterFields" class="fields">
+        <label
+          >表示対象<select id="source">
+            <option value="all">すべて</option>
+            <option value="public">公開曲</option>
+            <option value="personal">個人追加曲</option>
+            <option value="demo">デモ曲</option>
+          </select></label
+        >
+        <label
+          >楽曲区分<select id="kind">
+            <option value="">すべて</option>
+            <option>OP</option>
+            <option>ED</option>
+            <option>挿入歌</option>
+            <option>イメージソング</option>
+            <option>BGM</option>
+            <option>その他</option>
+          </select></label
+        >
+        <label
+          >発売年（開始）<input id="from" type="number" min="1000" max="9999" placeholder="2000"
+        /></label>
+        <label
+          >発売年（終了）<input id="until" type="number" min="1000" max="9999" placeholder="2009"
+        /></label>
+        <label>ゲーム名<input id="game" /></label><label>ブランド名<input id="brand" /></label
+        ><label>歌手名<input id="singer" /></label><label>曲名<input id="titleFilter" /></label
+        ><label>タグ<input id="tag" list="tags" placeholder="泣き曲、フルなど" /></label
+        ><datalist id="tags"></datalist>
+      </div>
+      <p id="filterError" role="alert"></p>
+      <div class="row">
+        <button id="filterClear">リセット</button><button class="primary" id="apply">適用</button>
+      </div>
+    </dialog>
+    <dialog id="playlistDialog">
+      <h2>プレイリスト</h2>
+      <select id="plSelect" aria-label="保存済みプレイリスト"></select>
+      <div class="row">
+        <button id="plSave">キューを保存</button><button id="plLoad">読込</button
+        ><button id="plRename">名前変更</button><button id="plDelete">削除</button>
+      </div>
+      <p id="plStatus" role="status"></p>
+    </dialog>
+    <dialog id="data">
+      <h2>データ管理</h2>
+      <p>
+        個人追加曲、プレイリスト、お気に入り、履歴はこのブラウザに保存されます。復元すると現在のデータに追加されます。
+      </p>
+      <div class="row">
+        <button id="personalBackup">バックアップ</button><button id="personalRestore">復元</button
+        ><input hidden id="personalFile" type="file" accept=".json,application/json" />
+      </div>
+      <p id="personalStatus" role="status"></p>
+    </dialog>
+    <dialog id="legal">
+      <h2>利用規約</h2>
+      <p>
+        個人追加曲の登録・バックアップは個人の楽曲情報管理を目的とします。著作権その他の権利を侵害するコンテンツへのリンクの登録・配布を禁止します。登録・復元する情報の適法性を利用者自身で確認してください。個人追加データはブラウザ内に保存され、運営者への送信・公開は行いません。YouTube動画の再生時はYouTubeに接続します。
+      </p>
+      <a href="https://x.com/mamo_jap" target="_blank" rel="noopener">@mamo_jap</a>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script src="demo.js"></script>
+    <script src="library-data.js"></script>
+    <script src="library.js"></script>
+    <script src="playback.js"></script>
+  </body>
+</html>
