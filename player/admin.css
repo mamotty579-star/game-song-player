@@ -1,0 +1,501 @@
+/* 共通のプレイヤーに、下書き管理と編集用のレイアウトを追加する。 */
+:root {
+  --danger: #b12f46;
+  --warning: #8d5204;
+  --warning-bg: #fff1da;
+}
+:root[data-theme="dark"] {
+  --danger: #ff9baf;
+  --warning: #ffda88;
+  --warning-bg: #493928;
+}
+.layout {
+  margin-bottom: 24px;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.back:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.back svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-linejoin: round;
+}
+#newSong {
+  border: 1px solid var(--line);
+}
+#library {
+  container-type: inline-size;
+}
+#library .libtitle h2 {
+  font-size: 18px;
+}
+#library .libtitle h2 small {
+  font-size: 13px;
+  margin-left: 5px;
+}
+#library .libtitle button {
+  padding: 9px 13px;
+}
+.tools {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 17px;
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 5px;
+  gap: 2px;
+}
+.tools button {
+  font-size: 13px;
+  padding: 8px 4px;
+  min-height: 40px;
+  white-space: nowrap;
+}
+.tools svg {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+}
+.draftLine {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.draftLine:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  background: var(--accent);
+  border-radius: 50%;
+  margin: 0 4px 0 3px;
+}
+.draftLine #help {
+  min-height: 34px;
+  padding: 6px;
+}
+#help svg {
+  height: 16px;
+  width: 16px;
+}
+#library .search {
+  margin: 3px 0 7px;
+}
+#library .tabs {
+  gap: 16px;
+}
+#library #radio {
+  margin-left: auto;
+}
+#library #smart {
+  margin: 0;
+}
+#library .listTools {
+  gap: 7px;
+}
+#visibility {
+  font-weight: 600;
+  color: var(--text);
+}
+#realClock {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#deck:fullscreen {
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+}
+#deck:fullscreen #screen {
+  flex: auto;
+  min-height: 200px;
+  display: flex;
+  justify-content: center;
+}
+#deck:fullscreen :is(#video, iframe, #scene) {
+  height: 100%;
+  object-fit: contain;
+}
+#deck:fullscreen #transport {
+  justify-content: center;
+  gap: clamp(6px, 4vw, 50px);
+}
+.songTitle {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.songId {
+  font:
+    12px/1.4 ui-monospace,
+    monospace;
+  color: var(--muted);
+}
+.songTitle .private {
+  color: var(--warning);
+  background: var(--warning-bg);
+}
+.editSong {
+  color: var(--accent);
+}
+#rows .song {
+  gap: 4px;
+}
+#editor {
+  width: min(640px, 94vw);
+}
+#fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+#fields label {
+  font-size: 13px;
+  display: block;
+  min-width: 0;
+}
+#fields small {
+  font-size: 10px;
+  margin-left: 6px;
+  color: var(--accent);
+}
+#fields :is(input, select),
+#file,
+#auditKey {
+  margin-top: 4px;
+  width: 100%;
+  font-size: 14px;
+  padding: 9px 11px;
+}
+#fields input:read-only {
+  color: var(--muted);
+  background: var(--sub);
+}
+#fields details,
+#fields .full {
+  grid-column: 1/-1;
+}
+#fields summary {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+#fields label:has([name="曲ID"]) {
+  grid-area: 1/2;
+}
+.actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin: 12px 0 0;
+}
+#deleteSong {
+  margin-right: auto;
+  border: none;
+}
+#editError:empty,
+#importError:empty {
+  display: none;
+}
+.error,
+.danger,
+#editError,
+#importError {
+  color: var(--danger);
+}
+.importRules {
+  padding: 13px 16px;
+  margin-top: 15px;
+  background: var(--bg);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.importRules ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+#file::file-selector-button {
+  background: var(--soft);
+  border: none;
+  border-radius: 6px;
+  padding: 7px;
+  color: var(--accent);
+  font: inherit;
+  margin-right: 9px;
+  cursor: pointer;
+}
+#guide code {
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+#auditDialog {
+  width: min(960px, 94vw);
+}
+#auditProgress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+#auditList {
+  max-height: 42vh;
+  overflow: auto;
+}
+#auditList table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+#auditList th {
+  position: sticky;
+  top: 0;
+  background: var(--sub);
+}
+#auditList :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+#auditList td:last-child {
+  min-width: 128px;
+  color: var(--accent);
+}
+#auditList td:nth-child(4) {
+  white-space: nowrap;
+  font-weight: 600;
+}
+@container (max-width:590px) {
+  .tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+  }
+  .tools button {
+    justify-content: flex-start;
+    padding-left: 14px;
+  }
+  #library .tabs {
+    gap: 9px;
+  }
+  #library .tabs button {
+    font-size: 13px;
+  }
+  #library .libtitle h2 {
+    font-size: 16px;
+  }
+  #library .libtitle button {
+    font-size: 12px;
+    padding: 7px 9px;
+  }
+  #library .listTools {
+    gap: 3px;
+  }
+}
+@media (max-width: 780px) {
+  .back span {
+    display: none;
+  }
+  .back {
+    padding: 8px;
+  }
+  #library .libtitle button {
+    min-height: 40px;
+  }
+  #library .tabs {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  #library #radio {
+    margin-left: 0;
+  }
+  #library .tabs :is(#radio, #smart) {
+    padding: 4px;
+  }
+  #library .listTools select {
+    font-size: 13px;
+  }
+  #library .listTools button {
+    padding: 6px;
+    gap: 2px;
+  }
+  #rows .song {
+    display: grid;
+    grid-template-columns: 47px minmax(0, 1fr) repeat(3, 42px);
+    gap: 0;
+  }
+  #rows .song .star {
+    display: none;
+  }
+  #rows .cover,
+  #rows .coverBtn {
+    width: 44px;
+    height: 44px;
+  }
+  #rows .trackInfo {
+    padding-right: 5px;
+  }
+  #library #rows .songId {
+    font-size: 11px;
+  }
+  #fields :is(input, select),
+  #file,
+  #auditKey {
+    font-size: 16px;
+  }
+  #auditList table,
+  #auditList tbody {
+    display: block;
+  }
+  #auditList thead {
+    display: none;
+  }
+  #auditList tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  #auditList td {
+    border: 0;
+    padding: 0;
+    display: block;
+  }
+  #auditList td:nth-child(1) {
+    color: var(--muted);
+  }
+  #auditList td:nth-child(3) {
+    width: 100%;
+    font-weight: bold;
+  }
+  #auditList td:nth-child(5) {
+    color: var(--muted);
+  }
+  #auditList td:last-child {
+    width: 100%;
+  }
+}
+@media (max-width: 510px) {
+  #library .libtitle h2 {
+    font-size: 0;
+  }
+  #library .libtitle h2 small {
+    margin: 0;
+    font-size: 14px;
+  }
+  #library .libtitle button {
+    font-size: 12px;
+  }
+  .tools {
+    margin-top: 10px;
+  }
+  .tools button {
+    font-size: 12px;
+    padding-left: 11px;
+  }
+  #fields {
+    gap: 10px;
+  }
+  #fields label:has([name="曲名"]),
+  #fields label:has([name="ゲーム名"]) {
+    grid-column: 1/-1;
+  }
+  #fields label:has([name="曲ID"]) {
+    grid-area: auto;
+  }
+  #fields label:has([name="曲ID"]),
+  #fields label:has([name="発売日"]) {
+    order: 1;
+  }
+  #fields details,
+  #fields label:has([name="公開"]) {
+    order: 2;
+  }
+  .actions {
+    position: sticky;
+    bottom: -18px;
+    background: var(--panel);
+    padding-bottom: 14px;
+    margin-bottom: -14px;
+  }
+  #library #rows .song {
+    grid-template-columns: 42px minmax(0, 1fr) repeat(3, 38px);
+  }
+  #rows .cover,
+  #rows .coverBtn {
+    width: 40px;
+    height: 40px;
+  }
+  #library .listTools {
+    gap: 0;
+  }
+  #reset {
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .bar h1 {
+    font-size: 14px;
+  }
+  .tools button {
+    font-size: 12px;
+    gap: 5px;
+    padding-left: 6px;
+  }
+  .tools svg {
+    width: 14px;
+    height: 14px;
+  }
+  #library .tabs button {
+    font-size: 12px;
+  }
+  #library .tabs svg {
+    width: 16px;
+  }
+  #library .libtitle button {
+    padding: 7px 5px !important;
+  }
+  #library .libtitle h2 small {
+    font-size: 12px;
+  }
+  #library #rows .song {
+    grid-template-columns: 40px minmax(0, 1fr) repeat(3, 34px);
+  }
+  #library #rows .cover,
+  #library #rows .coverBtn {
+    width: 37px;
+    height: 40px;
+  }
+  #library .listTools button {
+    padding: 5px;
+  }
+  #library .listTools select {
+    font-size: 12px;
+    padding-right: 2px;
+  }
+  #fields {
+    grid-template-columns: 1fr;
+  }
+  #editor .actions {
+    gap: 4px;
+  }
+  #editor .actions button {
+    padding: 7px;
+  }
+}

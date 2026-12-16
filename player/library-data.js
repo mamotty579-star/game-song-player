@@ -215,8 +215,8 @@ function recordPlay() {
   savePrefs();
 }
 function personalMessage(t) {
-  if (!$("data").open) notify(t);
-  $("personalStatus").textContent = t;
+  if (!$("data")?.open) notify(t);
+  if ($("personalStatus")) $("personalStatus").textContent = t;
 }
 function isPersonal(r) {
   return personalSongs.includes(r);
@@ -224,6 +224,9 @@ function isPersonal(r) {
 function mergePersonal() {
   const ids = new Set(publicSongs.map(songId));
   songs = [...publicSongs, ...personalSongs.filter((r) => !ids.has(songId(r))), ...demoSongs];
+  indexSongs();
+}
+function indexSongs() {
   lookup.clear();
   for (const r of songs)
     for (const k of new Set([key(r), legacyKey(r)])) lookup.set(k, lookup.has(k) ? null : r);
@@ -422,7 +425,7 @@ function personalDelete(r) {
     personalMessage("削除しました");
   }
 }
-$("personalAdd").onclick = () => personalEdit();
+if ($("personalAdd")) $("personalAdd").onclick = () => personalEdit();
 function readBackupState() {
   if (personalBlocked) throw Error("個人データを読み込めません");
   let rows = validatePersonalList(JSON.parse(localStorage.getItem(personalStorage) || "[]")),
@@ -469,113 +472,115 @@ function mergeBackup(rows, lists, data) {
   }
   return { rows: merged, lists: out, map };
 }
-$("personalBackup").onclick = () => {
-  try {
-    refreshPrefs();
-    let { rows, lists } = readBackupState(),
-      blob = new Blob(
-        [
-          JSON.stringify(
-            {
-              format: "gameSongPlayer.backup.v2",
-              songs: rows,
-              playlists: lists,
-              preferences: prefData(),
-              custom: customBackup(),
-            },
-            null,
-            2,
-          ),
-        ],
-        { type: "application/json" },
-      ),
-      u = URL.createObjectURL(blob),
-      a = el("a");
-    a.href = u;
-    a.download = "game-song-player-backup.json";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(u), 1000);
-    personalMessage(
-      "バックアップしました：個人追加曲 " + rows.length + "曲・プレイリスト " + lists.length + "件",
-    );
-  } catch (e) {
-    personalMessage("バックアップ失敗：" + e.message);
-  }
-};
-$("personalRestore").onclick = () => $("personalFile").click();
-$("personalFile").onchange = async () => {
-  let f = $("personalFile").files[0];
-  $("personalFile").value = "";
-  if (!f) return;
-  try {
-    if (f.size > 10000000) throw Error("ファイルが大きすぎます");
-    let data = JSON.parse(await f.text());
-    refreshPrefs();
-    if (!["gameSongPlayer.personal.v1", "gameSongPlayer.backup.v2"].includes(data.format))
-      throw Error("バックアップ形式が不正");
-    data.songs = validatePersonalList(data.songs);
-    data.playlists = data.format === "gameSongPlayer.personal.v1" ? [] : data.playlists;
-    if (!plValid(data.playlists)) throw Error("プレイリスト形式が不正");
-    if (data.preferences) parsePrefs(data.preferences);
-    if (
-      !confirm(
-        "個人追加曲 " +
-          data.songs.length +
-          "曲・プレイリスト " +
-          data.playlists.length +
-          "件を追加復元しますか？（既存データは保持）",
-      )
-    )
-      return;
-    let { rows, lists } = readBackupState(),
-      result = mergeBackup(rows, lists, data),
-      old = localStorage.getItem(personalStorage);
+if ($("personalBackup"))
+  $("personalBackup").onclick = () => {
     try {
-      localStorage.setItem(personalStorage, JSON.stringify(result.rows));
-      try {
-        localStorage.setItem(plStorage, JSON.stringify(result.lists));
-      } catch (e) {
-        if (old === null) localStorage.removeItem(personalStorage);
-        else localStorage.setItem(personalStorage, old);
-        throw e;
-      }
+      refreshPrefs();
+      let { rows, lists } = readBackupState(),
+        blob = new Blob(
+          [
+            JSON.stringify(
+              {
+                format: "gameSongPlayer.backup.v2",
+                songs: rows,
+                playlists: lists,
+                preferences: prefData(),
+                custom: customBackup(),
+              },
+              null,
+              2,
+            ),
+          ],
+          { type: "application/json" },
+        ),
+        u = URL.createObjectURL(blob),
+        a = el("a");
+      a.href = u;
+      a.download = "game-song-player-backup.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(u), 1000);
+      personalMessage(
+        "バックアップしました：個人追加曲 " + rows.length + "曲・プレイリスト " + lists.length + "件",
+      );
     } catch (e) {
-      throw Error("保存失敗：容量・保存設定を確認してください");
+      personalMessage("バックアップ失敗：" + e.message);
     }
-    let existing = new Map(personalSongs.map((r) => [songId(r), r]));
-    personalSongs = result.rows.map((r) => {
-      let prev = existing.get(songId(r));
-      return prev && JSON.stringify(prev) === JSON.stringify(r) ? prev : r;
-    });
-    playlists = result.lists;
-    if (data.preferences) {
-      for (let k of data.preferences.favorites) favorites.add(result.map.get(k) ?? k);
-      for (let [k, h] of data.preferences.history) {
-        k = result.map.get(k) ?? k;
-        let old = history.get(k);
-        history.set(k, {
-          ...((old?.last || 0) > h.last ? old : h),
-          count: Math.max(old?.count || 0, h.count),
-        });
+  };
+if ($("personalRestore")) $("personalRestore").onclick = () => $("personalFile").click();
+if ($("personalFile"))
+  $("personalFile").onchange = async () => {
+    let f = $("personalFile").files[0];
+    $("personalFile").value = "";
+    if (!f) return;
+    try {
+      if (f.size > 10000000) throw Error("ファイルが大きすぎます");
+      let data = JSON.parse(await f.text());
+      refreshPrefs();
+      if (!["gameSongPlayer.personal.v1", "gameSongPlayer.backup.v2"].includes(data.format))
+        throw Error("バックアップ形式が不正");
+      data.songs = validatePersonalList(data.songs);
+      data.playlists = data.format === "gameSongPlayer.personal.v1" ? [] : data.playlists;
+      if (!plValid(data.playlists)) throw Error("プレイリスト形式が不正");
+      if (data.preferences) parsePrefs(data.preferences);
+      if (
+        !confirm(
+          "個人追加曲 " +
+            data.songs.length +
+            "曲・プレイリスト " +
+            data.playlists.length +
+            "件を追加復元しますか？（既存データは保持）",
+        )
+      )
+        return;
+      let { rows, lists } = readBackupState(),
+        result = mergeBackup(rows, lists, data),
+        old = localStorage.getItem(personalStorage);
+      try {
+        localStorage.setItem(personalStorage, JSON.stringify(result.rows));
+        try {
+          localStorage.setItem(plStorage, JSON.stringify(result.lists));
+        } catch (e) {
+          if (old === null) localStorage.removeItem(personalStorage);
+          else localStorage.setItem(personalStorage, old);
+          throw e;
+        }
+      } catch (e) {
+        throw Error("保存失敗：容量・保存設定を確認してください");
       }
-      savePrefs();
+      let existing = new Map(personalSongs.map((r) => [songId(r), r]));
+      personalSongs = result.rows.map((r) => {
+        let prev = existing.get(songId(r));
+        return prev && JSON.stringify(prev) === JSON.stringify(r) ? prev : r;
+      });
+      playlists = result.lists;
+      if (data.preferences) {
+        for (let k of data.preferences.favorites) favorites.add(result.map.get(k) ?? k);
+        for (let [k, h] of data.preferences.history) {
+          k = result.map.get(k) ?? k;
+          let old = history.get(k);
+          history.set(k, {
+            ...((old?.last || 0) > h.last ? old : h),
+            count: Math.max(old?.count || 0, h.count),
+          });
+        }
+        savePrefs();
+      }
+      restoreCustom(data.custom);
+      mergePersonal();
+      plRefresh();
+      render();
+      renderQueue();
+      personalMessage(
+        "復元しました：個人追加曲 " +
+          (result.rows.length - rows.length) +
+          "曲・プレイリスト " +
+          (result.lists.length - lists.length) +
+          "件を追加",
+      );
+    } catch (e) {
+      personalMessage("復元失敗：" + e.message);
     }
-    restoreCustom(data.custom);
-    mergePersonal();
-    plRefresh();
-    render();
-    renderQueue();
-    personalMessage(
-      "復元しました：個人追加曲 " +
-        (result.rows.length - rows.length) +
-        "曲・プレイリスト " +
-        (result.lists.length - lists.length) +
-        "件を追加",
-    );
-  } catch (e) {
-    personalMessage("復元失敗：" + e.message);
-  }
-};
+  };
 const queueSelection = new Set();
 let selectionAnchor = null;
 function reorderSelected(list, selected, mode) {
