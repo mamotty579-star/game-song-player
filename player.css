@@ -281,6 +281,18 @@ iframe {
   color: var(--muted);
   font-size: 13px;
 }
+#credits .release {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.75em;
+  margin-top: 2px;
+}
+#credits .release span + span {
+  border-left: 1px solid var(--line);
+  padding-left: 0.75em;
+  white-space: nowrap;
+}
 #starNow svg {
   width: 23px;
   height: 23px;
@@ -349,6 +361,11 @@ iframe {
   border-top: 1px solid var(--line);
   padding-top: 4px;
   font-size: 13px;
+}
+#realClock {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 #sleep {
   margin-right: auto;
@@ -721,7 +738,7 @@ dialog .close {
   footer {
     padding-inline: 14px;
   }
-  #deck:has(#video[hidden]) {
+  #deck:not(.expanded):has(#video[hidden]) {
     display: grid;
     grid-template-columns: 90px minmax(0, 1fr);
     gap: 6px 10px;
@@ -730,11 +747,11 @@ dialog .close {
   #video[hidden] + * {
     display: none;
   }
-  #deck:has(#video[hidden]) #scene {
+  #deck:not(.expanded):has(#video[hidden]) #scene {
     aspect-ratio: 1;
     object-fit: cover;
   }
-  #deck:has(#video[hidden]) :is(#transport, #progress, .deckFoot) {
+  #deck:not(.expanded):has(#video[hidden]) :is(#transport, #progress, .deckFoot) {
     grid-column: 1/-1;
   }
   .caption {
@@ -743,10 +760,10 @@ dialog .close {
   #transport {
     margin: 0 0 4px;
   }
-  .theater #deck {
+  .theater #deck:not(.expanded) {
     display: block !important;
   }
-  .theater #scene {
+  .theater #deck:not(.expanded) #scene {
     aspect-ratio: 16/9 !important;
   }
 }
@@ -791,7 +808,7 @@ dialog .close {
   #deck {
     padding: 10px 12px 4px;
   }
-  #deck:has(#video[hidden]) {
+  #deck:not(.expanded):has(#video[hidden]) {
     grid-template-columns: 74px minmax(0, 1fr);
   }
   #credits {
@@ -1021,5 +1038,73 @@ dialog .close {
 @media (max-width: 360px) {
   #rows .song {
     grid-template-columns: 38px minmax(0, 1fr) repeat(3, 36px);
+  }
+}
+@media (max-width: 360px) {
+  .deckFoot {
+    gap: 3px;
+  }
+  .deckFoot button {
+    padding-inline: 5px;
+  }
+}
+body:has(#deck.windowFill) {
+  overflow: hidden;
+}
+#deck.windowFill {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: 100%;
+  height: 100dvh;
+}
+#deck.expanded {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  border: none;
+  border-radius: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#deck.expanded #screen {
+  flex: 1 0 200px;
+}
+#deck.expanded #screen :is(#video, iframe, #scene) {
+  height: 100%;
+  object-fit: cover;
+  aspect-ratio: auto;
+}
+#deck.expanded #transport {
+  justify-content: center;
+  gap: clamp(6px, 4vw, 50px);
+}
+#deck.expanded #theaterToggle {
+  display: none;
+}
+@media (max-height: 520px) and (min-width: 560px) {
+  #deck.expanded {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(262px, 32%);
+    grid-template-rows: 1fr auto auto auto;
+    gap: 0 14px;
+  }
+  #deck.expanded > * {
+    grid-column: 2;
+  }
+  #deck.expanded #screen {
+    grid-column: 1;
+    grid-row: 1 / -1;
+  }
+  #deck.expanded .caption {
+    align-self: center;
+  }
+  #deck.expanded #transport {
+    gap: 6px;
+    grid-row: 3;
+  }
+  #deck.expanded .deckFoot {
+    grid-row: 4;
   }
 }

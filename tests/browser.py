@@ -29,6 +29,15 @@ with sync_playwright() as pw:
         return p
     p = create(390)
     click = p.click
+    assert p.evaluate('$("realClock").textContent === clockFormat.format(new Date())')
+    for width, height in [(390, 844), (844, 390)]:
+        p.set_viewport_size({'width': width, 'height': height})
+        click('#playerFullscreen')
+        p.wait_for_function('document.fullscreenElement === deck && deck.classList.contains("expanded")')
+        assert p.evaluate('deck.scrollWidth <= innerWidth && deck.scrollHeight <= innerHeight')
+        click('#playerFullscreen')
+        p.wait_for_function('!document.fullscreenElement && !deck.classList.contains("expanded")')
+    p.set_viewport_size({'width': 390, 'height': 880})
     click('#theme')
     click('#rows .star')
     click('#favoriteFilter')
@@ -112,6 +121,7 @@ with sync_playwright() as pw:
     p.close()
     print('mobile passed')
     rows = [{'曲ID': 'A' + str(i), '発売日': '2002', '曲名': '目を閉じた時に見えた長い長い物語 ' + str(i), '曲名カナ': 'メヲトジタ', 'ゲーム名': '旅の夜明けと夕暮れの果てに ～消えた町の物語～', 'タグ': '泣き曲, 夜', '歌手名': 'テスト', '動画URL': 'https://youtu.be/abcdefghijk', '開始秒': '12', '終了秒': '80'} for i in range(1000)]
+    rows[-1]['ブランド名'] = 'テストブランド'
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60
@@ -121,6 +131,7 @@ with sync_playwright() as pw:
     click('#rows .coverBtn')
     p.wait_for_function('isPlaying()')
     assert p.evaluate('args.startSeconds===12&&args.endSeconds===80')
+    assert p.locator('#credits .release span').all_text_contents() == ['テストブランド', '2002年発売']
     click('#start')
     click('#start')
     click('#reset')
@@ -148,6 +159,7 @@ with sync_playwright() as pw:
     print('desktop and mocked YouTube passed')
     p.goto(url + 'admin.html', wait_until='domcontentloaded', timeout=30000)
     p.wait_for_function('initialized && songs.length === 1000')
+    assert p.locator('#credits .release span').all_text_contents() == ['テストブランド', '2002年発売']
     assert p.evaluate("cols.includes('タグ')&&cols.includes('楽曲区分')")
     click('#rows button[title="キューの末尾に追加"]')
     click('#rows .editSong')
