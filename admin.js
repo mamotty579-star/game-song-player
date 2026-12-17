@@ -63,6 +63,8 @@ async function initAdmin() {
   }
   indexSongs();
   $("dataMenu").disabled = false;
+  $("loadpublic").disabled = false;
+  $("openImport").disabled = false;
 }
 function applyDraft(rows, message) {
   if (storageBlocked) throw Error("下書きを保存できません。ブラウザの保存設定を確認してください");
@@ -122,12 +124,6 @@ function addAdminActions(dialog, r) {
   );
 }
 function decorateAdminRow(row, r) {
-  const title = row.querySelector(".songTitle");
-  if (isPrivate(r)) {
-    const flag = el("small", "非公式");
-    flag.className = "private";
-    title.prepend(flag);
-  }
   const pencil = ib("edit", r.曲名 + " を編集", () => edit(r));
   pencil.className = "editSong";
   row.insertBefore(pencil, row.lastElementChild);

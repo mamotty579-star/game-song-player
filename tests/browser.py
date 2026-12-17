@@ -292,8 +292,9 @@ with sync_playwright() as pw:
     print('mobile passed')
     rows = [{'曲ID': 'A' + str(i), '発売日': '2002', '曲名': '目を閉じた時に見えた長い長い物語 ' + str(i), '曲名カナ': 'メヲトジタ', 'ゲーム名': '旅の夜明けと夕暮れの果てに ～消えた町の物語～', 'タグ': '泣き曲, 夜', '歌手名': 'テスト', '動画URL': 'https://youtu.be/abcdefghijk', '開始秒': '12', '終了秒': '80'} for i in range(1000)]
     rows[-1]['ブランド名'] = 'テストブランド'
+    rows[-1]['タグ'] += ', 星空'
     rows[-1]['発売日'] = '2002/11/23'
-    expected = f"🏢テストブランド　🎮{rows[-1]['ゲーム名']}　♫{rows[-1]['曲名']}　🎤テスト　📅2002"
+    expected = f"💎テストブランド　💿{rows[-1]['ゲーム名']}　♫{rows[-1]['曲名']}　🎤テスト　🗓️2002"
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60
@@ -345,6 +346,23 @@ with sync_playwright() as pw:
     print('desktop and mocked YouTube passed')
     p.goto(url + 'admin.html', wait_until='domcontentloaded', timeout=30000)
     p.wait_for_function('initialized && songs.length === 1000')
+    assert p.locator('header .tools > *').all_text_contents() == [
+        '公開プレイヤーへ', '公開用JSON出力', '公開曲を読込', 'インポート', 'Excel出力', '再生可否チェック'
+    ]
+    assert p.evaluate('new Set([...document.querySelectorAll(".tools > *")].map(e => e.offsetTop)).size === 1')
+    assert not p.locator('#library .tools, #library #publish').count()
+    click('#openImport')
+    assert p.is_visible('#importDialog')
+    click('#cancelImport')
+    click('#auditOpen')
+    assert p.is_visible('#auditDialog')
+    click('#auditClose')
+    assert p.get_attribute('#query', 'placeholder') == '曲名・作品・歌手・タグで検索'
+    p.fill('#query', 'A999')
+    p.wait_for_function('results.length === 0')
+    p.fill('#query', '星空')
+    p.wait_for_function('results.length === 1 && songId(results[0]) === "A999"')
+    click('#reset')
     all_row = p.locator('#rows .song').first.inner_html()
     for group_tab in ['#works', '#brands']:
         click(group_tab)
@@ -374,6 +392,9 @@ with sync_playwright() as pw:
     p.wait_for_function('initialized')
     p.set_viewport_size({'width': 390, 'height': 844})
     p.select_option('#visibility', 'private')
+    assert '非公式' not in p.inner_text('#rows')
+    assert p.locator('header .tools button').count() == 5
+    assert p.evaluate('Array.from(document.querySelectorAll(".tools > *")).every(e => e.scrollWidth <= e.clientWidth + 1)')
     assert p.is_visible('#rows .releaseYear') and p.inner_text('#rows .releaseYear') == '2002'
     assert p.evaluate('results[0].発売日') == '2002/11/23'
     icon = p.locator('#rows .coverBtn svg').bounding_box()

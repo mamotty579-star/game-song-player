@@ -199,11 +199,11 @@ function updateCredits(r) {
   const credits = $("credits");
   const fields = r
     ? [
-        ["🏢", r.ブランド名],
-        ["🎮", r.ゲーム名],
+        ["💎", r.ブランド名],
+        ["💿", r.ゲーム名],
         ["♫", r.曲名],
         ["🎤", r.歌手名],
-        ["📅", releaseYear(r)],
+        ["🗓️", releaseYear(r)],
       ]
     : [];
   const parts = fields.flatMap(([icon, value]) => {
