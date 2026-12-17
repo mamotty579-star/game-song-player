@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソング管理画面</title>
-    <link rel="stylesheet" href="player.css?v=12" />
+    <link rel="stylesheet" href="player.css?v=13" />
     <link rel="stylesheet" href="admin.css?v=11" />
     <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   </head>
@@ -104,12 +104,12 @@
           ><button id="filter" title="絞り込み" data-icon="filter">絞り込み</button>
         </div>
         <div class="row tabs">
-          <button id="all" aria-pressed="true">すべて</button
-          ><button id="favoriteFilter">お気に入り</button><button id="brands">ブランド別</button
-          ><button id="works">作品別</button
-          ><button id="queueTab" aria-pressed="false" aria-controls="queueBox">
+          <button id="queueTab" aria-pressed="false" aria-controls="queueBox">
             <span><span class="wide">再生</span>キュー</span><small id="queueBadge">0</small>
           </button>
+          <button id="all" aria-pressed="true">すべて</button
+          ><button id="favoriteFilter">お気に入り</button><button id="brands">ブランド別</button
+          ><button id="works">作品別</button>
           <button id="smart" data-icon="folder" title="スマートプレイリスト"></button>
         </div>
         <div id="notice" role="status"></div>
