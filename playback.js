@@ -242,26 +242,24 @@ $("dedupe").onclick = () => {
 };
 function updateCredits(r) {
   const credits = $("credits");
-  const fields = r
-    ? [
-        ["💎", r.ブランド名],
-        ["💿", r.ゲーム名],
-        ["♫", r.曲名],
-        ["🎤", r.歌手名],
-        ["🗓️", releaseYear(r)],
-      ]
-    : [];
-  const parts = fields.flatMap(([icon, value]) => {
-    const text = String(value ?? "").trim();
-    return text ? [icon + text] : [];
-  });
+  const brand = String(r?.ブランド名 ?? "").trim();
+  const game = String(r?.ゲーム名 ?? "").trim();
+  const title = String(r?.曲名 ?? "").trim();
+  const singer = String(r?.歌手名 ?? "").trim();
+  const year = r && releaseYear(r);
+  const parts = [];
+  if (brand) parts.push(`[${brand}]`);
+  if (brand && (game || title || singer)) parts.push(" ");
+  if (game) parts.push(`(${game})`);
+  if (title) parts.push(`『${title}』`);
+  if (singer) parts.push(title ? `／${singer}` : singer);
+  if (year) {
+    if (parts.length) parts.push(" ");
+    parts.push(`(${year})`);
+  }
   if (!parts.length) parts.push("曲を選んでください");
-  if (credits.textContent === parts.join("　")) return;
-  credits.replaceChildren();
-  parts.forEach((text, i) => {
-    if (i) credits.append("　");
-    credits.append(el("span", text));
-  });
+  if (credits.textContent === parts.join("")) return;
+  credits.replaceChildren(...parts.map((text) => (text === " " ? text : el("span", text))));
 }
 function nextSong() {
   if (repeat === 2 && current && active && !current.detached) return current.r;

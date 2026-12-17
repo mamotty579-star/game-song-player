@@ -28,6 +28,16 @@ with sync_playwright() as pw:
         p.wait_for_function('initialized')
         return p
     p = create(1280)
+    assert p.inner_text('#credits') == '[銀河工房] (夜明けの航路)『星の渡り舟』／澪 (2015)'
+    for track, caption in [
+        ({'曲名':'曲だけ'}, '『曲だけ』'),
+        ({'ゲーム名':'作品','曲名':'曲','発売日':'2005'}, '(作品)『曲』 (2005)'),
+        ({'ブランド名':'ブランド','曲名':'曲','歌手名':'歌手'}, '[ブランド] 『曲』／歌手'),
+        (None, '曲を選んでください'),
+    ]:
+        p.evaluate('r => updateCredits(r)', track)
+        assert p.inner_text('#credits') == caption
+    p.evaluate('updateDeck()')
     p.evaluate("""() => {
         const order = ["歌手名", "ブランド名", "曲名", "ゲーム名", "発売日"];
         write(colKey, [0, 1].map(() => ({order, shown: ["歌手名", "曲名"]})));
@@ -389,7 +399,7 @@ with sync_playwright() as pw:
     rows[-1]['ブランド名'] = 'テストブランド'
     rows[-1]['タグ'] += ', 星空'
     rows[-1]['発売日'] = '2002/11/23'
-    expected = f"💎テストブランド　💿{rows[-1]['ゲーム名']}　♫{rows[-1]['曲名']}　🎤テスト　🗓️2002"
+    expected = f"[テストブランド] ({rows[-1]['ゲーム名']})『{rows[-1]['曲名']}』／テスト (2002)"
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60
