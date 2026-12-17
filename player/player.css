@@ -431,7 +431,7 @@ dialog .row > button,
   border-bottom: 1px solid var(--line);
   gap: 18px;
 }
-.tabs button:not(:where(#radio)) {
+.tabs button {
   min-height: 44px;
   border-radius: 0;
   border-bottom: 3px solid transparent;
@@ -540,6 +540,10 @@ dialog .row > button,
 .meta .category,
 .meta .trackTags {
   max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.trackInfo .songId {
+  font-family: ui-monospace, monospace;
   overflow-wrap: anywhere;
 }
 .meta .trackTags {
@@ -975,7 +979,7 @@ dialog:has(.settings) {
     font-size: 12px;
     padding-inline: 0;
   }
-  #library .tabs :is(#radio, #smart) {
+  #library .tabs #smart {
     padding-inline: 4px;
   }
 }

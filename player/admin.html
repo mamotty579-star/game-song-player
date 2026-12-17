@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソング管理画面</title>
-    <link rel="stylesheet" href="player.css?v=8" />
-    <link rel="stylesheet" href="admin.css?v=8" />
+    <link rel="stylesheet" href="player.css?v=9" />
+    <link rel="stylesheet" href="admin.css?v=9" />
     <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   </head>
   <body data-admin>
@@ -89,6 +89,7 @@
         <div class="row libtitle">
           <h2>ライブラリ <small id="count" aria-live="polite"></small></h2>
           <button id="newSong" data-icon="plus">曲を追加</button>
+          <button id="radio" data-icon="radio">おまかせラジオ</button>
           <button class="primary" id="publish" data-icon="download">公開用JSON出力</button>
         </div>
         <div class="tools">
@@ -120,8 +121,7 @@
           <button id="all" aria-pressed="true">すべて</button
           ><button id="favoriteFilter">お気に入り</button><button id="brands">ブランド別</button
           ><button id="works">作品別</button><button id="mobileQueue">キュー</button>
-          <button id="radio" title="おまかせラジオ" data-icon="radio"></button
-          ><button id="smart" data-icon="folder" title="スマートプレイリスト"></button>
+          <button id="smart" data-icon="folder" title="スマートプレイリスト"></button>
         </div>
         <div id="notice" role="status"></div>
         <div class="row listTools">
@@ -136,7 +136,7 @@
             <option>ゲーム名</option>
             <option>歌手名</option>
             <option>ブランド名</option></select
-          ><button id="direction" title="並び順を反転" data-icon="down"></button
+          ><button id="direction" title="並び順を反転" data-icon="up"></button
           ><button id="reset" hidden>条件解除</button
           ><button id="addall" data-icon="listPlus" title="表示中の曲をキューに追加">一括追加</button>
         </div>
@@ -144,10 +144,41 @@
         <button id="more" hidden>続きを表示</button>
       </section>
     </main>
+    <footer>
+      <button id="dataMenu" disabled>バックアップ・復元</button><button id="terms">利用規約</button
+      ><a
+        href="https://github.com/mamotty579-star/game-song-player/issues"
+        target="_blank"
+        rel="noopener"
+        >お問い合わせ</a
+      >
+    </footer>
+    <dialog id="data">
+      <h2>バックアップ・復元</h2>
+      <p>
+        管理画面の下書き全曲をJSONで保存します。非公式曲も含まれるため、このファイルは公開しないでください。
+      </p>
+      <p>
+        復元すると、このブラウザの下書き全曲が置き換わります。お気に入りやプレイリスト、表示設定は対象外です。
+      </p>
+      <div class="row">
+        <button id="adminBackup">バックアップ</button>
+        <button id="adminRestore">復元</button>
+        <input hidden id="adminFile" type="file" accept=".json,application/json" />
+      </div>
+      <p id="adminStatus" role="status"></p>
+    </dialog>
+    <dialog id="legal">
+      <h2>利用規約</h2>
+      <p>
+        下書きの保存・バックアップは個人の楽曲情報管理を目的とします。著作権その他の権利を侵害するコンテンツへのリンクの登録・配布を禁止します。登録・復元する情報の適法性を利用者自身で確認してください。下書きはブラウザ内に保存されます。バックアップには非公式曲も含まれるため、公開しないでください。YouTube動画の再生時はYouTubeに接続します。
+      </p>
+      <a href="https://x.com/mamo_jap" target="_blank" rel="noopener">@mamo_jap</a>
+    </dialog>
     <dialog id="guide">
       <h2>下書きと公開について</h2>
       <p>
-        編集内容はこのブラウザの下書きに保存されます。ほかの人の画面には反映されません。定期的に「Excel出力」で控えを保存してください。
+        編集内容はこのブラウザの下書きに保存されます。ほかの人の画面には反映されません。定期的に画面下の「バックアップ・復元」で控えを保存してください。
       </p>
       <p>
         「公開用JSON出力」で非公式曲を除いた全曲を保存し、GitHub の main ブランチにある
@@ -285,8 +316,8 @@
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
     <script src="library-data.js?v=admin1"></script>
-    <script src="library.js?v=8"></script>
-    <script src="admin.js?v=4"></script>
+    <script src="library.js?v=9"></script>
+    <script src="admin.js?v=5"></script>
     <script src="playback.js?v=6"></script>
   </body>
 </html>
