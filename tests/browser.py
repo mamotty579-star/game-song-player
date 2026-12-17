@@ -28,11 +28,12 @@ with sync_playwright() as pw:
         p.wait_for_function('initialized')
         return p
     p = create(1280)
-    assert p.inner_text('#credits') == '[銀河工房] (夜明けの航路)『星の渡り舟』／澪 (2015)'
+    assert p.inner_text('#credits') == '銀河工房｜夜明けの航路｜♫星の渡り舟｜🎤澪｜2015'
     for track, caption in [
-        ({'曲名':'曲だけ'}, '『曲だけ』'),
-        ({'ゲーム名':'作品','曲名':'曲','発売日':'2005'}, '(作品)『曲』 (2005)'),
-        ({'ブランド名':'ブランド','曲名':'曲','歌手名':'歌手'}, '[ブランド] 『曲』／歌手'),
+        ({'曲名':'曲だけ'}, '♫曲だけ'),
+        ({'ゲーム名':'作品','曲名':'曲','発売日':'2005'}, '作品｜♫曲｜2005'),
+        ({'ブランド名':'ブランド','曲名':'曲','歌手名':'歌手'}, 'ブランド｜♫曲｜🎤歌手'),
+        ({'曲名':'  ', '歌手名':'歌手', '発売日':'不明'}, '🎤歌手'),
         (None, '曲を選んでください'),
     ]:
         p.evaluate('r => updateCredits(r)', track)
@@ -140,6 +141,7 @@ with sync_playwright() as pw:
           stopVideo(){}
         }};
         window.onYouTubeIframeAPIReady()"""))
+        assert p.locator('#sleep').count() == 0 and p.is_visible('#realClock')
         assert p.is_visible('.tabs > #queueTab:first-child')
         assert p.get_attribute('#all','aria-pressed') == 'true'
         p.click('#queueTab')
@@ -399,7 +401,7 @@ with sync_playwright() as pw:
     rows[-1]['ブランド名'] = 'テストブランド'
     rows[-1]['タグ'] += ', 星空'
     rows[-1]['発売日'] = '2002/11/23'
-    expected = f"[テストブランド] ({rows[-1]['ゲーム名']})『{rows[-1]['曲名']}』／テスト (2002)"
+    expected = f"テストブランド｜{rows[-1]['ゲーム名']}｜♫{rows[-1]['曲名']}｜🎤テスト｜2002"
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60

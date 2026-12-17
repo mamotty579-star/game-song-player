@@ -351,9 +351,7 @@ aside {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-#sleep {
-  margin-right: auto;
+  margin-left: auto;
 }
 #queueBox {
   padding: 8px 0;
@@ -1246,9 +1244,6 @@ body:has(#deck.windowFill) {
     border-top: none;
     border-left: 1px solid var(--line);
     white-space: nowrap;
-  }
-  #deck.expanded #sleep {
-    padding-inline: 6px;
   }
   #deck.expanded:has(.caption + #screen #video:not([hidden])) {
     grid-template:

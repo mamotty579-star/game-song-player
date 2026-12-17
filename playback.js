@@ -9,8 +9,7 @@ let visited = new Set(),
   editingQueue = false,
   resumePoint = null,
   initialized = false;
-let sleepEnd = 0,
-  dragEntry,
+let dragEntry,
   apiPromise,
   playing = false,
   progressTime = 0,
@@ -246,20 +245,14 @@ function updateCredits(r) {
   const game = String(r?.ゲーム名 ?? "").trim();
   const title = String(r?.曲名 ?? "").trim();
   const singer = String(r?.歌手名 ?? "").trim();
-  const year = r && releaseYear(r);
-  const parts = [];
-  if (brand) parts.push(`[${brand}]`);
-  if (brand && (game || title || singer)) parts.push(" ");
-  if (game) parts.push(`(${game})`);
-  if (title) parts.push(`『${title}』`);
-  if (singer) parts.push(title ? `／${singer}` : singer);
-  if (year) {
-    if (parts.length) parts.push(" ");
-    parts.push(`(${year})`);
-  }
+  const parts = [brand, game, title && `♫${title}`, singer && `🎤${singer}`, r && releaseYear(r)].filter(
+    Boolean,
+  );
   if (!parts.length) parts.push("曲を選んでください");
-  if (credits.textContent === parts.join("")) return;
-  credits.replaceChildren(...parts.map((text) => (text === " " ? text : el("span", text))));
+  if (credits.textContent === parts.join("｜")) return;
+  credits.replaceChildren(
+    ...parts.map((text, i) => el("span", i === parts.length - 1 ? text : text + "｜")),
+  );
 }
 function nextSong() {
   if (repeat === 2 && current && active && !current.detached) return current.r;
@@ -579,27 +572,6 @@ $("repeat").onclick = () => {
 $("seek").oninput = () => {
   if (current?.demo) audio.currentTime = +$("seek").value;
 };
-$("sleep").onclick = () => {
-  const d = modal("スリープタイマー");
-  for (const n of [15, 30, 45, 60, 90, 0])
-    d.append(
-      action(n ? n + "分後に停止" : "タイマー解除", () => {
-        sleepEnd = n ? Date.now() + n * 60000 : 0;
-        updateSleep();
-        d.close();
-      }),
-    );
-};
-function updateSleep() {
-  if (sleepEnd && Date.now() >= sleepEnd) {
-    sleepEnd = 0;
-    if (isPlaying()) togglePlay();
-    notify("タイマーで停止しました");
-  }
-  $("sleep").lastChild.textContent = sleepEnd
-    ? "残り " + Math.ceil((sleepEnd - Date.now()) / 60000) + "分"
-    : "タイマー";
-}
 const clockFormat = new Intl.DateTimeFormat("ja-JP", {
   hour: "2-digit",
   minute: "2-digit",
@@ -687,7 +659,6 @@ function flush() {
 window.addEventListener("pagehide", flush);
 setInterval(flush, 5000);
 setInterval(() => {
-  if (sleepEnd) updateSleep();
   if (!isPlaying()) return;
   const t = performance.now();
   elapsedSeconds += Math.min(60, (t - progressTime) / 1000);
