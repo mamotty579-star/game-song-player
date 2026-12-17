@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソング管理画面</title>
     <link rel="stylesheet" href="player.css?v=10" />
-    <link rel="stylesheet" href="admin.css?v=10" />
+    <link rel="stylesheet" href="admin.css?v=11" />
     <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   </head>
   <body data-admin>
@@ -17,9 +17,14 @@
             <path d="M7 14h3v7H7zm5-6h3v18h-3zm5 4h3v10h-3zm5-2h3v14h-3z" fill="white" /></svg
           >ゲームソング管理
         </h1>
-        <a class="back" href="index.html" data-icon="play" aria-label="公開プレイヤーへ"
-          ><span>公開プレイヤーへ</span></a
-        >
+        <div class="tools" role="group" aria-label="楽曲管理ツール">
+          <a class="back" href="index.html" data-icon="play">公開プレイヤーへ</a>
+          <button disabled class="primary" id="publish" data-icon="download">公開用JSON出力</button>
+          <button disabled id="loadpublic" data-icon="refresh">公開曲を読込</button>
+          <button disabled id="openImport" data-icon="upload">インポート</button>
+          <button disabled id="export" data-icon="sheet">Excel出力</button>
+          <button disabled id="auditOpen" data-icon="check">再生可否チェック</button>
+        </div>
         <button id="history" title="再生履歴" data-icon="clock">再生履歴</button
         ><button id="stats" title="統計" data-icon="stats">統計</button>
         <button id="theme" data-icon="moon" title="ダークモード"></button
@@ -78,13 +83,6 @@
           <h2>ライブラリ <small id="count" aria-live="polite"></small></h2>
           <button id="newSong" data-icon="plus">曲を追加</button>
           <button id="radio" data-icon="radio">おまかせラジオ</button>
-          <button class="primary" id="publish" data-icon="download">公開用JSON出力</button>
-        </div>
-        <div class="tools">
-          <button id="loadpublic" data-icon="refresh">公開曲を読込</button>
-          <button id="openImport" data-icon="upload">インポート</button>
-          <button id="export" data-icon="sheet">Excel出力</button>
-          <button id="auditOpen" data-icon="check">再生可否チェック</button>
         </div>
         <div class="draftLine">
           <span id="status" role="status">楽曲データを確認中…</span
@@ -101,8 +99,8 @@
             ><input
               id="query"
               type="search"
-              placeholder="曲名・作品・歌手・曲IDで検索"
-              aria-label="全項目検索" /></label
+              placeholder="曲名・作品・歌手・タグで検索"
+              aria-label="曲名・作品・歌手・タグで検索" /></label
           ><button id="filter" title="絞り込み" data-icon="filter">絞り込み</button>
         </div>
         <div class="row tabs">
@@ -322,8 +320,8 @@
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
     <script src="library-data.js?v=10"></script>
-    <script src="library.js?v=10"></script>
-    <script src="admin.js?v=10"></script>
-    <script src="playback.js?v=10"></script>
+    <script src="library.js?v=11"></script>
+    <script src="admin.js?v=11"></script>
+    <script src="playback.js?v=11"></script>
   </body>
 </html>

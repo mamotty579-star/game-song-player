@@ -1,34 +1,121 @@
 /* 共通のプレイヤーに、下書き管理と編集用のレイアウトを追加する。 */
 :root {
   --danger: #b12f46;
-  --warning: #8d5204;
-  --warning-bg: #fff1da;
 }
 :root[data-theme="dark"] {
   --danger: #ff9baf;
-  --warning: #ffda88;
-  --warning-bg: #493928;
 }
 .layout {
   margin-bottom: 24px;
 }
-.back {
+/* 公開プレイヤーへのリンクと読み込み・出力操作をひとまとめにする。 */
+.bar {
+  min-height: 72px;
+  height: auto;
+  padding-block: 12px;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bar h1 {
+  flex: 1 0 max-content;
+}
+.tools {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin-right: 12px;
+  padding-right: 14px;
+  border-right: 1px solid var(--line);
+}
+.tools :is(button, .back) {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--soft);
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 7px 9px;
   font-size: 13px;
+  white-space: nowrap;
+  border-radius: 9px;
 }
-.back:hover {
+.tools .back {
+  background: var(--soft);
+}
+.tools .back:hover {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-.back svg {
+.tools .primary {
+  color: white;
+  box-shadow: none;
+}
+.tools svg {
   width: 16px;
   height: 16px;
   stroke: currentColor;
   stroke-linejoin: round;
+}
+.tools button:not(.primary) svg {
+  color: var(--accent);
+}
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .tools :is(button, .back) {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 1439px) {
+  .bar :is(#history, #stats) {
+    font-size: 0;
+    gap: 0;
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 1279px) {
+  .bar {
+    padding-block: 8px 12px;
+    row-gap: 7px;
+  }
+  .tools {
+    order: 1;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@media (min-width: 671px) and (max-width: 1279px) {
+  .bar :is(#history, #stats) {
+    font-size: 14px;
+    gap: 6px;
+  }
+}
+@media (max-width: 930px) {
+  .bar .tools :is(button, .back) {
+    flex-direction: column;
+    font-size: 12px;
+    padding: 5px 2px;
+    gap: 3px;
+  }
+}
+@media (max-width: 670px) {
+  .bar {
+    padding-block: 5px 9px;
+    gap: 2px;
+  }
+  .tools {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .bar .tools :is(button, .back) {
+    flex-direction: row;
+  }
+}
+@media (max-width: 410px) {
+  .bar .tools :is(button, .back) {
+    flex-direction: column;
+    font-size: 11px;
+    gap: 1px;
+  }
 }
 #newSong {
   border: 1px solid var(--line);
@@ -43,27 +130,8 @@
 #library .libtitle button {
   padding: 9px 13px;
 }
-.tools {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: 17px;
-  background: var(--bg);
-  border-radius: 12px;
-  padding: 5px;
-  gap: 2px;
-}
-.tools button {
-  font-size: 13px;
-  padding: 8px 4px;
-  min-height: 40px;
-  white-space: nowrap;
-}
-.tools svg {
-  width: 17px;
-  height: 17px;
-  color: var(--accent);
-}
 .draftLine {
+  margin-top: 6px;
   display: flex;
   align-items: center;
   gap: 3px;
@@ -103,10 +171,6 @@
 .songTitle {
   flex-wrap: wrap;
   row-gap: 2px;
-}
-.songTitle .private {
-  color: var(--warning);
-  background: var(--warning-bg);
 }
 .editSong {
   color: var(--accent);
@@ -238,30 +302,14 @@
   font-weight: 600;
 }
 @container (max-width:590px) {
-  .tools {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1px;
-  }
-  .tools button {
-    justify-content: flex-start;
-    padding-left: 14px;
-  }
   #library .tabs {
     gap: 9px;
   }
   #library .tabs button {
     font-size: 13px;
   }
-  #library .libtitle {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
   #library .libtitle h2 {
     font-size: 16px;
-  }
-  #publish {
-    grid-area: 1 / 2;
   }
   #library .libtitle button {
     font-size: 12px;
@@ -272,12 +320,6 @@
   }
 }
 @media (max-width: 780px) {
-  .back span {
-    display: none;
-  }
-  .back {
-    padding: 8px;
-  }
   #library .libtitle button {
     min-height: 40px;
   }
@@ -359,13 +401,6 @@
   #library .libtitle button {
     font-size: 12px;
   }
-  .tools {
-    margin-top: 10px;
-  }
-  .tools button {
-    font-size: 12px;
-    padding-left: 11px;
-  }
   #fields {
     gap: 10px;
   }
@@ -405,18 +440,14 @@
     font-size: 12px;
   }
 }
+@media (max-width: 450px) {
+  #library .libtitle h2 {
+    font-size: 0;
+  }
+}
 @media (max-width: 365px) {
   .bar h1 {
     font-size: 14px;
-  }
-  .tools button {
-    font-size: 12px;
-    gap: 5px;
-    padding-left: 6px;
-  }
-  .tools svg {
-    width: 14px;
-    height: 14px;
   }
   #library .tabs button {
     letter-spacing: -0.03em;

@@ -245,6 +245,7 @@ function pool() {
   if (filters.source === "personal") return personalSongs;
   return demoMode() ? demoSongs : songs.filter((r) => !isDemo(r));
 }
+const searchColumns = management ? cols.filter((c) => c !== "曲ID") : cols;
 const searchIndex = new WeakMap();
 function visible() {
   const words = searchKana($("query").value).split(/\s+/).filter(Boolean);
@@ -262,7 +263,7 @@ function visible() {
       return false;
     if (!Object.entries(fields).every(([k, c]) => matchesFilter(r, c, filters[k]))) return false;
     if (!words.length) return true;
-    if (!searchIndex.has(r)) searchIndex.set(r, searchKana(cols.map((c) => r[c]).join(" ")));
+    if (!searchIndex.has(r)) searchIndex.set(r, searchKana(searchColumns.map((c) => r[c]).join(" ")));
     return words.every((w) => searchIndex.get(r).includes(w));
   });
   const { column: col, direction } = orders[tab];
