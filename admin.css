@@ -96,12 +96,6 @@
 #library .tabs {
   gap: 16px;
 }
-#library #radio {
-  margin-left: auto;
-}
-#library #smart {
-  margin: 0;
-}
 #library .listTools {
   gap: 7px;
 }
@@ -112,12 +106,6 @@
 .songTitle {
   flex-wrap: wrap;
   row-gap: 2px;
-}
-.songId {
-  font:
-    12px/1.4 ui-monospace,
-    monospace;
-  color: var(--muted);
 }
 .songTitle .private {
   color: var(--warning);
@@ -267,8 +255,16 @@
   #library .tabs button {
     font-size: 13px;
   }
+  #library .libtitle {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
   #library .libtitle h2 {
     font-size: 16px;
+  }
+  #publish {
+    grid-area: 1 / 2;
   }
   #library .libtitle button {
     font-size: 12px;
@@ -292,10 +288,7 @@
     justify-content: space-between;
     gap: 4px;
   }
-  #library #radio {
-    margin-left: 0;
-  }
-  #library .tabs :is(#radio, #smart) {
+  #library .tabs #smart {
     padding: 4px;
   }
   #library .listTools select {
@@ -364,10 +357,6 @@
 }
 @media (max-width: 510px) {
   #library .libtitle h2 {
-    font-size: 0;
-  }
-  #library .libtitle h2 small {
-    margin: 0;
     font-size: 14px;
   }
   #library .libtitle button {

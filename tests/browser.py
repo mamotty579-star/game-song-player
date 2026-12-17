@@ -49,6 +49,9 @@ with sync_playwright() as pw:
             row = p.locator(target + ' .trackInfo').first
             assert row.locator('.category').text_content() == 'OP'
             assert row.locator('.trackTags').count() == 0
+            assert row.locator('.songId').count() == 0
+            section.get_by_label('曲ID', exact=True).check()
+            assert row.locator('.songId').inner_text() == '#demo-0'
             section.get_by_label('楽曲区分', exact=True).uncheck()
             section.get_by_label('タグ', exact=True).check()
             assert row.locator('.category').count() == 0
@@ -56,11 +59,57 @@ with sync_playwright() as pw:
             section.get_by_title('タグを上へ').click()
         p.reload()
         p.wait_for_function('initialized')
-        assert p.evaluate('columns.every(c=>c.order.at(-2)==="タグ" && !c.shown.includes("楽曲区分"))')
+        assert p.evaluate('columns.every(c=>c.order.indexOf("タグ")===c.order.length-3 && !c.shown.includes("楽曲区分"))')
         assert p.locator('#rows .trackTags, #queue .trackTags').count() >= 2
         assert p.locator('.trackInfo .category').count() == 0
+        assert p.locator('#rows .songId, #queue .songId').count() >= 2
+        p.click('#settings')
+        p.get_by_text('列を初期設定に戻す', exact=True).click()
+        assert p.locator('.songId').count() == 0
     p.close()
     print('display settings and idle screens passed')
+    data = [
+        {'曲ID': str(i), '曲名': name, 'ゲーム名': work, 'ブランド名': brand, '歌手名': artist}
+        for i, name, work, brand, artist in [(2,'B','C','A','C'), (1,'C','A','B','A'), (3,'A','B','C','B')]
+    ]
+    for page in ['', 'admin.html']:
+        p = create(1280, data)
+        if page:
+            p.goto(url + page)
+            p.wait_for_function('initialized')
+        def check_order(column, icon, titles):
+            assert p.input_value('#sort') == column
+            assert p.get_attribute('#direction', 'data-icon') == icon
+            assert p.locator('#rows .songTitle strong').all_text_contents() == list(titles)
+        check_order('', 'up' if page else 'down', 'ABC' if page else 'BCA')
+        p.click('#direction')
+        check_order('', 'down' if page else 'up', 'CBA' if page else 'ACB')
+        for star in p.locator('#rows .star').all():
+            star.click()
+        p.select_option('#sort', '曲名')
+        check_order('曲名', 'down', 'ABC')
+        p.click('#favoriteFilter')
+        check_order('', 'up' if page else 'down', 'ABC' if page else 'BCA')
+        p.select_option('#sort', '歌手名')
+        p.click('#direction')
+        check_order('歌手名', 'up', 'BAC')
+        p.click('#brands')
+        check_order('ブランド名', 'down', 'BCA')
+        p.click('#direction')
+        check_order('ブランド名', 'up', 'ACB')
+        p.click('#works')
+        check_order('ゲーム名', 'down', 'CAB')
+        p.reload()
+        p.wait_for_function('initialized')
+        check_order('曲名', 'down', 'ABC')
+        p.click('#brands')
+        check_order('ブランド名', 'up', 'ACB')
+        p.click('#works')
+        check_order('ゲーム名', 'down', 'CAB')
+        p.click('#favoriteFilter')
+        check_order('歌手名', 'up', 'BAC')
+        p.close()
+    print('tab sort order and persistence passed')
     p = create(390)
     assert p.evaluate('demoMode() && !$("status").textContent.includes("読み込めません")')
     p.goto(url + 'admin.html')
@@ -94,8 +143,9 @@ with sync_playwright() as pw:
     assert p.locator('#rows .song').count() == 8
     click('#works')
     assert p.inner_text('#count') == '4作品'
-    assert p.locator('#rows .song').first.inner_html() == favorite_row
-    click('.groupHead button[title$="を全曲再生"]')
+    group = p.locator('.songGroup').filter(has_text='夜明けの航路')
+    assert group.locator('.song').first.inner_html() == favorite_row
+    group.locator('.groupHead button[title$="を全曲再生"]').click()
     p.wait_for_function('audio.currentTime>0')
     click('#mobileQueue')
     assert p.locator('#queue .song').count() == 2
@@ -183,8 +233,8 @@ with sync_playwright() as pw:
     assert p.locator('#rows .song').count() == 60
     click('#more')
     assert p.locator('#rows .song').count() == 120
-    click('.groupToggle')
-    assert p.locator('.groupLabel strong').all_text_contents() == ['ブランド名未設定', 'テストブランド']
+    assert p.locator('.groupLabel strong').all_text_contents() == ['テストブランド', 'ブランド名未設定']
+    p.locator('.groupToggle').filter(has_text='ブランド名未設定').click()
     assert p.locator('#rows .song').count() == 1
     click('#all')
     p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript', body='window.YT={Player:class {\n constructor(el,o){this.events=o.events;setTimeout(o.events.onReady,10)}\n loadVideoById(opts){window.args=opts;this.events.onStateChange({data:1})}\n stopVideo(){} getCurrentTime(){return 22} pauseVideo(){this.events.onStateChange({data:2})} playVideo(){this.events.onStateChange({data:1})}\n }};window.onYouTubeIframeAPIReady()'))
@@ -264,9 +314,37 @@ with sync_playwright() as pw:
         click('#publish')
     published = json.loads(info.value.path().read_bytes())
     assert len(published) == 999 and all(r['曲名'] != '下書きテスト' for r in published)
+    assert p.inner_text('.libtitle #radio') == 'おまかせラジオ'
+    click('#radio')
+    assert 'ランダム ・ 1曲' in p.inner_text('dialog[open]')
+    click('dialog[open] .close')
+    click('footer #terms')
+    assert p.is_visible('#legal')
+    click('#legal .close')
+    assert p.get_attribute('footer a', 'href').endswith('/game-song-player/issues')
+    click('footer #dataMenu')
+    with p.expect_download() as backup:
+        click('#adminBackup')
+    draft = json.loads(backup.value.path().read_bytes())
+    assert len(draft['songs']) == 1000 and any(r.get('公開') == '非公式' for r in draft['songs'])
+    click('#data .close')
     click('#rows .editSong')
     click('#deleteSong')
     assert p.evaluate('songs.length === 999 && queue.length === 0')
-    print('admin drafts and JSON export passed')
+    click('footer #dataMenu')
+    p.set_input_files('#adminFile', info.value.path())
+    p.wait_for_function('$("adminStatus").textContent.includes("選んでください")')
+    assert p.evaluate('songs.length === 999')
+    invalid = dict(draft, songs=[draft['songs'][0]] * 2)
+    p.set_input_files('#adminFile', {'name': 'duplicate.json', 'mimeType': 'application/json',
+                                      'buffer': json.dumps(invalid).encode()})
+    p.wait_for_function('$("adminStatus").textContent.includes("重複")')
+    assert p.evaluate('songs.length === 999')
+    p.set_input_files('#adminFile', backup.value.path())
+    p.wait_for_function('$("adminStatus").textContent.includes("復元しました")')
+    p.reload()
+    p.wait_for_function('initialized && songs.length === 1000')
+    assert p.evaluate('songs.some(r => isPrivate(r) && r.曲名 === "下書きテスト")')
+    print('admin drafts, backup, restore and public JSON export passed')
     b.close()
     assert not errors, errors

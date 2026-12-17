@@ -62,6 +62,7 @@ async function initAdmin() {
     statusMessage("下書きを読み込めません。上書きを停止しています。" + e.message, true);
   }
   indexSongs();
+  $("dataMenu").disabled = false;
 }
 function applyDraft(rows, message) {
   if (storageBlocked) throw Error("下書きを保存できません。ブラウザの保存設定を確認してください");
@@ -151,9 +152,6 @@ function addAdminActions(dialog, r) {
 }
 function decorateAdminRow(row, r) {
   const title = row.querySelector(".songTitle");
-  const id = el("span", songId(r) ? "#" + songId(r) : "ID未設定");
-  id.className = "songId";
-  title.append(id);
   if (isPrivate(r)) {
     const flag = el("small", "非公式");
     flag.className = "private";
@@ -427,30 +425,77 @@ $("export").onclick = () => {
   );
   XLSX.writeFile(w, "eroge_songs.xlsx");
 };
+function downloadJson(data, name) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+  );
+  const link = el("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const adminFormat = "gameSongPlayer.admin.v1";
+$("adminBackup").onclick = () => {
+  if (!songs.length) {
+    $("adminStatus").textContent = "バックアップする曲がありません。";
+    return;
+  }
+  downloadJson({ format: adminFormat, songs }, "game-song-player-admin-backup.json");
+  $("adminStatus").textContent = songs.length + "曲の下書きを出力しました。";
+};
+$("adminRestore").onclick = () => $("adminFile").click();
+$("adminFile").onchange = async () => {
+  const file = $("adminFile").files[0];
+  if (!file) return;
+  $("adminFile").value = "";
+  $("adminStatus").textContent = "";
+  try {
+    const data = JSON.parse(await file.text());
+    if (data?.format !== adminFormat) throw Error("管理画面で保存したバックアップを選んでください。");
+    const rows = auditDraft(data.songs);
+    if (!rows.length) throw Error("復元する曲がありません。");
+    const fields = [...cols, "公開"];
+    if (
+      rows.some(
+        (r) =>
+          fields.some((field) => r[field] != null && !["string", "number"].includes(typeof r[field])) ||
+          !norm(r.曲名) ||
+          !norm(r.ゲーム名),
+      )
+    )
+      throw Error("楽曲データの形式が正しくありません。");
+    const ids = rows.map(songId).filter(Boolean);
+    if (new Set(ids).size !== ids.length) throw Error("曲IDが重複しています。");
+    if (
+      !confirm(
+        "現在の下書き " +
+          songs.length +
+          "曲をバックアップの " +
+          rows.length +
+          "曲（非公式 " +
+          rows.filter(isPrivate).length +
+          "曲を含む）で置き換えますか？ この操作は元に戻せません。",
+      )
+    )
+      return;
+    applyDraft(rows, rows.length + "曲を復元しました");
+    $("reset").click();
+    $("adminStatus").textContent = rows.length + "曲を復元しました。";
+  } catch (error) {
+    $("adminStatus").textContent =
+      error instanceof SyntaxError ? "JSONファイルを読み込めません。" : error.message;
+  }
+};
 $("publish").onclick = () => {
   if (songs.some((r) => !songId(r)) || new Set(songs.map(songId)).size !== songs.length)
     return alert("曲IDの空欄・重複を解消してください");
   migratePlaylists();
-  let u = URL.createObjectURL(
-      new Blob(
-        [
-          JSON.stringify(
-            idDescending(songs.filter((r) => String(r["公開"] ?? "").trim() !== "非公式")).map((r) => {
-              return Object.fromEntries(cols.map((c) => [c, r[c] ?? ""]));
-            }),
-            null,
-            2,
-          ),
-        ],
-        { type: "application/json" },
-      ),
-    ),
-    a = el("a");
-  a.href = u;
-  a.download = "songs.json";
+  const published = idDescending(songs.filter((r) => !isPrivate(r))).map((r) =>
+    Object.fromEntries(cols.map((c) => [c, r[c] ?? ""])),
+  );
+  downloadJson(published, "songs.json");
   notify("公開用JSONを出力します。公開には player/songs.json の更新が必要です。");
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(u), 1000);
 };
 (() => {
   const d = $("auditDialog"),

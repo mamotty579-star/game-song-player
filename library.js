@@ -150,15 +150,35 @@ const inputs = [...$("filterFields").querySelectorAll("input,select")];
 const defaults = Object.fromEntries(inputs.map((i) => [i.id, i.value]));
 let filters = { ...defaults },
   tab = "all",
-  direction = -1,
   limit = 60,
   smart = read(management ? "smart.admin" : "smart", []),
   results = [];
+const libraryTabs = ["all", "favoriteFilter", "brands", "works"];
+const orderKey = management ? "order.admin.v1" : "order.index.v1";
+const poolDirection = management ? -1 : 1; // 管理画面は曲ID降順、公開画面は登録順
+function initialDirection(column) {
+  if (!column) return poolDirection;
+  return column === "発売日" ? -1 : 1;
+}
+function loadOrders() {
+  const saved = read(orderKey, {});
+  const allowed = new Set(Array.from($("sort").options, (option) => option.value));
+  return Object.fromEntries(
+    libraryTabs.map((id) => {
+      const order = saved[id];
+      if (allowed.has(order?.column) && [1, -1].includes(order.direction))
+        return [id, { column: order.column, direction: order.direction }];
+      const column = id === "brands" ? "ブランド名" : id === "works" ? "ゲーム名" : "";
+      return [id, { column, direction: initialDirection(column) }];
+    }),
+  );
+}
+const orders = loadOrders();
 const colKey = management ? "columns.admin.v2" : "columns.index.v2";
-const base = ["曲名", "楽曲区分", "ゲーム名", "歌手名", "発売日", "ブランド名", "タグ"];
+const base = ["曲名", "楽曲区分", "ゲーム名", "歌手名", "発売日", "ブランド名", "タグ", "曲ID"];
 const initialCols = [
   { order: base.slice(), shown: ["曲名", "楽曲区分", "ゲーム名", "歌手名"] },
-  { order: base.slice(), shown: base.filter((c) => c !== "タグ") },
+  { order: base.slice(), shown: base.filter((c) => c !== "タグ" && c !== "曲ID") },
 ];
 function loadColumns() {
   const saved = read(colKey, null);
@@ -245,8 +265,8 @@ function visible() {
     if (!searchIndex.has(r)) searchIndex.set(r, searchKana(cols.map((c) => r[c]).join(" ")));
     return words.every((w) => searchIndex.get(r).includes(w));
   });
-  const col = $("sort").value;
-  if (!col) return direction === -1 ? a : a.reverse();
+  const { column: col, direction } = orders[tab];
+  if (!col) return direction === poolDirection ? a : a.reverse();
   return a.sort((r, s) => {
     const x = sortValue(r, col),
       y = sortValue(s, col);
@@ -353,6 +373,7 @@ function trackInfo(r, q) {
   const conf = columns[q ? 0 : 1];
   const visible = conf.order.filter((c) => conf.shown.includes(c));
   const value = (c) => {
+    if (c === "曲ID") return songId(r) ? "#" + songId(r) : "ID未設定";
     if (!q && c === "発売日") return releaseYear(r);
     if (c === "楽曲区分") return category(r);
     if (c === "タグ") return tags(r).join("、");
@@ -360,6 +381,7 @@ function trackInfo(r, q) {
   };
   const main = visible.includes("曲名") ? "曲名" : visible.find((c) => value(c)) || visible[0];
   const title = el("strong", value(main) || "未設定");
+  if (main === "曲ID") title.className = "songId";
   const d = div("trackInfo", div("songTitle", title));
   const meta = div("meta");
   for (const c of visible) {
@@ -377,6 +399,7 @@ function trackInfo(r, q) {
     const item = link ? btn(text, () => related(r, c)) : el("span", text);
     if (c === "ブランド名" || (q && c === "発売日")) item.className = "secondary";
     if (!q && c === "発売日") item.className = "releaseYear";
+    if (c === "曲ID") item.className = "songId";
     if (c === "タグ") item.className = "trackTags";
     meta.append(item);
   }
@@ -402,7 +425,6 @@ function songRow(r) {
   if (management) decorateAdminRow(row, r);
   return row;
 }
-const libraryTabs = ["all", "favoriteFilter", "brands", "works"];
 const collapsedGroups = new Set();
 function songGroup(column, id, rows, index) {
   const first = rows[0];
@@ -480,6 +502,7 @@ function refresh() {
 }
 function setTab(t) {
   tab = t;
+  syncOrder();
   showMobileQueue(false);
   refresh();
 }
@@ -505,22 +528,22 @@ $("query").oninput = () => {
   showMobileQueue(false);
   delay = setTimeout(refresh, 110);
 };
-$("sort").onchange = () => {
-  direction = ["", "発売日"].includes($("sort").value) ? -1 : 1;
-  order();
-};
-function order() {
-  mark(
-    $("direction"),
-    direction === 1 ? "up" : "down",
-    direction === 1 ? "昇順・降順に変更" : "降順・昇順に変更",
-  );
+function syncOrder() {
+  const { column, direction } = orders[tab];
+  $("sort").value = column;
+  const button = $("direction");
+  button.dataset.icon = direction === 1 ? "down" : "up";
+  mark(button, button.dataset.icon, direction === 1 ? "昇順（降順に変更）" : "降順（昇順に変更）");
+}
+function setOrder(column, direction) {
+  orders[tab] = { column, direction };
+  write(orderKey, orders);
+  syncOrder();
   refresh();
 }
-$("direction").onclick = () => {
-  direction *= -1;
-  order();
-};
+$("sort").onchange = () => setOrder($("sort").value, initialDirection($("sort").value));
+$("direction").onclick = () => setOrder(orders[tab].column, -orders[tab].direction);
+syncOrder();
 function fill(f) {
   for (const i of inputs) i.value = f[i.id] ?? defaults[i.id];
   $("filterError").textContent = "";
