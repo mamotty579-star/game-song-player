@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=10" />
+    <link rel="stylesheet" href="player.css?v=12" />
   </head>
   <body>
     <header>
@@ -111,6 +111,20 @@
         <section id="queueBox" hidden>
           <div class="row">
             <h2>再生キュー <small id="queueCount"></small></h2>
+            <div class="queueOrder">
+              <select id="queueSort" aria-label="再生キューの並び順">
+                <option value="">元の順番</option>
+                <option>発売日</option>
+                <option>曲名</option>
+                <option>ゲーム名</option>
+                <option>歌手名</option>
+                <option>ブランド名</option>
+                <option>楽曲区分</option>
+                <option>タグ</option>
+                <option>曲ID</option>
+              </select>
+              <button id="queueDirection" title="キューの並び順を反転" data-icon="down"></button>
+            </div>
             <button id="playlistMenu" data-icon="list" title="プレイリスト"></button
             ><button id="selectionMenu" data-icon="more" title="キューの編集"></button>
           </div>
@@ -202,8 +216,8 @@
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
-    <script src="library-data.js?v=10"></script>
-    <script src="library.js?v=11"></script>
-    <script src="playback.js?v=11"></script>
+    <script src="library-data.js?v=12"></script>
+    <script src="library.js?v=12"></script>
+    <script src="playback.js?v=12"></script>
   </body>
 </html>
