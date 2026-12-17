@@ -130,6 +130,8 @@ with sync_playwright() as pw:
           stopVideo(){}
         }};
         window.onYouTubeIframeAPIReady()"""))
+        assert p.is_visible('.tabs > #queueTab:first-child')
+        assert p.get_attribute('#all','aria-pressed') == 'true'
         p.click('#queueTab')
         assert p.is_disabled('#queueSort')
         p.click('#all')
@@ -155,6 +157,19 @@ with sync_playwright() as pw:
         assert queue_titles() == 'BBCA' and p.evaluate('queueCursor===1 && queue[1]===activeEntry')
         p.click('#all')
         assert p.input_value('#sort')=='曲名' and p.get_attribute('#direction','data-icon')=='down'
+        p.click('#playerFullscreen')
+        p.wait_for_function('document.fullscreenElement===deck && deck.classList.contains("expanded")')
+        for w,h in [(854,512),(1000,600),(1024,768),(768,1024),(820,1180),(568,320),(1280,800)]:
+            p.set_viewport_size({'width':w,'height':h})
+            assert p.evaluate("""() => {
+              const video = document.querySelector('#video iframe').getBoundingClientRect();
+              const controls = ['.caption','#transport','.deckFoot'].map(s=>document.querySelector(s).getBoundingClientRect());
+              return video.width >= innerWidth-1 && video.height >= innerHeight - 115 &&
+                controls.every(r => r.top >= video.bottom - 1 && r.bottom <= innerHeight + 1) &&
+                deck.scrollWidth <= innerWidth && deck.scrollHeight <= innerHeight;
+            }"""), (w,h)
+        p.click('#playerFullscreen')
+        p.wait_for_function('!document.fullscreenElement')
         p.click('#settings')
         p.get_by_role('button',name='画面の上',exact=True).click()
         p.click('dialog[open] .close')
@@ -280,7 +295,7 @@ with sync_playwright() as pw:
     click('#rows .star')
     click('#favoriteFilter')
     assert p.locator('#rows .song').count() == 1
-    assert p.locator('.tabs button').all_text_contents()[:4] == ['すべて', 'お気に入り', 'ブランド別', '作品別']
+    assert p.locator('.tabs button').evaluate_all('buttons=>buttons.slice(0,5).map(b=>b.id)') == ['queueTab','all','favoriteFilter','brands','works']
     favorite_row = p.locator('#rows .song').first.inner_html()
     click('#brands')
     assert p.inner_text('#count') == '3ブランド'
