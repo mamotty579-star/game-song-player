@@ -110,6 +110,75 @@ with sync_playwright() as pw:
         check_order('歌手名', 'up', 'BAC')
         p.close()
     print('tab sort order and persistence passed')
+    catalog_rows = [
+        {'曲ID': '123', '曲名': '元の曲', 'ゲーム名': '最初の作品', '歌手名': '原曲歌手', '動画URL': 'https://youtu.be/abcdefghijk'},
+        {'曲ID': 'A9', '曲名': '次の曲名', 'ゲーム名': '別作品', '動画URL': 'https://youtu.be/lmnopqrstuv'},
+    ]
+    p = create(1366, catalog_rows)
+    click = p.click
+    click('#rows .star')
+    click('#addall')
+    assert p.is_hidden('#queueBox') and p.inner_text('#queueBadge') == '2'
+    assert p.inner_text('#nextTitle') == '次の曲名'
+    click('#upNext')
+    assert p.is_visible('#library #queueBox') and p.is_hidden('#rows')
+    assert p.locator('#queue .song').count() == 2
+    p.set_viewport_size({'width': 320, 'height': 860})
+    assert p.is_visible('#queueBox') and p.locator('.tabs').bounding_box()['height'] < 55
+    p.set_viewport_size({'width': 1280, 'height': 860})
+    assert p.is_visible('#queueBox')
+    click('#all')
+    click('#rows .songTitle')
+    p.get_by_text('自分用に編集', exact=True).click()
+    edit = p.locator('.personal-dialog')
+    edit.get_by_label("曲名", exact=True).fill('私の曲')
+    edit.get_by_label('動画URL', exact=True).fill('https://example.org/')
+    edit.get_by_text("保存", exact=True).click()
+    assert 'YouTube' in edit.locator('p').inner_text()
+    edit.get_by_label("動画URL", exact=True).fill(catalog_rows[0]['動画URL'])
+    edit.get_by_text("保存", exact=True).click()
+    assert p.evaluate('catalog[0].曲名==="元の曲" && results[0].曲名==="私の曲" && queue[0].song===results[0]')
+    assert '私の曲' in p.inner_text('#credits')
+    catalog_rows[0]['ゲーム名'] = '配信後の更新'
+    p.reload()
+    p.wait_for_function('initialized')
+    assert p.evaluate('results[0].ゲーム名==="配信後の更新" && results[0].曲名==="私の曲" && favorites.has(key(results[0]))')
+    click('#rows .songTitle')
+    p.get_by_text('この曲を非表示にする', exact=True).click()
+    assert p.evaluate('!resolveKey("id:123") && results.length===1 && queue.length===1 && favorites.has("id:123")')
+    assert p.is_hidden('#upNext')
+    click('#dataMenu')
+    with p.expect_download() as info:
+        click('#personalBackup')
+    saved = json.loads(info.value.path().read_bytes())
+    assert saved['publicChanges'] == [{'id': '123', 'fields': {'曲名': '私の曲'}, 'hidden': True}]
+    assert not saved['songs']
+    p.goto(url + 'admin.html')
+    p.wait_for_function('initialized')
+    assert p.evaluate('songs[0].曲名==="元の曲" && songs.length===2')
+    click('#addall')
+    click('#queueTab')
+    assert p.is_visible('#library #queueBox') and p.inner_text('#queueBadge')=='2'
+    p2 = create(390, catalog_rows)
+    assert p2.evaluate('results[0].曲名==="元の曲" && results.length===2')
+    p2.click('#dataMenu')
+    p2.set_input_files('#personalFile', info.value.path())
+    p2.wait_for_function('$("personalStatus").textContent.includes("復元しました")')
+    p2.reload()
+    p2.wait_for_function('initialized')
+    assert p2.evaluate('results.length===1 && !resolveKey("id:123")')
+    p2.click('#settings')
+    p2.get_by_text('公開曲の編集・非表示を管理', exact=True).click()
+    p2.get_by_text('再表示', exact=True).click()
+    p2.click('dialog:has(.publicChanges) .close')
+    p2.click('dialog:has(.settings) .close')
+    assert p2.evaluate('results[0].曲名==="私の曲" && favorites.has(key(results[0]))')
+    p2.click('#rows .songTitle')
+    p2.get_by_text('元の曲情報に戻す', exact=True).click()
+    assert p2.evaluate('publicChanges.size===0 && results[0].曲名==="元の曲"')
+    p2.close()
+    p.close()
+    print('public overrides, hiding, ID references, backup roundtrip and desktop queue passed')
     p = create(390)
     assert p.evaluate('demoMode() && !$("status").textContent.includes("読み込めません")')
     p.goto(url + 'admin.html')
@@ -147,7 +216,7 @@ with sync_playwright() as pw:
     assert group.locator('.song').first.inner_html() == favorite_row
     group.locator('.groupHead button[title$="を全曲再生"]').click()
     p.wait_for_function('audio.currentTime>0')
-    click('#mobileQueue')
+    click('#queueTab')
     assert p.locator('#queue .song').count() == 2
     click('#queue .song button[title="キューから削除"]')
     click('#toast button')
@@ -166,7 +235,7 @@ with sync_playwright() as pw:
     click('#rows .song:nth-child(3) button[title^="曲の詳細"]')
     click('dialog[open] button:text-is("次に再生")')
     assert p.evaluate('queue[1].song.曲名') == 'Blue Horizon'
-    click('#mobileQueue')
+    click('#queueTab')
     click('#playlistMenu')
     click('#plSave')
     click('dialog[open] .close')
@@ -255,6 +324,7 @@ with sync_playwright() as pw:
     click('#favoriteFilter')
     click('#addall')
     click('#addall')
+    click('#queueTab')
     click('#selectionMenu')
     click('#dedupe')
     assert p.evaluate('queue.length') == 1

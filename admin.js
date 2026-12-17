@@ -78,38 +78,9 @@ function applyDraft(rows, message) {
   try {
     localStorage.setItem(storage + ".empty", String(!rows.length));
   } catch {}
-  const oldEntry = queue[queueCursor];
-  const oldPosition = queueCursor;
-  const oldQueue = queue;
   songs = rows;
   indexSongs();
-  // 新しいレコードに置き換えたときも、曲IDでキューをつなぎ直す。
-  for (const item of queue) {
-    const nextSong = resolveKey(key(item.song));
-    if (nextSong) {
-      if (item.song.動画URL !== nextSong.動画URL) item.error = null;
-      item.song = nextSong;
-    }
-  }
-  queue = oldQueue.filter((item) => resolveKey(key(item.song)));
-  if (oldEntry) {
-    queueCursor = queue.indexOf(oldEntry);
-    if (queueCursor < 0) {
-      queueCursor = oldQueue.slice(0, oldPosition).filter((e) => queue.includes(e)).length - 1;
-      if (current) current.detached = true;
-    }
-  }
-  if (current) {
-    const replacement = resolveKey(key(current.r));
-    if (!replacement || ["動画URL", "開始秒", "終了秒"].some((c) => replacement[c] !== current.r[c])) {
-      stop();
-      current = null;
-      queueCursor = -1;
-      resumePoint = null;
-    } else current.r = replacement;
-  }
-  if (resumePoint && !queue.includes(resumePoint.entry)) resumePoint = null;
-  visited = new Set([...visited].filter((e) => queue.includes(e)));
+  syncQueueSongs();
   migratePlaylists();
   render();
   renderQueue();
@@ -131,7 +102,7 @@ function updateAdminControls() {
 }
 $("visibility").onchange = () => {
   filters.source = $("visibility").value;
-  showMobileQueue(false);
+  showQueue(false);
   refresh();
 };
 function addAdminActions(dialog, r) {

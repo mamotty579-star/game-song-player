@@ -236,7 +236,7 @@ function tags(r) {
     .filter(Boolean);
 }
 function demoMode() {
-  return !management && !publicSongs.length && !personalSongs.length;
+  return !management && !catalog.length && !personalSongs.length;
 }
 function pool() {
   if (management) return adminPool(filters.source);
@@ -335,6 +335,107 @@ function related(r, c = "ゲーム名") {
       ),
     );
 }
+function addPublicActions(d, r) {
+  const id = songId(r);
+  if (!originals.get(id)) {
+    d.append(el("p", "一意の曲IDがないため、この曲は自分用に変更できません。"));
+    return;
+  }
+  const fields = publicChanges.get(id)?.fields || {};
+  const message = el(
+    "p",
+    Object.keys(fields).length
+      ? "このブラウザで編集した公開曲です。"
+      : "公開曲への変更はこのブラウザだけに反映されます。",
+  );
+  message.setAttribute("role", "status");
+  d.append(
+    message,
+    action("自分用に編集", () => {
+      d.close();
+      personalEdit(r);
+    }),
+    action("この曲を非表示にする", () => {
+      if (
+        !confirm(
+          "「" +
+            r.曲名 +
+            "」を非表示にしますか？ 再生キューからも外れます。表示設定から再表示できます。",
+        )
+      )
+        return;
+      try {
+        updatePublicChange(id, fields, true);
+        d.close();
+        notify("非表示にしました。表示設定から再表示できます");
+      } catch (e) {
+        message.textContent = e.message;
+      }
+    }),
+  );
+  if (Object.keys(fields).length)
+    d.append(
+      action("元の曲情報に戻す", () => {
+        if (!confirm("「" + r.曲名 + "」の編集を取り消して公開中の情報に戻しますか？")) return;
+        try {
+          updatePublicChange(id, {});
+          d.close();
+          notify("元の曲情報に戻しました");
+        } catch (e) {
+          message.textContent = e.message;
+        }
+      }),
+    );
+}
+function managePublicChanges() {
+  const d = modal("公開曲の編集・非表示");
+  const list = div("publicChanges");
+  const message = el("p");
+  message.setAttribute("role", "status");
+  d.append(list, message);
+  function draw() {
+    list.replaceChildren();
+    if (!publicChanges.size) list.append(el("p", "編集・非表示にした公開曲はありません。"));
+    for (const { id, fields, hidden } of publicChanges.values()) {
+      const original = originals.get(id);
+      const name = fields.曲名 || original?.曲名 || "曲ID " + id;
+      const info = div(
+        "trackInfo",
+        el("strong", name),
+        div(
+          "meta",
+          el(
+            "span",
+            [
+              original?.ゲーム名,
+              original?.歌手名,
+              hidden && "非表示",
+              Object.keys(fields).length && "編集済み",
+              !original && "現在は未配信",
+            ]
+              .filter(Boolean)
+              .join(" ・ "),
+          ),
+        ),
+      );
+      function change(restore) {
+        if (!restore && !confirm("「" + name + "」の自分用の設定を解除しますか？")) return;
+        try {
+          updatePublicChange(id, restore ? fields : {});
+          message.textContent = restore ? "非表示を解除しました" : "自分用の設定を解除しました";
+          draw();
+        } catch (e) {
+          message.textContent = e.message;
+        }
+      }
+      const row = div("row", info);
+      if (hidden) row.append(btn("再表示", () => change(true)));
+      if (Object.keys(fields).length) row.append(btn("元に戻す", () => change(false)));
+      list.append(row);
+    }
+  }
+  draw();
+}
 function details(r) {
   const d = modal(r.曲名);
   d.append(el("p", [r.発売日, category(r), ...tags(r)].filter(Boolean).join(" ・ ")));
@@ -357,6 +458,7 @@ function details(r) {
     }),
   );
   if (management) addAdminActions(d, r);
+  else if (publicSongs.includes(r)) addPublicActions(d, r);
   if (isPersonal(r))
     d.append(
       action("曲を編集", () => {
@@ -475,6 +577,8 @@ function render() {
         tab === "favoriteFilter" ? "☆ を押すとお気に入りに登録できます" : "該当する曲がありません",
       ),
     );
+  if (!results.length && !management && [...publicChanges.values()].some((change) => change.hidden))
+    list.append(action("非表示にした公開曲を確認", managePublicChanges));
   if (!groups) {
     for (const r of results.slice(0, limit)) list.append(songRow(r));
     $("more").hidden = results.length <= limit;
@@ -503,20 +607,26 @@ function refresh() {
 function setTab(t) {
   tab = t;
   syncOrder();
-  showMobileQueue(false);
+  showQueue(false);
   refresh();
 }
 const mobile = matchMedia("(max-width:980px)");
-function showMobileQueue(open) {
-  const q = $("queueBox");
-  if (open && mobile.matches) $("library").append(q);
-  else document.querySelector("aside").append(q);
-  $("library").classList.toggle("showQueue", open && mobile.matches);
-  $("mobileQueue").setAttribute("aria-pressed", open && mobile.matches);
+function showQueue(open) {
+  $("queueBox").hidden = !open;
+  $("library").classList.toggle("showQueue", open);
+  $("queueTab").setAttribute("aria-pressed", open);
   for (const id of libraryTabs) $(id).setAttribute("aria-pressed", !open && tab === id);
+  if (open && !mobile.matches) {
+    const live = $("queue").querySelector(".live");
+    if (live) $("queue").scrollTop = Math.max(0, live.offsetTop - 6);
+  }
 }
-mobile.onchange = () => showMobileQueue(false);
-$("mobileQueue").onclick = () => showMobileQueue(true);
+$("queueTab").onclick = () => showQueue(true);
+$("upNext").onclick = () => {
+  showQueue(true);
+  $("queueTab").focus({ preventScroll: true });
+  $("queueTab").scrollIntoView({ block: "nearest" });
+};
 for (const id of libraryTabs) $(id).onclick = () => setTab(id);
 $("more").onclick = () => {
   limit += 60;
@@ -525,7 +635,7 @@ $("more").onclick = () => {
 let delay;
 $("query").oninput = () => {
   clearTimeout(delay);
-  showMobileQueue(false);
+  showQueue(false);
   delay = setTimeout(refresh, 110);
 };
 function syncOrder() {
@@ -549,7 +659,7 @@ function fill(f) {
   $("filterError").textContent = "";
 }
 $("filter").onclick = () => {
-  showMobileQueue(false);
+  showQueue(false);
   $("tags").replaceChildren(...[...new Set(songs.flatMap(tags))].map((t) => el("option", t)));
   fill(filters);
   $("filters").showModal();
@@ -659,6 +769,7 @@ $("settings").onclick = () => {
       "ショートカット　Space 再生・停止 ／ ← 前の曲 ／ → 次の曲 ／ R リピート ／ F シアター ／ / 検索",
     ),
   );
+  if (!management) panel.before(action("公開曲の編集・非表示を管理", managePublicChanges));
   function update() {
     write(colKey, columns);
     draw();

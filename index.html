@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=9" />
+    <link rel="stylesheet" href="player.css?v=10" />
   </head>
   <body>
     <header>
@@ -57,21 +57,9 @@
             ><button id="theaterToggle" data-icon="screen" title="シアターモード"></button>
           </div>
         </section>
-        <section class="box" id="queueBox">
-          <div class="row">
-            <h2>再生キュー <small id="queueCount"></small></h2>
-            <button id="playlistMenu" data-icon="list" title="プレイリスト"></button
-            ><button id="selectionMenu" data-icon="more" title="キューの編集"></button>
-          </div>
-          <div class="row" id="editQueue" hidden>
-            <span id="selectionCount"></span><button id="moveTop">先頭</button
-            ><button id="moveUp">↑</button><button id="moveDown">↓</button
-            ><button id="moveBottom">末尾</button><button id="deleteSelectedQueue">選択を削除</button
-            ><button id="clearQueueSelection">選択解除</button><button id="dedupe">重複を削除</button
-            ><button id="clear">空にする</button>
-          </div>
-          <div id="queue"></div>
-        </section>
+        <button id="upNext" class="box" hidden>
+          <span>次の曲</span><strong id="nextTitle"></strong><i data-icon="list"></i>
+        </button>
       </aside>
       <div
         id="layoutResizer"
@@ -99,7 +87,10 @@
         <div class="row tabs">
           <button id="all" aria-pressed="true">すべて</button
           ><button id="favoriteFilter">お気に入り</button><button id="brands">ブランド別</button
-          ><button id="works">作品別</button><button id="mobileQueue">キュー</button>
+          ><button id="works">作品別</button
+          ><button id="queueTab" aria-pressed="false" aria-controls="queueBox">
+            <span><span class="wide">再生</span>キュー</span><small id="queueBadge">0</small>
+          </button>
           <button id="smart" data-icon="folder" title="スマートプレイリスト"></button>
         </div>
         <div id="notice" role="status"></div>
@@ -117,10 +108,25 @@
         </div>
         <div id="rows"></div>
         <button id="more" hidden>続きを表示</button>
+        <section id="queueBox" hidden>
+          <div class="row">
+            <h2>再生キュー <small id="queueCount"></small></h2>
+            <button id="playlistMenu" data-icon="list" title="プレイリスト"></button
+            ><button id="selectionMenu" data-icon="more" title="キューの編集"></button>
+          </div>
+          <div class="row" id="editQueue" hidden>
+            <span id="selectionCount"></span><button id="moveTop">先頭</button
+            ><button id="moveUp">↑</button><button id="moveDown">↓</button
+            ><button id="moveBottom">末尾</button><button id="deleteSelectedQueue">選択を削除</button
+            ><button id="clearQueueSelection">選択解除</button><button id="dedupe">重複を削除</button
+            ><button id="clear">空にする</button>
+          </div>
+          <div id="queue"></div>
+        </section>
       </section>
     </main>
     <footer>
-      <span id="status" role="status"></span><button id="dataMenu">バックアップ・復元</button
+      <span id="status" role="status"></span><button id="dataMenu" disabled>バックアップ・復元</button
       ><button id="terms">利用規約</button
       ><a
         href="https://github.com/mamotty579-star/game-song-player/issues"
@@ -179,7 +185,7 @@
     <dialog id="data">
       <h2>データ管理</h2>
       <p>
-        個人追加曲、プレイリスト、お気に入り、履歴はこのブラウザに保存されます。復元すると現在のデータに追加されます。
+        個人追加曲、公開曲の編集・非表示設定、プレイリスト、お気に入り、履歴などを保存します。復元時は現在のデータに追加し、同じ公開曲の設定はこのブラウザのものを優先します。
       </p>
       <div class="row">
         <button id="personalBackup">バックアップ</button><button id="personalRestore">復元</button
@@ -190,14 +196,14 @@
     <dialog id="legal">
       <h2>利用規約</h2>
       <p>
-        個人追加曲の登録・バックアップは個人の楽曲情報管理を目的とします。著作権その他の権利を侵害するコンテンツへのリンクの登録・配布を禁止します。登録・復元する情報の適法性を利用者自身で確認してください。個人追加データはブラウザ内に保存され、運営者への送信・公開は行いません。YouTube動画の再生時はYouTubeに接続します。
+        個人追加曲の登録・バックアップは個人の楽曲情報管理を目的とします。著作権その他の権利を侵害するコンテンツへのリンクの登録・配布を禁止します。登録・復元する情報の適法性を利用者自身で確認してください。個人追加データと公開曲への変更はブラウザ内に保存され、運営者への送信・公開は行いません。YouTube動画の再生時はYouTubeに接続します。
       </p>
       <a href="https://x.com/mamo_jap" target="_blank" rel="noopener">@mamo_jap</a>
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
-    <script src="library-data.js"></script>
-    <script src="library.js?v=9"></script>
-    <script src="playback.js?v=6"></script>
+    <script src="library-data.js?v=10"></script>
+    <script src="library.js?v=10"></script>
+    <script src="playback.js?v=10"></script>
   </body>
 </html>

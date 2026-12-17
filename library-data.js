@@ -221,8 +221,118 @@ function personalMessage(t) {
 function isPersonal(r) {
   return personalSongs.includes(r);
 }
+// 公開曲の元データと、このブラウザだけの変更を分けて管理する。
+const changesStorage = "gameSongPlayer.publicChanges.v1";
+let catalog = [];
+const originals = new Map();
+let publicChanges = new Map(),
+  changesSnapshot = null,
+  changesBlocked = false;
+function parseChanges(rows) {
+  if (!Array.isArray(rows)) throw Error("公開曲の設定が不正です");
+  const changes = new Map();
+  for (const row of rows) {
+    if (
+      !row ||
+      typeof row.id !== "string" ||
+      !row.id.trim() ||
+      changes.has(row.id) ||
+      typeof row.hidden !== "boolean" ||
+      !row.fields ||
+      typeof row.fields !== "object" ||
+      Array.isArray(row.fields)
+    )
+      throw Error("公開曲の設定が不正です");
+    const fields = {};
+    for (const [c, value] of Object.entries(row.fields)) {
+      if (c === "曲ID" || !cols.includes(c) || typeof value !== "string" || value.length > 4096)
+        throw Error("公開曲の項目が不正です");
+      fields[c] = value.trim();
+    }
+    if (Object.hasOwn(fields, "曲名") && !fields.曲名) throw Error("曲名を入力してください");
+    if (Object.hasOwn(fields, "発売日")) fields.発売日 = normalizeDate(fields.発売日);
+    if (
+      Object.hasOwn(fields, "動画URL") &&
+      (!/^https:\/\//i.test(fields.動画URL) || !vid(fields.動画URL))
+    )
+      throw Error("有効なYouTube HTTPS URLを入力してください");
+    const start = seconds(fields.開始秒),
+      end = seconds(fields.終了秒);
+    if (Number.isNaN(start) || Number.isNaN(end) || (end !== null && end <= (start ?? 0)))
+      throw Error("再生区間が不正です");
+    if (row.hidden || Object.keys(fields).length)
+      changes.set(row.id, { id: row.id, hidden: row.hidden, fields });
+  }
+  return changes;
+}
+function initPublicChanges() {
+  for (const r of catalog) {
+    const id = songId(r);
+    if (id) originals.set(id, originals.has(id) ? null : r);
+  }
+  try {
+    changesSnapshot = localStorage.getItem(changesStorage);
+    publicChanges = parseChanges(JSON.parse(changesSnapshot ?? "[]"));
+  } catch (e) {
+    changesBlocked = true;
+    personalMessage("公開曲の設定を読み込めません。元の設定は保持されています。");
+  }
+  rebuildPublicSongs();
+  $("dataMenu").disabled = false;
+}
+function rebuildPublicSongs() {
+  publicSongs = [];
+  for (const r of catalog) {
+    const id = songId(r);
+    const change = originals.get(id) && publicChanges.get(id);
+    if (!change?.hidden) publicSongs.push(change ? { ...r, ...change.fields } : r);
+  }
+}
+function checkChangesStorage() {
+  if (changesBlocked) throw Error("公開曲の設定を読み込めません");
+  if (localStorage.getItem(changesStorage) !== changesSnapshot)
+    throw Error("別の画面で公開曲の設定が更新されました。再読み込みしてください。");
+}
+function applyPublicChanges(changes) {
+  publicChanges = changes;
+  rebuildPublicSongs();
+  mergePersonal();
+  syncQueueSongs();
+  render();
+  renderQueue();
+}
+function updatePublicChange(id, fields, hidden = false) {
+  checkChangesStorage();
+  const changes = new Map(publicChanges);
+  const entry = parseChanges([{ id, fields, hidden }]).get(id);
+  if (entry) changes.set(id, entry);
+  else changes.delete(id);
+  const json = JSON.stringify([...changes.values()]);
+  try {
+    localStorage.setItem(changesStorage, json);
+  } catch {
+    throw Error("保存できません。ブラウザの空き容量をご確認ください。");
+  }
+  changesSnapshot = json;
+  applyPublicChanges(changes);
+}
+function editPublicSong(old, values) {
+  const id = songId(old);
+  const original = originals.get(id);
+  if (!original) throw Error("曲IDを確認してください");
+  const fields = {};
+  for (const [c, v] of Object.entries(values)) {
+    const value = v.trim();
+    if (value !== String(original[c] ?? "").trim()) fields[c] = value;
+  }
+  const start = seconds(values.開始秒),
+    end = seconds(values.終了秒);
+  if (Number.isNaN(start) || Number.isNaN(end) || (end !== null && end <= (start ?? 0)))
+    throw Error("再生区間が不正です");
+  updatePublicChange(id, fields);
+}
 function mergePersonal() {
-  const ids = new Set(publicSongs.map(songId));
+  const ids = new Set(catalog.map(songId));
   songs = [...publicSongs, ...personalSongs.filter((r) => !ids.has(songId(r))), ...demoSongs];
   indexSongs();
 }
@@ -316,9 +426,12 @@ function personalBrandSuggestions(c) {
   );
 }
 function personalEdit(old = null) {
+  const editingPublic = old && publicSongs.includes(old);
   let d = el("dialog");
   d.className = "personal-dialog";
-  d.append(el("h3", old ? "個人追加曲を編集" : "新規登録"));
+  d.append(el("h3", editingPublic ? "公開曲を自分用に編集" : old ? "個人追加曲を編集" : "新規登録"));
+  if (editingPublic)
+    d.append(el("small", "変更はこのブラウザだけに保存されます。公開曲の元データは変わりません。"));
   let fields = {};
   for (let c of cols.filter((c) => c !== "曲ID")) {
     let l = el("label", c),
@@ -385,8 +498,15 @@ function personalEdit(old = null) {
     err,
     btn("保存", () => {
       try {
+        const values = Object.fromEntries(Object.entries(fields).map(([c, i]) => [c, i.value]));
+        if (editingPublic) {
+          editPublicSong(old, values);
+          d.close();
+          personalMessage("このブラウザに保存しました");
+          return;
+        }
         let r = validatePersonal({
-          ...Object.fromEntries(Object.entries(fields).map(([c, i]) => [c, i.value])),
+          ...values,
           曲ID: old ? songId(old) : newPersonalId(),
         });
         if (
@@ -427,6 +547,7 @@ function personalDelete(r) {
 }
 if ($("personalAdd")) $("personalAdd").onclick = () => personalEdit();
 function readBackupState() {
+  checkChangesStorage();
   if (personalBlocked) throw Error("個人データを読み込めません");
   let rows = validatePersonalList(JSON.parse(localStorage.getItem(personalStorage) || "[]")),
     lists = JSON.parse(localStorage.getItem(plStorage) || "[]");
@@ -437,7 +558,7 @@ function mergeBackup(rows, lists, data) {
   let merged = [...rows],
     out = lists.map((p) => ({ name: p.name, keys: [...p.keys] })),
     map = new Map(),
-    reserved = new Set([...rows, ...data.songs, ...publicSongs].map(songId));
+    reserved = new Set([...rows, ...data.songs, ...catalog].map(songId));
   for (let p of [...lists, ...data.playlists])
     for (let k of p.keys) if (k.startsWith("id:")) reserved.add(k.slice(3));
   for (let r of data.songs) {
@@ -447,11 +568,7 @@ function mergeBackup(rows, lists, data) {
       map.set("id:" + id, "id:" + id);
       continue;
     }
-    if (
-      old ||
-      publicSongs.some((p) => songId(p) === id) ||
-      lists.some((p) => p.keys.includes("id:" + id))
-    ) {
+    if (old || originals.has(id) || lists.some((p) => p.keys.includes("id:" + id))) {
       let fresh;
       do {
         fresh = newPersonalId(merged);
@@ -483,6 +600,7 @@ if ($("personalBackup"))
               {
                 format: "gameSongPlayer.backup.v2",
                 songs: rows,
+                publicChanges: [...publicChanges.values()],
                 playlists: lists,
                 preferences: prefData(),
                 custom: customBackup(),
@@ -500,7 +618,13 @@ if ($("personalBackup"))
       a.click();
       setTimeout(() => URL.revokeObjectURL(u), 1000);
       personalMessage(
-        "バックアップしました：個人追加曲 " + rows.length + "曲・プレイリスト " + lists.length + "件",
+        "バックアップしました：個人追加曲 " +
+          rows.length +
+          "曲・公開曲の設定 " +
+          publicChanges.size +
+          "件・プレイリスト " +
+          lists.length +
+          "件",
       );
     } catch (e) {
       personalMessage("バックアップ失敗：" + e.message);
@@ -519,6 +643,9 @@ if ($("personalFile"))
       if (!["gameSongPlayer.personal.v1", "gameSongPlayer.backup.v2"].includes(data.format))
         throw Error("バックアップ形式が不正");
       data.songs = validatePersonalList(data.songs);
+      const incoming = parseChanges(data.publicChanges ?? []);
+      const changes = new Map([...incoming, ...publicChanges]);
+      const added = changes.size - publicChanges.size;
       data.playlists = data.format === "gameSongPlayer.personal.v1" ? [] : data.playlists;
       if (!plValid(data.playlists)) throw Error("プレイリスト形式が不正");
       if (data.preferences) parsePrefs(data.preferences);
@@ -528,25 +655,35 @@ if ($("personalFile"))
             data.songs.length +
             "曲・プレイリスト " +
             data.playlists.length +
+            "件・公開曲の設定 " +
+            added +
             "件を追加復元しますか？（既存データは保持）",
         )
       )
         return;
       let { rows, lists } = readBackupState(),
-        result = mergeBackup(rows, lists, data),
-        old = localStorage.getItem(personalStorage);
+        result = mergeBackup(rows, lists, data);
+      const writes = [
+        [personalStorage, JSON.stringify(result.rows)],
+        [plStorage, JSON.stringify(result.lists)],
+      ];
+      const json = JSON.stringify([...changes.values()]);
+      if (added) writes.push([changesStorage, json]);
+      const previous = [];
       try {
-        localStorage.setItem(personalStorage, JSON.stringify(result.rows));
-        try {
-          localStorage.setItem(plStorage, JSON.stringify(result.lists));
-        } catch (e) {
-          if (old === null) localStorage.removeItem(personalStorage);
-          else localStorage.setItem(personalStorage, old);
-          throw e;
+        for (const [name, value] of writes) {
+          const old = localStorage.getItem(name);
+          localStorage.setItem(name, value);
+          previous.push([name, old]);
         }
-      } catch (e) {
+      } catch {
+        for (const [name, old] of previous.reverse()) {
+          if (old === null) localStorage.removeItem(name);
+          else localStorage.setItem(name, old);
+        }
         throw Error("保存失敗：容量・保存設定を確認してください");
       }
+      if (added) changesSnapshot = json;
       let existing = new Map(personalSongs.map((r) => [songId(r), r]));
       personalSongs = result.rows.map((r) => {
         let prev = existing.get(songId(r));
@@ -566,15 +703,15 @@ if ($("personalFile"))
         savePrefs();
       }
       restoreCustom(data.custom);
-      mergePersonal();
+      applyPublicChanges(changes);
       plRefresh();
-      render();
-      renderQueue();
       personalMessage(
         "復元しました：個人追加曲 " +
           (result.rows.length - rows.length) +
           "曲・プレイリスト " +
           (result.lists.length - lists.length) +
+          "件・公開曲の設定 " +
+          added +
           "件を追加",
       );
     } catch (e) {
