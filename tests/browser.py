@@ -110,6 +110,86 @@ with sync_playwright() as pw:
         check_order('歌手名', 'up', 'BAC')
         p.close()
     print('tab sort order and persistence passed')
+    for page in ['', 'admin.html']:
+        tracks = [dict(r, 動画URL='https://youtu.be/abcdefghijk') for r in data]
+        p = create(1280, tracks)
+        if page:
+            p.goto(url + page)
+            p.wait_for_function('initialized')
+        p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript',body="""
+        window.YT={Player:class {
+          constructor(id,opts) {
+            this.events=opts.events;
+            const frame=document.createElement('iframe');
+            document.getElementById(id).replaceWith(frame);
+            frame.onload=()=>this.events.onReady();
+            frame.srcdoc='<body style="background:#181e36"></body>';
+          }
+          loadVideoById(){window.starts=(window.starts||0)+1;this.events.onStateChange({data:1})}
+          getCurrentTime(){return 31}
+          stopVideo(){}
+        }};
+        window.onYouTubeIframeAPIReady()"""))
+        p.click('#queueTab')
+        assert p.is_disabled('#queueSort')
+        p.click('#all')
+        p.select_option('#sort','曲名')
+        p.click('#addall')
+        p.locator('#rows button[title="キューの末尾に追加"]').nth(1).click()
+        p.click('#queueTab')
+        def queue_titles():
+            return ''.join(p.locator('#queue .songTitle strong').all_text_contents())
+        assert queue_titles() == 'ABCB'
+        p.locator('#queue .queued').last.click()
+        p.wait_for_function("isPlaying()")
+        p.evaluate('window.activeEntry=current.entry; window.frameDoc=document.querySelector("#video iframe").contentDocument')
+        assert p.evaluate('document.querySelector("#screen + .caption") !== null')
+        p.select_option('#queueSort','曲名')
+        assert queue_titles() == 'ABBC' and p.get_attribute('#queueDirection','data-icon') == 'down'
+        assert p.evaluate('queueCursor===2 && queue[2]===activeEntry && $("nextTitle").textContent==="C"')
+        p.click('#queueDirection')
+        assert queue_titles() == 'CBBA' and p.get_attribute('#queueDirection','data-icon') == 'up'
+        p.select_option('#queueSort','ゲーム名')
+        assert queue_titles() == 'CABB'
+        p.select_option('#queueSort','ブランド名')
+        assert queue_titles() == 'BBCA' and p.evaluate('queueCursor===1 && queue[1]===activeEntry')
+        p.click('#all')
+        assert p.input_value('#sort')=='曲名' and p.get_attribute('#direction','data-icon')=='down'
+        p.click('#settings')
+        p.get_by_role('button',name='画面の上',exact=True).click()
+        p.click('dialog[open] .close')
+        assert p.evaluate('isPlaying() && current.entry===activeEntry && starts===1 && document.querySelector("#video iframe").contentDocument===frameDoc')
+        assert p.evaluate('document.querySelector(".caption").getBoundingClientRect().bottom <= $("screen").getBoundingClientRect().top')
+        p.set_viewport_size({'width':844,'height':390})
+        p.click('#playerFullscreen')
+        p.wait_for_function('document.fullscreenElement===deck')
+        assert p.evaluate('document.querySelector(".caption").getBoundingClientRect().bottom <= $("screen").getBoundingClientRect().top && deck.scrollHeight<=innerHeight')
+        p.click('#playerFullscreen')
+        p.wait_for_function('!document.fullscreenElement')
+        p.set_viewport_size({'width':1280,'height':880})
+        p.reload()
+        p.wait_for_function('initialized && queue.length===4')
+        assert p.evaluate('document.querySelector(".caption + #screen") && queueCursor===1 && resumePoint.pos===31')
+        p.click('#queueTab')
+        assert queue_titles()=='BBCA' and p.input_value('#queueSort')=='ブランド名'
+        p.select_option('#queueSort','')
+        assert queue_titles()=='ABCB' and p.evaluate('queueCursor===3 && resumePoint.entry===queue[3]')
+        p.click('#selectionMenu')
+        p.locator('#queue input').last.check()
+        p.click('#moveTop')
+        assert queue_titles()=='BABC'
+        p.select_option('#queueSort','曲ID')
+        assert queue_titles()=='CBBA'
+        p.select_option('#queueSort','')
+        assert queue_titles()=='BABC' and p.locator('#queue input').first.is_checked()
+        p.set_viewport_size({'width':320,'height':860})
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        p.click('#settings')
+        p.get_by_role('button',name='画面の下',exact=True).click()
+        p.click('dialog[open] .close')
+        assert p.evaluate('document.querySelector("#screen + .caption") !== null')
+        p.close()
+    print('queue sorting, duplicate tracks, playback continuity and caption position passed')
     catalog_rows = [
         {'曲ID': '123', '曲名': '元の曲', 'ゲーム名': '最初の作品', '歌手名': '原曲歌手', '動画URL': 'https://youtu.be/abcdefghijk'},
         {'曲ID': 'A9', '曲名': '次の曲名', 'ゲーム名': '別作品', '動画URL': 'https://youtu.be/lmnopqrstuv'},

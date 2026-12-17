@@ -268,11 +268,12 @@ function visible() {
   });
   const { column: col, direction } = orders[tab];
   if (!col) return direction === poolDirection ? a : a.reverse();
-  return a.sort((r, s) => {
-    const x = sortValue(r, col),
-      y = sortValue(s, col);
-    return !x || !y ? Number(!x) - Number(!y) : direction * collator.compare(x, y);
-  });
+  return a.sort((r, s) => compareSongs(r, s, col, direction));
+}
+function compareSongs(r, s, col, direction) {
+  const x = sortValue(r, col),
+    y = sortValue(s, col);
+  return !x || !y ? Number(!x) - Number(!y) : direction * collator.compare(x, y);
 }
 function toggleFavorite(r) {
   const k = key(r);
@@ -642,7 +643,9 @@ $("query").oninput = () => {
 function syncOrder() {
   const { column, direction } = orders[tab];
   $("sort").value = column;
-  const button = $("direction");
+  showDirection($("direction"), direction);
+}
+function showDirection(button, direction) {
   button.dataset.icon = direction === 1 ? "down" : "up";
   mark(button, button.dataset.icon, direction === 1 ? "昇順（降順に変更）" : "降順（昇順に変更）");
 }
@@ -756,10 +759,43 @@ $("radio").onclick = () => {
     choice(y + "年代", (r) => decade(r) === y);
 };
 const collator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
+const captionKey = management ? "captionAbove.admin" : "captionAbove.index";
+function placeCaption(above) {
+  // iframe 自体を移動すると動画が再読み込みされるので、曲情報だけを移動する。
+  const screen = $("screen");
+  const caption = document.querySelector("#deck .caption");
+  if (above) screen.before(caption);
+  else screen.after(caption);
+}
+placeCaption(read(captionKey, false) === true);
+function captionSetting() {
+  const controls = div("captionOptions");
+  controls.setAttribute("role", "group");
+  controls.setAttribute("aria-label", "曲情報の位置");
+  for (const [above, label] of [
+    [true, "画面の上"],
+    [false, "画面の下"],
+  ]) {
+    const button = btn(label, () => {
+      placeCaption(above);
+      write(captionKey, above);
+      update();
+    });
+    controls.append(button);
+  }
+  function update() {
+    const above = $("screen").previousElementSibling?.classList.contains("caption") ?? false;
+    controls.children[0].setAttribute("aria-pressed", above);
+    controls.children[1].setAttribute("aria-pressed", !above);
+  }
+  update();
+  return div("captionSetting", el("strong", "曲情報の位置"), controls);
+}
 $("settings").onclick = () => {
   const d = modal("表示設定");
   const panel = div("settings");
   d.append(
+    captionSetting(),
     panel,
     action("列を初期設定に戻す", () => {
       columns = structuredClone(initialCols);

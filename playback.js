@@ -29,6 +29,44 @@ function time(t) {
 function position() {
   return current?.demo ? audio.currentTime : ready ? player.getCurrentTime() || 0 : 0;
 }
+// キューの項目単位で元の位置を保持し、同じ曲が複数あっても区別する。
+let queueOrder = null;
+function restoreQueueOrder(order, entries) {
+  if (
+    !order ||
+    !Array.from($("queueSort").options).some((option) => option.value === order.column) ||
+    ![1, -1].includes(order.direction) ||
+    !Array.isArray(order.indices) ||
+    order.indices.length !== entries.length ||
+    !order.indices.every(Number.isSafeInteger) ||
+    new Set(order.indices).size !== entries.length
+  )
+    return;
+  entries.forEach((entry, i) => {
+    if (entry) entry.originalIndex = order.indices[i];
+  });
+  queueOrder = { column: order.column, direction: order.direction };
+}
+function sortQueue(column, direction) {
+  if (queue.length < 2) return;
+  const playingEntry = queue[queueCursor];
+  if (!queueOrder) queue.forEach((entry, i) => (entry.originalIndex = i));
+  queue.sort((a, b) => {
+    const original = a.originalIndex - b.originalIndex;
+    if (!column) return direction * original;
+    return compareSongs(a.song, b.song, column, direction) || original;
+  });
+  queueOrder = !column && direction === 1 ? null : { column, direction };
+  if (playingEntry) queueCursor = queue.indexOf(playingEntry);
+  unresolvedQueue = false;
+  renderQueue();
+  $("queue").scrollTop = 0;
+}
+$("queueSort").onchange = () => {
+  const column = $("queueSort").value;
+  sortQueue(column, column ? initialDirection(column) : 1);
+};
+$("queueDirection").onclick = () => sortQueue(queueOrder?.column ?? "", -(queueOrder?.direction ?? 1));
 function saveQueueState() {
   if (!initialized || unresolvedQueue) return;
   try {
@@ -42,6 +80,7 @@ function saveQueueState() {
       queueStore,
       JSON.stringify({
         keys: queue.map((e) => key(e.song)),
+        order: queueOrder && { ...queueOrder, indices: queue.map((entry) => entry.originalIndex) },
         cursor: queueCursor,
         pos,
         repeat: repeat === 1,
@@ -59,6 +98,7 @@ function restoreQueueState() {
     if (a && Array.isArray(a.keys) && !queue.length) {
       const entries = a.keys.map((k) => resolveKey(k)).map((song) => (song ? { song } : null));
       queue = entries.filter(Boolean);
+      restoreQueueOrder(a.order, entries);
       unresolvedQueue = queue.length < a.keys.length;
       if (unresolvedQueue) notify("一部の曲が見つかりません。キュー編集まで元データを保持します");
       queueCursor = entries[a.cursor] ? queue.indexOf(entries[a.cursor]) : -1;
@@ -112,12 +152,14 @@ function syncQueueSongs() {
 function rememberQueue() {
   const copy = queue.slice(),
     cursor = queueCursor,
+    oldOrder = queueOrder,
     oldCurrent = current,
     oldVisited = new Set(visited),
     wasDetached = current?.detached;
   notify("キューから削除しました", () => {
     const entry = queue[queueCursor];
     queue = copy;
+    queueOrder = oldOrder;
     visited = oldVisited;
     if (current === oldCurrent) {
       queueCursor = cursor;
@@ -135,6 +177,7 @@ function mix(a) {
 function enqueue(rows, first = false) {
   unresolvedQueue = false;
   if (!rows.length) return;
+  queueOrder = null;
   const insert = rows.map((song) => ({ song }));
   if (queueCursor >= queue.length) queueCursor = queue.length - 1;
   const i = first ? queueCursor + 1 : queue.length;
@@ -152,6 +195,7 @@ function replaceQueue(rows, autoplay) {
   visited.clear();
   resumePoint = null;
   queueCursor = -1;
+  queueOrder = null;
   queue = rows.map((song) => ({ song }));
   if (autoplay) playQueue(0);
   else {
@@ -164,6 +208,7 @@ $("shuffle").onclick = () => {
   const slots = queue.map((e, i) => (i > queueCursor && !visited.has(e) ? i : -1)).filter((i) => i >= 0);
   if (slots.length < 2) return notify("未再生の曲が2曲以上必要です");
   const entries = slots.map((i) => queue[i]);
+  queueOrder = null;
   mix(entries);
   slots.forEach((i, j) => (queue[i] = entries[j]));
   renderQueue();
@@ -247,6 +292,10 @@ function updateDeck() {
   $("repeat").setAttribute("aria-label", $("repeat").title);
 }
 function renderQueue() {
+  if (queue.length < 2) queueOrder = null;
+  $("queueSort").disabled = $("queueDirection").disabled = queue.length < 2;
+  $("queueSort").value = queueOrder?.column ?? "";
+  showDirection($("queueDirection"), queueOrder?.direction ?? 1);
   saveQueueState();
   updateDeck();
   const pane = $("queue"),
@@ -287,6 +336,7 @@ function renderQueue() {
       const old = queue[queueCursor],
         from = queue.indexOf(dragEntry);
       if (from === -1 || i === from) return;
+      queueOrder = null;
       queue.splice(from, 1);
       queue.splice(i, 0, dragEntry);
       if (old) queueCursor = queue.indexOf(old);

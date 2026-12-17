@@ -263,6 +263,9 @@ aside {
 .caption {
   padding: 12px 6px 4px;
 }
+#deck .caption:has(+ #screen #video:not([hidden])) {
+  padding-block: 0 10px;
+}
 #credits {
   color: var(--muted);
   font-size: 13px;
@@ -357,6 +360,37 @@ aside {
 }
 #queueBox h2 {
   font-size: 16px;
+}
+.queueOrder {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 1px;
+}
+.queueOrder select {
+  padding-inline: 6px;
+  border-color: transparent;
+  background: transparent;
+}
+.queueOrder option {
+  color: var(--text);
+  background: var(--panel);
+}
+.queueOrder select:enabled:hover {
+  background: var(--soft);
+}
+@container (max-width: 400px) {
+  #queueBox h2 {
+    flex-basis: 100%;
+    font-size: 15px;
+  }
+  .queueOrder {
+    margin-right: auto;
+  }
+  #queueBox > .row:first-child {
+    row-gap: 2px;
+  }
 }
 #queue {
   position: relative;
@@ -768,6 +802,30 @@ dialog .close {
   width: 100%;
   margin-top: 4px;
 }
+.captionSetting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.captionOptions {
+  display: flex;
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 3px;
+  gap: 3px;
+}
+.captionOptions button {
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 36px;
+}
+.captionOptions button[aria-pressed="true"] {
+  color: white;
+  background: var(--button);
+}
 dialog:has(.settings) {
   width: min(640px, 94vw);
 }
@@ -1149,7 +1207,7 @@ body:has(#deck.windowFill) {
   #deck.expanded:has(#video:not([hidden])) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(262px, 32%);
-    grid-template-rows: 1fr auto auto auto;
+    grid-template-rows: auto minmax(100px, 1fr) minmax(100px, 1fr) auto;
     gap: 0 14px;
   }
   #deck.expanded > * {
@@ -1157,17 +1215,23 @@ body:has(#deck.windowFill) {
   }
   #deck.expanded #screen {
     grid-column: 1;
-    grid-row: 1 / -1;
+    grid-row: 2 / 4;
   }
   #deck.expanded .caption {
-    align-self: center;
+    grid-column: 1;
+    grid-row: 4;
+  }
+  #deck.expanded .caption:has(+ #screen) {
+    grid-row: 1;
   }
   #deck.expanded #transport {
     gap: 6px;
-    grid-row: 3;
+    grid-row: 2;
+    align-self: end;
   }
   #deck.expanded .deckFoot {
-    grid-row: 4;
+    grid-row: 3;
+    align-self: start;
   }
 }
 

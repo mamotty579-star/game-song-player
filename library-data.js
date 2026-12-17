@@ -740,6 +740,7 @@ function moveSelection(mode) {
   unresolvedQueue = false;
   let old = queue[queueCursor],
     cursor = queueCursor;
+  queueOrder = null;
   queue = reorderSelected(queue, queueSelection, mode);
   if (old) queueCursor = queue.indexOf(old);
   else if (cursor >= queue.length) queueCursor = queue.length;
