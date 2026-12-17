@@ -71,6 +71,44 @@ function restoreQueueState() {
     notify("キューを復元できませんでした");
   }
 }
+function playbackChanged(a, b) {
+  return ["動画URL", "開始秒", "終了秒"].some((c) => String(a[c] ?? "") !== String(b[c] ?? ""));
+}
+function syncQueueSongs() {
+  const oldEntry = queue[queueCursor];
+  const oldPosition = queueCursor;
+  const oldQueue = queue;
+  // 再生中の曲とキューを更新後の楽曲データにつなぎ直す。
+  for (const item of queue) {
+    const nextSong = resolveKey(key(item.song));
+    if (nextSong) {
+      if (playbackChanged(item.song, nextSong)) {
+        item.error = null;
+        if (resumePoint?.entry === item) resumePoint = null;
+      }
+      item.song = nextSong;
+    }
+  }
+  queue = oldQueue.filter((item) => resolveKey(key(item.song)));
+  if (oldEntry) {
+    queueCursor = queue.indexOf(oldEntry);
+    if (queueCursor < 0) {
+      queueCursor = oldQueue.slice(0, oldPosition).filter((e) => queue.includes(e)).length - 1;
+      if (current) current.detached = true;
+    }
+  }
+  if (current) {
+    const replacement = resolveKey(key(current.r));
+    if (!replacement || playbackChanged(current.r, replacement)) {
+      stop();
+      current = null;
+      queueCursor = -1;
+      resumePoint = null;
+    } else current.r = replacement;
+  }
+  if (resumePoint && !queue.includes(resumePoint.entry)) resumePoint = null;
+  visited = new Set([...visited].filter((e) => queue.includes(e)));
+}
 function rememberQueue() {
   const copy = queue.slice(),
     cursor = queueCursor,
@@ -180,9 +218,21 @@ function updateCredits(r) {
     credits.append(el("span", text));
   });
 }
+function nextSong() {
+  if (repeat === 2 && current && active && !current.detached) return current.r;
+  // 再生開始前は先頭の曲をプレイヤーに表示している。
+  const index = current || resumePoint ? queueCursor + 1 : 1;
+  if (index < queue.length) return queue[index].song;
+  if (repeat === 1 && queue.some((entry) => !entry.error)) return queue[0].song;
+  return null;
+}
 function updateDeck() {
   const r = current?.r || resumePoint?.entry.song || queue[0]?.song || results[0];
   updateCredits(r);
+  const upcoming = nextSong();
+  $("upNext").hidden = !upcoming;
+  $("nextTitle").textContent = upcoming?.曲名 || "";
+  $("upNext").title = upcoming ? "再生キューを開く ・ " + upcoming.曲名 : "";
   $("video").hidden = !(current && !current.demo && active);
   $("progress").hidden = !current?.demo;
   const star = $("starNow");
@@ -205,6 +255,8 @@ function renderQueue() {
   for (const e of queueSelection) if (!queue.includes(e)) queueSelection.delete(e);
   if (!queue.includes(selectionAnchor)) selectionAnchor = null;
   $("queueCount").textContent = queue.length + "曲";
+  $("queueBadge").textContent = queue.length;
+  $("queueTab").setAttribute("aria-label", "再生キュー " + queue.length + "曲");
   $("editQueue").hidden = !editingQueue;
   $("selectionMenu").setAttribute("aria-pressed", editingQueue);
   $("selectionCount").textContent = queueSelection.size + "曲選択";
@@ -544,7 +596,6 @@ $("theaterToggle").onclick = () => {
   const on = document.body.classList.toggle("theater");
   $("theaterToggle").setAttribute("aria-pressed", on);
   if (on) {
-    showMobileQueue(false);
     $("deck").scrollIntoView({ block: "start" });
   }
 };
@@ -609,10 +660,11 @@ async function loadPublicLibrary() {
     if (!res.ok && res.status !== 404) throw Error("HTTP " + res.status);
     const data = res.status === 404 ? [] : await res.json();
     if (!Array.isArray(data) || data.some((r) => !r?.曲名)) throw Error("データ形式が不正です");
-    publicSongs = normalizeRows(data);
+    catalog = normalizeRows(data);
   } catch (e) {
     $("status").textContent = "公開曲を読み込めません（" + e.message + "）";
   }
+  initPublicChanges();
   mergePersonal();
 }
 async function init() {
@@ -625,6 +677,6 @@ async function init() {
   initialized = true;
   render();
   renderQueue();
-  showMobileQueue(false);
+  showQueue(false);
 }
 init();

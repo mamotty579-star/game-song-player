@@ -33,9 +33,6 @@
 #newSong {
   border: 1px solid var(--line);
 }
-#library {
-  container-type: inline-size;
-}
 #library .libtitle h2 {
   font-size: 18px;
 }

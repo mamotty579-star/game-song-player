@@ -353,14 +353,14 @@ aside {
   margin-right: auto;
 }
 #queueBox {
-  padding: 12px 18px;
+  padding: 8px 0;
 }
 #queueBox h2 {
   font-size: 16px;
 }
 #queue {
   position: relative;
-  max-height: 320px;
+  max-height: max(320px, 60dvh);
   overflow: auto;
 }
 #queue .song {
@@ -389,6 +389,7 @@ aside {
   font-size: 13px;
 }
 #library {
+  container-type: inline-size;
   padding: 20px 24px 10px;
 }
 .row {
@@ -448,9 +449,69 @@ dialog .row > button,
 #addall {
   margin-left: auto;
 }
-#mobileQueue {
+#queueTab {
+  gap: 5px;
+}
+#queueBadge {
+  min-width: 20px;
+  padding: 1px 5px;
+  font-size: 11px;
+  border-radius: 16px;
+  background: var(--soft);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+#upNext {
+  width: 100%;
+  padding: 11px 14px;
+  gap: 10px;
+  font-size: 13px;
+  text-align: left;
+}
+#upNext span,
+#upNext svg {
+  color: var(--accent);
+  flex: none;
+}
+#upNext strong {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#upNext:hover {
+  background: var(--soft);
+}
+.theater #upNext {
   display: none;
 }
+@container (max-width: 550px) {
+  #library .tabs {
+    gap: 5px;
+    justify-content: space-between;
+  }
+  #library .tabs button {
+    padding-inline: 0;
+    font-size: 13px;
+  }
+  #queueTab .wide {
+    display: none;
+  }
+  #library #smart {
+    margin-left: 0;
+  }
+}
+@container (max-width: 340px) {
+  #library .tabs #queueTab {
+    gap: 2px;
+  }
+  #queueBadge {
+    min-width: 15px;
+    padding: 1px 3px;
+    font-size: 10px;
+  }
+}
+
 #notice:not(:empty) {
   margin-top: 11px;
 }
@@ -754,18 +815,11 @@ dialog:has(.settings) {
     display: contents;
   }
   #deck,
-  #library,
-  #queueBox {
+  #library {
     width: 100%;
   }
   #layoutResizer {
     display: none;
-  }
-  #queueBox {
-    order: 3;
-  }
-  #mobileQueue {
-    display: inline-flex;
   }
   #queue {
     max-height: none;
@@ -986,20 +1040,6 @@ dialog:has(.settings) {
 #library.showQueue :is(.listTools, #notice, #rows, #more) {
   display: none;
 }
-@media (max-width: 980px) {
-  aside #queueBox {
-    display: none;
-  }
-  #library #queueBox {
-    border: none;
-    box-shadow: none;
-    padding: 8px 0;
-  }
-  .theater aside #queueBox {
-    display: block;
-    margin-top: 12px;
-  }
-}
 @media (max-width: 360px) {
   .search input::placeholder {
     font-size: 12px;
@@ -1128,5 +1168,30 @@ body:has(#deck.windowFill) {
   }
   #deck.expanded .deckFoot {
     grid-row: 4;
+  }
+}
+
+.publicChanges .row {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.publicChanges .trackInfo {
+  flex: 1 1 150px;
+  overflow-wrap: anywhere;
+}
+.publicChanges button {
+  font-size: 13px;
+  color: var(--accent);
+}
+@media (max-width: 350px) {
+  #library .tabs {
+    margin-inline: -6px;
+    gap: 1px;
+  }
+  #library .tabs button {
+    letter-spacing: -0.04em;
+  }
+  #library .tabs #smart {
+    padding-inline: 2px;
   }
 }
