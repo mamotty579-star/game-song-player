@@ -30,7 +30,10 @@ function auditDraft(rows) {
   return normalizeRows(rows);
 }
 async function loadCatalog() {
-  const response = await fetch("songs.json", { cache: "no-cache", signal: AbortSignal.timeout(12000) });
+  const response = await fetch("songs.json", {
+    cache: "no-cache",
+    signal: AbortSignal.timeout(12000),
+  });
   if (response.status === 404) return [];
   if (!response.ok) throw Error("HTTP " + response.status);
   return auditDraft(await response.json());
@@ -123,11 +126,6 @@ function addAdminActions(dialog, r) {
     }),
   );
 }
-function decorateAdminRow(row, r) {
-  const pencil = ib("edit", r.曲名 + " を編集", () => edit(r));
-  pencil.className = "editSong";
-  row.insertBefore(pencil, row.lastElementChild);
-}
 $("help").onclick = () => $("guide").showModal();
 $("loadpublic").onclick = async () => {
   const b = $("loadpublic");
@@ -158,6 +156,8 @@ $("loadpublic").onclick = async () => {
   }
 };
 const hints = {
+  歌手名: "複数の場合は「 / 」で区切る",
+  関連ブランド: "複数の場合は「 / 」で区切る",
   発売日: "例　2008/04/01 または 2008",
   タグ: "例　夏, 青春",
   楽曲区分: "OP・ED・挿入歌など",
@@ -183,6 +183,7 @@ function edit(r = null) {
     "発売日",
     "楽曲区分",
     "タグ",
+    ...extraColumns,
     "動画URL",
     "開始秒",
     "終了秒",
@@ -287,7 +288,11 @@ $("import").onclick = async () => {
     let f = $("file").files[0];
     if (!f) throw Error("ファイルを選択してください");
     let w = await readWorkbook(f),
-      a = XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]], { header: 1, defval: "", raw: false });
+      a = XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]], {
+        header: 1,
+        defval: "",
+        raw: false,
+      });
     let sheet = w.Sheets[w.SheetNames[0]],
       first = XLSX.utils.decode_range(sheet["!ref"] || "A1").s;
     let headers = (a.shift() || []).map((x) => aliases[String(x).trim()] || String(x).trim());
@@ -349,7 +354,10 @@ $("import").onclick = async () => {
         if (legacy.length > 1) throw Error("旧データの照合が曖昧です：" + id);
         old = legacy[0];
       }
-      let merged = { ...old, ...Object.fromEntries(Object.entries(r).filter(([c, v]) => v !== "")) };
+      let merged = {
+        ...old,
+        ...Object.fromEntries(Object.entries(r).filter(([c, v]) => v !== "")),
+      };
       if (headers.includes("公開"))
         merged["公開"] = String(row[headers.indexOf("公開")] ?? "").trim() === "非公式" ? "非公式" : "";
       if (!merged["ゲーム名"] || !merged["曲名"] || (merged["動画URL"] && !vid(merged["動画URL"])))

@@ -27,6 +27,85 @@ with sync_playwright() as pw:
         p.goto(url)
         p.wait_for_function('initialized')
         return p
+    tracks = [
+        dict(曲ID=str(i), 曲名=name, ゲーム名=game, ブランド名=brand, 関連ブランド=other, 歌手名=singer,
+             発売日=date, 流通="一般", 年齢="全年齢", 媒体="PC", 動画URL="https://youtu.be/abcdefghijk")
+        for i,name,game,brand,other,singer,date in [
+            (5,"A","Y","Red","","山本美禰子 / 鈴湯","2024/05/01"),
+            (4,"B","Z","Blue","Red / Green","鈴湯","2023"),
+            (3,"C","Y","Red","","山本美禰子","2024/10/22"),
+            (2,"D","X","Black","","他の歌手 / 山本美禰子","2003"),
+            (1,"E","X","Black","","A/B","1998"),
+        ]
+    ]
+    for page in ['', 'admin.html']:
+        p = create(1280, tracks)
+        if page:
+            p.goto(url + page)
+            p.wait_for_function('initialized')
+        p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript', body="""
+            window.YT={Player:class {
+              constructor(id,opts){this.events=opts.events; setTimeout(opts.events.onReady,1)}
+              loadVideoById(){this.events.onStateChange({data:1})}
+              getCurrentTime(){return 5}
+              stopVideo(){}
+              pauseVideo(){this.events.onStateChange({data:2})}
+              playVideo(){this.events.onStateChange({data:1})}
+            }};
+            window.onYouTubeIframeAPIReady()"""))
+        assert p.inner_text('#credits') == 'Red｜Y｜♫A｜🎤山本美禰子 / 鈴湯｜2024'
+        for label,count in [('山本美禰子',3),('鈴湯',2),('2024',2),('Red',3),('A/B',1)]:
+            p.locator('#rows').get_by_role('button',name=label,exact=True).first.click()
+            assert p.locator('dialog[open] .detail').count() == count, label
+            p.click('dialog[open] .close')
+        p.fill('#query','Green')
+        p.wait_for_function('results.length === 1 && results[0].曲名==="B"')
+        p.click('#reset')
+        p.locator('#rows .song').last.get_by_title('「選択した曲」の末尾に追加').click()
+        p.click('#settings')
+        for index in (0,1):
+            cols = p.locator('.settings section').nth(index)
+            for label in ['流通','年齢','媒体','関連ブランド'] + (['公開'] if page else []):
+                cb = cols.get_by_label(label,exact=True)
+                assert not cb.is_checked()
+                cb.check()
+        p.click('dialog[open] .close')
+        assert '全年齢' in p.inner_text('#rows')
+        assert ('公開対象' in p.inner_text('#rows')) == bool(page)
+        p.locator('#rows .star').nth(0).click()
+        p.locator('#rows .star').nth(2).click()
+        p.click('#favoriteFilter')
+        p.click('#start')
+        p.wait_for_function('isPlaying() && current.r.曲名==="A"')
+        assert p.inner_text('#nextTitle') == 'C'
+        p.evaluate('player.events.onStateChange({data:0})')
+        p.wait_for_function('isPlaying() && current.r.曲名==="C"')
+        p.click('#prev')
+        p.wait_for_function('isPlaying() && current.r.曲名==="A"')
+        p.click('#next')
+        p.evaluate('player.events.onStateChange({data:0})')
+        assert p.evaluate('!current && !active')
+        for target in ('brands','works','all'):
+            p.click('#' + target)
+            displayed = p.locator('#rows .songTitle strong').all_text_contents()
+            p.locator('#rows .coverBtn').nth(1).click()
+            p.wait_for_function('isPlaying()')
+            assert p.evaluate('current.r.曲名') == displayed[1]
+            assert p.inner_text('#nextTitle') == displayed[2]
+            p.evaluate('player.events.onStateChange({data:0})')
+            assert p.evaluate('current.r.曲名') == displayed[2]
+            p.click('#direction')
+            updated = p.locator('#rows .songTitle strong').all_text_contents()
+            assert p.evaluate('sequence.entries.map(e=>e.song.曲名)') == updated
+        assert p.evaluate('queue.length===1 && queue[0].song.曲名==="E"')
+        p.click('#start')
+        p.click('#queueTab')
+        p.click('#start')
+        assert p.evaluate('current.r.曲名==="E" && !sequence')
+        p.click('#queue .creditLink')
+        assert p.is_visible('dialog[open]')
+        p.close()
+    print('tab playback, selected tracks, related brands, singers, years and optional columns passed')
     p = create(1280)
     assert p.inner_text('#credits') == '銀河工房｜夜明けの航路｜♫星の渡り舟｜🎤澪｜2015'
     for track, caption in [
@@ -53,7 +132,7 @@ with sync_playwright() as pw:
             p.wait_for_function('initialized')
         assert p.is_hidden('#screen')
         assert p.locator('#scene, #rows .coverBtn img').count() == 0
-        p.click('#rows button[title="キューの末尾に追加"]')
+        p.click('#rows button[title="「選択した曲」の末尾に追加"]')
         p.click('#settings')
         for index, target in enumerate(['#queue', '#rows']):
             section = p.locator('.settings section').nth(index)
@@ -70,7 +149,7 @@ with sync_playwright() as pw:
             section.get_by_title('タグを上へ').click()
         p.reload()
         p.wait_for_function('initialized')
-        assert p.evaluate('columns.every(c=>c.order.indexOf("タグ")===c.order.length-3 && !c.shown.includes("楽曲区分"))')
+        assert p.evaluate('columns.every(c=>c.order.indexOf("タグ")===c.order.indexOf("曲ID")-2 && !c.shown.includes("楽曲区分"))')
         assert p.locator('#rows .trackTags, #queue .trackTags').count() >= 2
         assert p.locator('.trackInfo .category').count() == 0
         assert p.locator('#rows .songId, #queue .songId').count() >= 2
@@ -149,7 +228,7 @@ with sync_playwright() as pw:
         p.click('#all')
         p.select_option('#sort','曲名')
         p.click('#addall')
-        p.locator('#rows button[title="キューの末尾に追加"]').nth(1).click()
+        p.locator('#rows button[title="「選択した曲」の末尾に追加"]').nth(1).click()
         p.click('#queueTab')
         def queue_titles():
             return ''.join(p.locator('#queue .songTitle strong').all_text_contents())
@@ -228,6 +307,9 @@ with sync_playwright() as pw:
     assert p.is_hidden('#queueBox') and p.inner_text('#queueBadge') == '2'
     assert p.inner_text('#nextTitle') == '次の曲名'
     click('#upNext')
+    assert p.locator('dialog[open] .detail').count() == 2
+    click('dialog[open] .close')
+    click('#queueTab')
     assert p.is_visible('#library #queueBox') and p.is_hidden('#rows')
     assert p.locator('#queue .song').count() == 2
     p.set_viewport_size({'width': 320, 'height': 860})
@@ -235,8 +317,7 @@ with sync_playwright() as pw:
     p.set_viewport_size({'width': 1280, 'height': 860})
     assert p.is_visible('#queueBox')
     click('#all')
-    click('#rows .songTitle')
-    p.get_by_text('自分用に編集', exact=True).click()
+    click('#rows button[title="自分用に編集"]')
     edit = p.locator('.personal-dialog')
     edit.get_by_label("曲名", exact=True).fill('私の曲')
     edit.get_by_label('動画URL', exact=True).fill('https://example.org/')
@@ -323,9 +404,14 @@ with sync_playwright() as pw:
     assert group.locator('.song').first.inner_html() == favorite_row
     group.locator('.groupHead button[title$="を全曲再生"]').click()
     p.wait_for_function('audio.currentTime>0')
+    assert p.evaluate('queue.length === 0 && sequence.entries.length === 2')
+    click('#next')
+    p.wait_for_function('sequence.cursor===1 && isPlaying()')
+    group.locator('.groupHead button[title$="をまとめて「選択した曲」に追加"]').click()
     click('#queueTab')
+    p.locator('#queue .playTitle').first.click()
     assert p.locator('#queue .song').count() == 2
-    click('#queue .song button[title="キューから削除"]')
+    click('#queue .song button[title="「選択した曲」から削除"]')
     click('#toast button')
     assert p.locator('#queue .song').count() == 2
     click('#next')
@@ -367,16 +453,19 @@ with sync_playwright() as pw:
     click('#smart')
     click('.saved .detail button')
     assert p.locator('#rows .song').count() == 2
-    click('#radio')
-    click('dialog[open] .action')
+    assert not p.locator('#radio').count()
+    click('#start')
     p.wait_for_function('audio.currentTime>0.1')
-    assert p.evaluate('queue.length') == 2
+    assert p.evaluate('sequence.entries.length === 2 && queue.length === 3')
     assert p.locator('#elapsed').evaluate('(e)=>e.offsetHeight<25')
     click('#start')
     click('#stats')
     click('dialog[open] .close')
     click('#history')
     click('dialog[open] .close')
+    click('#queueTab')
+    click('#queue .playTitle')
+    p.wait_for_function('audio.currentTime>0.1')
     p.reload()
     p.wait_for_function('initialized')
     assert p.evaluate('!!resumePoint')
@@ -454,7 +543,7 @@ with sync_playwright() as pw:
     p.goto(url + 'admin.html', wait_until='domcontentloaded', timeout=30000)
     p.wait_for_function('initialized && songs.length === 1000')
     assert p.locator('header .tools > *').all_text_contents() == [
-        '公開プレイヤーへ', '公開用JSON出力', '公開曲を読込', 'インポート', 'Excel出力', '再生可否チェック'
+        '公開プレイヤーへ', 'JSON出力', 'JSON入力', 'Excel入力', 'Excel出力', '再生可否チェック'
     ]
     assert p.evaluate('new Set([...document.querySelectorAll(".tools > *")].map(e => e.offsetTop)).size === 1')
     assert not p.locator('#library .tools, #library #publish').count()
@@ -487,7 +576,7 @@ with sync_playwright() as pw:
     click('#rows .coverBtn')
     p.wait_for_function('!isPlaying()')
     assert p.inner_text('#credits') == expected
-    click('.groupHead button[title$="をまとめてキューに追加"]')
+    click('.groupHead button[title$="をまとめて「選択した曲」に追加"]')
     assert p.evaluate('queue.length === 1')
     click('#rows .editSong')
     assert p.input_value('#fields [name="発売日"]') == '2002/11/23'
@@ -512,10 +601,7 @@ with sync_playwright() as pw:
         click('#publish')
     published = json.loads(info.value.path().read_bytes())
     assert len(published) == 999 and all(r['曲名'] != '下書きテスト' for r in published)
-    assert p.inner_text('.libtitle #radio') == 'おまかせラジオ'
-    click('#radio')
-    assert 'ランダム ・ 1曲' in p.inner_text('dialog[open]')
-    click('dialog[open] .close')
+    assert not p.locator('#radio').count()
     click('footer #terms')
     assert p.is_visible('#legal')
     click('#legal .close')

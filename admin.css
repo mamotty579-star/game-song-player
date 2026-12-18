@@ -39,23 +39,19 @@
   border-radius: 9px;
 }
 .tools .back {
-  background: var(--soft);
+  color: var(--muted);
+  font-weight: 500;
 }
 .tools .back:hover {
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.tools .primary {
-  color: white;
-  box-shadow: none;
+  background: var(--soft);
+  color: var(--accent);
 }
 .tools svg {
+  color: var(--accent);
   width: 16px;
   height: 16px;
   stroke: currentColor;
   stroke-linejoin: round;
-}
-.tools button:not(.primary) svg {
-  color: var(--accent);
 }
 @media (min-width: 1280px) and (max-width: 1439px) {
   .tools :is(button, .back) {
@@ -341,9 +337,6 @@
     display: grid;
     grid-template-columns: 47px minmax(0, 1fr) repeat(3, 42px);
     gap: 0;
-  }
-  #rows .song .star {
-    display: none;
   }
   #rows .coverBtn {
     width: 44px;

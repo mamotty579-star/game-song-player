@@ -405,6 +405,8 @@ aside {
 }
 .queued {
   flex: 1;
+  min-width: 0;
+  cursor: pointer;
   text-align: left;
   padding: 4px;
 }
@@ -428,7 +430,6 @@ aside {
   flex-wrap: wrap;
 }
 #personalAdd,
-#radio,
 #filter,
 dialog .row > button,
 #editQueue button {
@@ -525,9 +526,6 @@ dialog .row > button,
   #library .tabs button {
     padding-inline: 0;
     font-size: 13px;
-  }
-  #queueTab .wide {
-    display: none;
   }
   #library #smart {
     margin-left: 0;
@@ -649,8 +647,21 @@ dialog .row > button,
   flex-wrap: wrap;
   margin-top: 4px;
 }
+.creditLink,
+.queued .playTitle {
+  display: inline;
+  padding: 0;
+  min-height: 0;
+  text-align: inherit;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.creditLink:hover,
+.playTitle:hover {
+  text-decoration: underline;
+}
 .meta button {
-  font-size: 12px;
+  font-size: inherit;
   min-height: 0;
   padding: 0;
   border-radius: 0;
@@ -1011,12 +1022,6 @@ dialog:has(.settings) {
   .meta {
     gap: 1px 5px;
   }
-  .meta .secondary {
-    display: none;
-  }
-  .meta .secondary:only-child {
-    display: inline;
-  }
   #rows .song > button {
     min-height: 44px;
     padding: 6px;
@@ -1297,6 +1302,9 @@ body:has(#deck.windowFill) {
   #library .tabs {
     margin-inline: -6px;
     gap: 1px;
+  }
+  #library .tabs #queueBadge {
+    display: none;
   }
   #library .tabs button {
     letter-spacing: -0.04em;

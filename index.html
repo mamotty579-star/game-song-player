@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=14" />
+    <link rel="stylesheet" href="player.css?v=15" />
   </head>
   <body>
     <header>
@@ -70,8 +70,7 @@
       <section id="library" class="box">
         <div class="row libtitle">
           <h2>ライブラリ <small id="count" aria-live="polite"></small></h2>
-          <button id="personalAdd" data-icon="plus">曲を追加</button
-          ><button id="radio" data-icon="radio">おまかせラジオ</button>
+          <button id="personalAdd" data-icon="plus">曲を追加</button>
         </div>
         <div class="row search">
           <label
@@ -85,7 +84,7 @@
         </div>
         <div class="row tabs">
           <button id="queueTab" aria-pressed="false" aria-controls="queueBox">
-            <span><span class="wide">再生</span>キュー</span><small id="queueBadge">0</small>
+            <span>選択した曲</span><small id="queueBadge">0</small>
           </button>
           <button id="all" aria-pressed="true">すべて</button
           ><button id="favoriteFilter">お気に入り</button><button id="brands">ブランド別</button
@@ -103,15 +102,17 @@
             <option>ブランド名</option></select
           ><button id="direction" title="並び順を反転" data-icon="down"></button
           ><button id="reset" hidden>条件解除</button
-          ><button id="addall" data-icon="listPlus" title="表示中の曲をキューに追加">一括追加</button>
+          ><button id="addall" data-icon="listPlus" title="表示中の曲を「選択した曲」に追加">
+            一括追加
+          </button>
         </div>
         <div id="rows"></div>
         <button id="more" hidden>続きを表示</button>
         <section id="queueBox" hidden>
           <div class="row">
-            <h2>再生キュー <small id="queueCount"></small></h2>
+            <h2>選択した曲 <small id="queueCount"></small></h2>
             <div class="queueOrder">
-              <select id="queueSort" aria-label="再生キューの並び順">
+              <select id="queueSort" aria-label="選択した曲の並び順">
                 <option value="">元の順番</option>
                 <option>発売日</option>
                 <option>曲名</option>
@@ -122,10 +123,10 @@
                 <option>タグ</option>
                 <option>曲ID</option>
               </select>
-              <button id="queueDirection" title="キューの並び順を反転" data-icon="down"></button>
+              <button id="queueDirection" title="選択した曲の並び順を反転" data-icon="down"></button>
             </div>
             <button id="playlistMenu" data-icon="list" title="プレイリスト"></button
-            ><button id="selectionMenu" data-icon="more" title="キューの編集"></button>
+            ><button id="selectionMenu" data-icon="edit" title="選択した曲の編集"></button>
           </div>
           <div class="row" id="editQueue" hidden>
             <span id="selectionCount"></span><button id="moveTop">先頭</button
@@ -190,7 +191,7 @@
       <h2>プレイリスト</h2>
       <select id="plSelect" aria-label="保存済みプレイリスト"></select>
       <div class="row">
-        <button id="plSave">キューを保存</button><button id="plLoad">読込</button
+        <button id="plSave">選択した曲を保存</button><button id="plLoad">読込</button
         ><button id="plRename">名前変更</button><button id="plDelete">削除</button>
       </div>
       <p id="plStatus" role="status"></p>
@@ -215,8 +216,8 @@
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
-    <script src="library-data.js?v=12"></script>
-    <script src="library.js?v=12"></script>
-    <script src="playback.js?v=14"></script>
+    <script src="library-data.js?v=15"></script>
+    <script src="library.js?v=15"></script>
+    <script src="playback.js?v=15"></script>
   </body>
 </html>

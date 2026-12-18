@@ -1,3 +1,4 @@
+const extraColumns = ["流通", "年齢", "媒体", "関連ブランド"];
 const $ = (x) => document.getElementById(x),
   cols = [
     "発売日",
@@ -15,6 +16,7 @@ const $ = (x) => document.getElementById(x),
     "曲ID",
     "楽曲区分",
     "タグ",
+    ...extraColumns,
   ];
 let songs = [],
   queue = [],
@@ -138,6 +140,7 @@ function searchKana(v) {
 }
 function matchesFilter(r, c, q) {
   if (!norm(q)) return true;
+  if (c === "ブランド名" && searchKana(r.関連ブランド).includes(searchKana(q))) return true;
   if (kanaCols[c]) return [r[c], r[kanaCols[c]]].some((v) => searchKana(v).includes(searchKana(q)));
   return norm(r[c]).includes(norm(q)) || (c === "発売日" && norm(displayDate(r[c])).includes(norm(q)));
 }
@@ -403,6 +406,7 @@ function personalCommit(a) {
   }
   personalSongs = a;
   mergePersonal();
+  syncQueueSongs();
   render();
   renderQueue();
   return true;
@@ -442,6 +446,8 @@ function personalEdit(old = null) {
     if (c === "タグ") i.setAttribute("list", "tags");
     i.placeholder =
       {
+        歌手名: "複数の場合は「 / 」で区切る",
+        関連ブランド: "複数の場合は「 / 」で区切る",
         発売日: "yyyy/mm/dd、yyyy、空欄",
         楽曲区分: "OP、ED、挿入歌など",
         タグ: "泣き曲, フル など",
@@ -512,11 +518,6 @@ function personalEdit(old = null) {
         if (
           personalCommit(old ? personalSongs.map((p) => (p === old ? r : p)) : [...personalSongs, r])
         ) {
-          if (old) {
-            for (let e of queue) if (e.song === old) e.song = r;
-            if (current?.r === old) current.r = r;
-            renderQueue();
-          }
           d.close();
           personalMessage("保存しました");
         }
@@ -533,15 +534,6 @@ function personalEdit(old = null) {
 function personalDelete(r) {
   if (!confirm("個人追加曲「" + r["曲名"] + "」を削除しますか？")) return;
   if (personalCommit(personalSongs.filter((p) => p !== r))) {
-    let old = queue[queueCursor],
-      before = queue.slice(0, Math.max(0, queueCursor)).filter((e) => e.song !== r).length;
-    queue = queue.filter((e) => e.song !== r);
-    if (old && queue.includes(old)) queueCursor = queue.indexOf(old);
-    else if (old) {
-      queueCursor = before - 1;
-      if (current) current.detached = true;
-    }
-    renderQueue();
     personalMessage("削除しました");
   }
 }
@@ -772,7 +764,7 @@ $("deleteSelectedQueue").onclick = () => {
   if (old && queue.includes(old)) queueCursor = queue.indexOf(old);
   else if (old) {
     queueCursor = before - 1;
-    if (current) current.detached = true;
+    if (current && !sequence) current.detached = true;
   } else if (queueCursor >= 0) queueCursor = queue.length;
   queueSelection.clear();
   selectionAnchor = null;
@@ -842,7 +834,7 @@ function plKeys() {
   return queue.map((e) => key(e.song));
 }
 function plSaveNew() {
-  if (!queue.length) return plMessage("再生キューが空です");
+  if (!queue.length) return plMessage("曲が選択されていません");
   if (queue.some((e) => !songId(e.song))) return plMessage("曲ID未設定の曲があります");
   let n = plName();
   if (!n) return;
@@ -851,7 +843,7 @@ function plSaveNew() {
 }
 function plSaveOverwrite() {
   let i = plIndex();
-  if (!playlists[i] || !queue.length) return plMessage("再生キューが空です");
+  if (!playlists[i] || !queue.length) return plMessage("曲が選択されていません");
   if (queue.some((e) => !songId(e.song))) return plMessage("曲ID未設定の曲があります");
   if (confirm("「" + playlists[i].name + "」を上書きしますか？"))
     plCommit(
@@ -861,7 +853,7 @@ function plSaveOverwrite() {
     );
 }
 $("plSave").onclick = () => {
-  if (!queue.length) return plMessage("再生キューが空です");
+  if (!queue.length) return plMessage("曲が選択されていません");
   if (queue.some((e) => !songId(e.song))) return plMessage("曲ID未設定の曲があります");
   if (!playlists[plIndex()]) return plSaveNew();
   let d = document.createElement("dialog");
@@ -918,8 +910,8 @@ $("plLoad").onclick = () => {
   p = playlists[plIndex()];
   let found = p.keys.map(resolveKey).filter(Boolean);
   if (!found.length) return plMessage("一致する曲がありません");
-  if (queue.length && !confirm("現在の再生キューを置き換えますか？")) return;
-  replaceQueue(found, false);
+  if (queue.length && !confirm("「選択した曲」の一覧を置き換えますか？")) return;
+  replaceQueue(found);
   plMessage(
     found.length +
       "曲を読み込みました" +
