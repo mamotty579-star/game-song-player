@@ -867,12 +867,32 @@ function captionSetting() {
 $("settings").onclick = () => {
   const d = modal("表示設定");
   const panel = div("settings");
+  const section = el("section");
+  const list = div("columnList");
+  const selected = new Set();
+  let arranging = false;
+  const toggle = btn("", () => setArranging(!arranging));
+  const heading = el("h3", "表示項目");
+  heading.append(el("small", "全タブ共通"));
+  const up = ib("up", "選択した項目を上へ", () => move("up"));
+  const down = ib("down", "選択した項目を下へ", () => move("down"));
+  const clear = btn("選択解除", () => {
+    selected.clear();
+    draw();
+  });
+  const count = el("span");
+  count.setAttribute("role", "status");
+  const tools = div("row columnMoves", count, up, down, clear);
+  const toolbar = div("columnToolbar", div("row", heading, toggle), tools);
+  section.append(toolbar, list);
+  panel.append(section);
   d.append(
     captionSetting(),
     panel,
     action("列を初期設定に戻す", () => {
       columns = structuredClone(initialCols);
-      update();
+      setArranging(false);
+      save();
     }),
     el(
       "p",
@@ -880,45 +900,71 @@ $("settings").onclick = () => {
     ),
   );
   if (!management) panel.before(action("公開曲の編集・非表示を管理", managePublicChanges));
-  function update() {
+
+  function save() {
     write(colKey, columns);
-    draw();
     render();
   }
-  function draw() {
-    panel.replaceChildren();
-    const { order, shown } = columns;
-    const section = el("section");
-    section.append(el("h3", "表示項目（全タブ共通）"));
-    panel.append(section);
-    order.forEach((col, j) => {
-      const l = el("label", col),
-        box = el("input");
-      box.type = "checkbox";
-      box.checked = shown.includes(col);
-      l.prepend(box);
-      box.onchange = () => {
-        if (!box.checked && shown.length === 1) {
-          box.checked = true;
-          return;
-        }
-        if (box.checked) shown.push(col);
-        else shown.splice(shown.indexOf(col), 1);
-        update();
-      };
-      const line = div("row", l);
-      for (const delta of [-1, 1]) {
-        const b = ib(delta === 1 ? "down" : "up", col + (delta === 1 ? "を下へ" : "を上へ"), () => {
-          [order[j], order[j + delta]] = [order[j + delta], order[j]];
-          update();
-        });
-        b.disabled = !order[j + delta];
-        line.append(b);
-      }
-      section.append(line);
-    });
+  function setArranging(on) {
+    arranging = on;
+    selected.clear();
+    panel.classList.toggle("arranging", on);
+    toggle.replaceChildren(...(on ? ["完了"] : [icon("edit"), "位置を変更"]));
+    toggle.classList.toggle("primary", on);
+    tools.hidden = !on;
+    draw();
   }
-  draw();
+  function updateTools() {
+    count.textContent = selected.size ? selected.size + "項目選択" : "移動する項目を選択";
+    const { order } = columns;
+    const canMove = (delta) =>
+      order.some((col, i) => selected.has(col) && order[i + delta] && !selected.has(order[i + delta]));
+    up.disabled = !canMove(-1);
+    down.disabled = !canMove(1);
+    clear.disabled = !selected.size;
+  }
+  function move(direction) {
+    columns.order = reorderSelected(columns.order, selected, direction);
+    draw();
+    save();
+    const active = list.querySelectorAll("input:checked");
+    const edge = direction === "up" ? active[0] : active[active.length - 1];
+    edge?.parentElement.scrollIntoView({ block: "nearest" });
+  }
+  function draw() {
+    list.replaceChildren();
+    const { order, shown } = columns;
+    for (const col of order) {
+      const label = el("label", col);
+      const box = el("input");
+      box.type = "checkbox";
+      label.prepend(box);
+      if (arranging) {
+        box.checked = selected.has(col);
+        box.setAttribute("aria-label", col + "を選択");
+        if (!shown.includes(col)) label.append(el("small", "非表示"));
+        box.onchange = () => {
+          if (box.checked) selected.add(col);
+          else selected.delete(col);
+          updateTools();
+        };
+      } else {
+        box.checked = shown.includes(col);
+        box.onchange = () => {
+          if (!box.checked && shown.length === 1) {
+            box.checked = true;
+            return;
+          }
+          if (box.checked) shown.push(col);
+          else shown.splice(shown.indexOf(col), 1);
+          save();
+        };
+      }
+      list.append(label);
+    }
+    updateTools();
+  }
+  setArranging(false);
 };
 function historyList() {
   return [...history].map(([k, v]) => [resolveKey(k), v]).filter(([r]) => r);
