@@ -457,7 +457,6 @@ dialog .row > button,
   border-color: currentColor;
   font-weight: bold;
 }
-#smart,
 #addall {
   margin-left: auto;
 }
@@ -593,7 +592,7 @@ dialog .row > button,
   gap: 8px;
   align-items: center;
 }
-:is(#rows, #queue) .songTitle {
+:is(#rows, #queue) .trackInfo {
   cursor: pointer;
 }
 .songTitle small,
@@ -982,9 +981,6 @@ dialog:has(.settings) {
     font-size: 13px;
     padding-inline: 0;
   }
-  #smart {
-    margin-left: 0;
-  }
   .listTools select {
     font-size: 13px;
   }
@@ -1111,10 +1107,6 @@ dialog:has(.settings) {
   flex: 1;
   width: auto;
   min-width: 0;
-}
-#queue .song {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 65px;
 }
 .song[draggable="true"] {
   cursor: grab;
@@ -1379,5 +1371,73 @@ body:not([data-admin]) #importDialog .row {
   .excelTools button {
     flex: 1;
     max-width: 180px;
+  }
+}
+
+#playlistBar {
+  min-width: 0;
+  flex: 1 1 200px;
+  flex-wrap: nowrap;
+}
+#playlistPicker {
+  flex: 1;
+  padding: 9px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  text-overflow: ellipsis;
+}
+#manageLists {
+  color: var(--accent);
+  flex: none;
+}
+@container (max-width: 370px) {
+  #playlistBar {
+    flex-basis: 100%;
+  }
+}
+#library .tabs {
+  justify-content: space-between;
+  gap: 2px;
+}
+#library .tabs button {
+  white-space: nowrap;
+}
+@container (max-width: 470px) {
+  #library .row.tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 2px;
+    margin: 0;
+  }
+  #library .tabs button {
+    min-height: 39px;
+    padding-inline: 0;
+  }
+  #library .tabs button[aria-pressed="true"] {
+    background: var(--soft);
+  }
+}
+#library .songDetails {
+  padding: 3px;
+  min-height: 24px;
+  margin-left: auto;
+  color: var(--muted);
+  flex: none;
+}
+#library .songDetails svg {
+  width: 16px;
+  height: 16px;
+}
+@media (min-width: 781px) {
+  #library .trackInfo {
+    position: relative;
+    padding-right: 26px;
+  }
+  #library .songDetails {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
   }
 }

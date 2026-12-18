@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=17" />
+    <link rel="stylesheet" href="player.css?v=18" />
   </head>
   <body>
     <header>
@@ -89,6 +89,7 @@
               placeholder="曲名・作品・歌手・タグで検索"
               aria-label="全項目検索" /></label
           ><button id="filter" title="絞り込み" data-icon="filter">絞り込み</button>
+          <button id="smart" data-icon="folder" title="スマートプレイリスト"></button>
         </div>
         <div class="row tabs">
           <button id="queueTab" aria-pressed="false" aria-controls="queueBox">
@@ -97,10 +98,14 @@
           <button id="all" aria-pressed="true">すべて</button
           ><button id="favoriteFilter">お気に入り</button><button id="brands">ブランド別</button
           ><button id="works">作品別</button>
-          <button id="smart" data-icon="folder" title="スマートプレイリスト"></button>
+          <button id="playlistTab" aria-pressed="false">プレイリスト</button>
         </div>
         <div id="notice" role="status"></div>
         <div class="row listTools">
+          <div id="playlistBar" class="row" hidden>
+            <select id="playlistPicker" aria-label="表示するプレイリスト"></select>
+            <button id="manageLists" data-icon="list">管理</button>
+          </div>
           <select id="sort" aria-label="並び順">
             <option value="">登録順</option>
             <option>発売日</option>
@@ -128,8 +133,8 @@
 
           <button id="reset" hidden>条件解除</button>
           <button id="playlistMenu" data-icon="list" title="プレイリスト"></button>
-          <button id="selectionMenu" data-icon="edit" title="曲の位置を変更" aria-label="曲の位置を変更">
-            <span>曲の位置を変更</span>
+          <button id="selectionMenu" data-icon="edit" title="位置を変更" aria-label="位置を変更">
+            <span>位置を変更</span>
           </button>
           <button id="addall" data-icon="listPlus" title="表示中の曲を「選択した曲」に追加">
             一括追加
@@ -259,11 +264,11 @@
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
-    <script src="library-data.js?v=17"></script>
-    <script src="library.js?v=17"></script>
+    <script src="library-data.js?v=18"></script>
+    <script src="library.js?v=18"></script>
     <script src="excel.js?v=16"></script>
     <script src="public-excel.js?v=17"></script>
     <script src="positions.js?v=17"></script>
-    <script src="playback.js?v=17"></script>
+    <script src="playback.js?v=18"></script>
   </body>
 </html>

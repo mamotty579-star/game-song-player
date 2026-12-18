@@ -27,6 +27,85 @@ with sync_playwright() as pw:
         p.goto(url)
         p.wait_for_function('initialized')
         return p
+    # Play the exact saved occurrence and keep the manually selected tracks intact.
+    for page in ['', 'admin.html']:
+        p = create(1280, [dict(曲ID=str(100-i), 曲名='曲'+str(i), ゲーム名='作品', 歌手名='歌手',
+                               動画URL='https://youtu.be/abcdefghijk') for i in range(70)])
+        if page:
+            p.goto(url+page)
+            p.wait_for_function('initialized')
+        assert not p.locator('#visibility').count()
+        p.click('#playlistTab')
+        assert p.is_disabled('#playlistPicker') and '保存' in p.inner_text('#rows')
+        p.click('#all')
+        assert p.get_attribute('#selectionMenu','aria-label')=='位置を変更'
+        p.click('#selectionMenu')
+        p.locator('#rows .moveCheck input').nth(2).click()
+        p.click('#moveTop')
+        p.click('#selectionMenu')
+        p.reload()
+        p.wait_for_function("initialized")
+        assert p.evaluate('tabSongs[0].曲名==="曲2" && orders.all.column==="manual"')
+        p.click('#rows button[title="「選択した曲」の末尾に追加"]')
+        p.evaluate("""() => plCommit([{name:"1",keys:["id:100","id:99"]},
+          {name:"2",keys:["id:99","id:100","id:99","id:unknown","id:98"]}],0,"")""")
+        p.route('**/iframe_api',lambda r:r.fulfill(content_type='text/javascript',body="""window.YT={Player:class {
+           constructor(id,opts){this.events=opts.events;setTimeout(opts.events.onReady,5)}
+           loadVideoById(){this.events.onStateChange({data:1})}
+           getCurrentTime(){return 1}
+           stopVideo(){}
+        }};window.onYouTubeIframeAPIReady();"""))
+        p.click('#playlistTab')
+        assert p.locator('#rows .song').count()==2
+        p.select_option('#playlistPicker','1')
+        assert p.locator('#rows .songTitle strong').all_text_contents()==['曲1','曲0','曲1','曲2']
+        assert p.is_hidden('#sort') and p.is_hidden('#selectionMenu')
+        p.locator('#rows .songTitle strong').nth(2).click()
+        p.wait_for_function('isPlaying()')
+        assert not p.locator('dialog[open]').count()
+        assert p.evaluate('sequence.cursor===2 && current.r.曲名==="曲1" && queue.length===1')
+        assert p.locator('#rows .live').count()==1
+        assert p.inner_text('#nextTitle')=='曲2'
+        p.evaluate('player.events.onStateChange({data:0})')
+        assert p.evaluate('sequence.cursor===3 && current.r.曲名==="曲2"')
+        p.select_option('#playlistPicker','0')
+        assert p.evaluate('sequence.entries.length===4 && queue[0].song.曲名==="曲2"')
+        p.click('#queueTab')
+        p.click('#queue .songTitle strong')
+        assert p.evaluate('!sequence && current.r.曲名==="曲2" && queue.length===1')
+        p.click('#all')
+        if page:
+            p.click('#rows .editSong')
+            assert p.locator('#fields input[name$="カナ"]:visible').count()==4
+            assert p.locator('#fields details').count()==0
+            p.click('#cancel')
+        # Place a row exactly on the bottom edge. After play, the following row should fit too.
+        for active in (14,59):
+            p.evaluate('''i=>{let row=$('rows').querySelectorAll('.song')[i];
+                window.scrollBy(0,row.getBoundingClientRect().bottom-innerHeight)}''',active)
+            p.locator('#rows .songTitle strong').nth(active).click()
+            p.wait_for_function("""i=>{const rows=$('rows').querySelectorAll('.song');
+                return rows[i].classList.contains('live') && rows[i+1]?.getBoundingClientRect().bottom<=innerHeight+1}""",arg=active)
+            p.evaluate('player.events.onStateChange({data:0})')
+            p.wait_for_function("""i=>{const rows=$('rows').querySelectorAll('.song');
+                return rows[i+1].classList.contains('live') && rows[i+2].getBoundingClientRect().bottom<=innerHeight+1}""",arg=active)
+        p.set_viewport_size({'width':390, 'height':840})
+        p.click('#addall')
+        p.click('#queueTab')
+        p.evaluate("""() => {
+          $("toast").hidden=true;
+          const row=$("queue").querySelectorAll(".song")[59];
+          window.scrollBy(0,row.getBoundingClientRect().bottom-innerHeight);
+        }""")
+        p.locator('#queue .songTitle strong').nth(59).click()
+        p.wait_for_function("""() => {
+          const rows=$("queue").querySelectorAll(".song");
+          return rows[59].classList.contains("live") && rows[59].getBoundingClientRect().top > 0
+              && rows[60]?.getBoundingClientRect().bottom<=innerHeight+1;
+        }""")
+        p.close()
+    print("saved playlist selection, duplicates, direct play, all-tab positions, kana and scrolling passed")
+
     # Public Excel input is local to this browser. Existing public IDs are always protected.
     p = create(390, [
         dict(曲ID="123", 曲名="配信曲", ゲーム名="作品", 動画URL="https://youtu.be/abcdefghijk"),
@@ -470,7 +549,7 @@ with sync_playwright() as pw:
     assert p.is_visible('#library #queueBox') and p.is_hidden('#rows')
     assert p.locator('#queue .song').count() == 2
     p.set_viewport_size({'width': 320, 'height': 860})
-    assert p.is_visible('#queueBox') and p.locator('.tabs').bounding_box()['height'] < 55
+    assert p.is_visible('#queueBox') and p.locator('.tabs').bounding_box()['height'] < 85
     p.set_viewport_size({'width': 1280, 'height': 860})
     assert p.is_visible('#queueBox')
     click('#all')
@@ -488,7 +567,7 @@ with sync_playwright() as pw:
     p.reload()
     p.wait_for_function('initialized')
     assert p.evaluate('results[0].ゲーム名==="配信後の更新" && results[0].曲名==="私の曲" && favorites.has(key(results[0]))')
-    click('#rows .songTitle')
+    click('#rows .songDetails')
     p.get_by_text('この曲を非表示にする', exact=True).click()
     assert p.evaluate('!resolveKey("id:123") && results.length===1 && queue.length===1 && favorites.has("id:123")')
     assert p.is_hidden('#upNext')
@@ -518,7 +597,7 @@ with sync_playwright() as pw:
     p2.click('dialog:has(.publicChanges) .close')
     p2.click('dialog:has(.settings) .close')
     assert p2.evaluate('results[0].曲名==="私の曲" && favorites.has(key(results[0]))')
-    p2.click('#rows .songTitle')
+    p2.click('#rows .songDetails')
     p2.get_by_text('元の曲情報に戻す', exact=True).click()
     assert p2.evaluate('publicChanges.size===0 && results[0].曲名==="元の曲"')
     p2.close()
@@ -744,7 +823,10 @@ with sync_playwright() as pw:
     p.reload()
     p.wait_for_function('initialized')
     p.set_viewport_size({'width': 390, 'height': 844})
-    p.select_option('#visibility', 'private')
+    assert not p.locator('#visibility').count()
+    p.click('#filter')
+    p.select_option('#source', 'private')
+    p.click('#apply')
     assert '非公式' not in p.inner_text('#rows')
     assert p.locator('header .tools button').count() == 5
     assert p.evaluate('Array.from(document.querySelectorAll(".tools > *")).every(e => e.scrollWidth <= e.clientWidth + 1)')

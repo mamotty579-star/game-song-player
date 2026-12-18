@@ -769,6 +769,11 @@ function plRefresh(i = 0) {
       select.append(o);
     });
   if (playlists.length) select.selectedIndex = Math.max(0, Math.min(i, playlists.length - 1));
+  const picker = $("playlistPicker");
+  picker.replaceChildren(...Array.from(select.options, (option) => option.cloneNode(true)));
+  picker.disabled = !playlists.length;
+  picker.selectedIndex = select.selectedIndex;
+  picker.onchange?.();
   for (let id of ["plLoad", "plRename", "plDelete"]) $(id).disabled = !playlists.length;
 }
 function plCommit(a, i, msg) {
