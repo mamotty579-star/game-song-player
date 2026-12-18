@@ -255,7 +255,7 @@ $("import").onclick = async () => {
     if (!window.XLSX) throw Error("Excelライブラリの読み込み失敗");
     let f = $("file").files[0];
     if (!f) throw Error("ファイルを選択してください");
-    const { headers, rows: a, dateAt } = await readSongSheet(f);
+    const { headers, rows: a, fieldsAt, dateAt } = await readSongSheet(f);
     if (!headers.includes("曲ID")) throw Error("曲IDの見出しが必要です");
     let draft = songs.map((r) => ({ ...r })),
       seen = new Set(),
@@ -280,11 +280,9 @@ $("import").onclick = async () => {
     });
     for (let [j, row] of a.entries()) {
       if (!row.some((x) => String(x ?? "").trim())) continue;
-      let r = {};
-      headers.forEach((c, i) => {
-        if (cols.includes(c)) r[c] = String(row[i] ?? "").trim();
-      });
-      if (excluded.has(songId(r)) || !r["動画URL"]) {
+      const r = fieldsAt(row);
+      const id = songId(r);
+      if (excluded.has(id) || (!r.動画URL && !id)) {
         skipped++;
         continue;
       }
@@ -295,7 +293,6 @@ $("import").onclick = async () => {
           throw Error(`${j + 2}行目：${e.message}`);
         }
       }
-      let id = songId(r);
       if (!id) throw Error(`${j + 2}行目：曲IDが空欄です`);
       if (seen.has(id)) throw Error(`${j + 2}行目：曲ID重複 ${id}`);
       seen.add(id);
@@ -307,15 +304,17 @@ $("import").onclick = async () => {
         if (legacy.length > 1) throw Error("旧データの照合が曖昧です：" + id);
         old = legacy[0];
       }
-      let merged = {
-        ...old,
-        ...Object.fromEntries(Object.entries(r).filter(([c, v]) => v !== "")),
-      };
+      if (!old && !r.動画URL) {
+        skipped++;
+        continue;
+      }
+      const merged = { ...old, ...r };
       if (headers.includes("公開"))
         merged["公開"] = String(row[headers.indexOf("公開")] ?? "").trim() === "非公式" ? "非公式" : "";
       if (!merged["ゲーム名"] || !merged["曲名"] || (merged["動画URL"] && !vid(merged["動画URL"])))
         throw Error(`${j + 2}行目：曲情報またはURLが不正です`);
       if (old) {
+        if (Object.keys(merged).every((c) => String(merged[c] ?? "") === String(old[c] ?? ""))) continue;
         Object.assign(old, merged);
         updated++;
       } else {

@@ -27,6 +27,51 @@ with sync_playwright() as pw:
         p.goto(url)
         p.wait_for_function('initialized')
         return p
+    # Real XLSX rows can omit the last cell. Only columns with a header may clear a stored value.
+    for admin in (False, True):
+        p = create(1280, [])
+        if admin:
+            p.goto(url + 'admin.html')
+            p.wait_for_function('initialized && window.XLSX')
+        for button, direction in [('openImport','download'),('export','upload')] + (
+                [('loadpublic','download'),('publish','upload')] if admin else []):
+            assert p.evaluate("""([button, direction]) =>
+              $(button).querySelector('svg path').getAttribute('d')===paths[direction]""", [button, direction])
+        def input_xlsx(table):
+            if not admin:
+                p.evaluate('loadExcel()')
+            buf = p.evaluate("""table => {
+                const book = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(table), "楽曲");
+                return Array.from(new Uint8Array(XLSX.write(book, {bookType:'xlsx',type:'array'})));
+            }""", table)
+            p.click('#openImport')
+            p.set_input_files('#file', dict(name='更新.xlsx', mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer=bytes(buf)))
+            if not admin:
+                p.wait_for_function('!!$("importError").textContent || $("importPreview").textContent.includes("スキップ")')
+                assert not p.inner_text('#importError')
+            p.click('#import')
+            p.wait_for_function('!$("importDialog").open || !!$("importError").textContent')
+            assert not p.inner_text('#importError')
+        input_xlsx([['曲ID','ゲーム名','曲名','動画URL','歌手','発売日','媒体','開始秒','終了秒','タグ'],
+                    ['001','作品','曲','https://youtu.be/abcdefghijk','歌手','2024','CD',5,20,'タグ']])
+        assert p.evaluate('resolveKey("id:001").開始秒==="5"')
+        input_xlsx([['曲ID','歌手','発売日','終了秒','開始秒'],['001',None,None,25]])
+        p.reload()
+        p.wait_for_function("initialized")
+        song = p.evaluate('resolveKey("id:001")')
+        assert all(song[k]=='' for k in ['開始秒','歌手名','発売日'])
+        assert song['終了秒']=='25' and song['媒体']=='CD' and song['タグ']=='タグ'
+        assert song['曲名']=='曲' and song['動画URL']=='https://youtu.be/abcdefghijk'
+        assert '歌手不明' in p.inner_text('#rows')
+        input_xlsx([['曲ID','曲名','ゲーム名','動画URL','開始秒','終了秒','タグ'],
+                    ['001','新曲名','作品','https://youtu.be/abcdefghijk',0,None,None]])
+        song = p.evaluate('resolveKey("id:001")')
+        assert song['開始秒']=='0' and song['終了秒']==song['タグ']=='' and song['曲名']=='新曲名'
+        assert song['媒体']=='CD'
+        p.close()
+    print("XLSX blank cells, omitted columns, numeric zero, reload and input/output icons passed")
+
     # Play the exact saved occurrence and keep the manually selected tracks intact.
     for page in ['', 'admin.html']:
         p = create(1280, [dict(曲ID=str(100-i), 曲名='曲'+str(i), ゲーム名='作品', 歌手名='歌手',
@@ -149,7 +194,7 @@ with sync_playwright() as pw:
     import_csv(header + f"001,更新後,{link}\n")
     assert '更新 1曲' in p.inner_text('#importPreview')
     p.click('#import')
-    assert p.evaluate('personalSongs.length===2 && personalSongs[0].曲名==="更新後" && personalSongs[0].媒体==="DVD"')
+    assert p.evaluate('personalSongs.length===2 && personalSongs[0].曲名==="更新後" && personalSongs[0].媒体==="" && personalSongs[0].歌手名==="" && personalSongs[0].発売日===""')
     p.fill('#query','更新後')
     p.wait_for_function("results.length===1")
     with p.expect_download() as xlsx:

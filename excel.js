@@ -29,6 +29,15 @@ async function readSongSheet(file) {
     const name = String(value).trim();
     return Object.hasOwn(aliases, name) ? aliases[name] : name;
   });
+  for (const name of [...cols, management ? "公開" : "登録元"]) {
+    if (headers.indexOf(name) !== headers.lastIndexOf(name))
+      throw Error(`「${name}」の列が重複しています。`);
+  }
+  // 見出しのある列は空のセルも取り込む。ファイルにない列は更新しない。
+  const columns = headers.map((name, index) => [name, index]).filter(([name]) => cols.includes(name));
+  function fieldsAt(row) {
+    return Object.fromEntries(columns.map(([name, i]) => [name, String(row[i] ?? "").trim()]));
+  }
   function dateAt(index, value) {
     const cell =
       sheet[XLSX.utils.encode_cell({ r: first.r + index + 1, c: first.c + headers.indexOf("発売日") })];
@@ -37,7 +46,7 @@ async function readSongSheet(file) {
       !!workbook.Workbook?.WBProps?.date1904,
     );
   }
-  return { headers, rows, dateAt, firstRow: first.r + 2 };
+  return { headers, rows, fieldsAt, dateAt, firstRow: first.r + 2 };
 }
 
 function writeSongSheet(songs, headers, filename) {

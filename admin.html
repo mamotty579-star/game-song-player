@@ -23,16 +23,16 @@
             disabled
             id="publish"
             title="非公式曲を除いて公開用の songs.json を保存"
-            data-icon="download"
+            data-icon="upload"
           >JSON出力</button>
           <button
             disabled
             id="loadpublic"
             title="サイトの公開曲を読み込み、非公式曲を残して公開対象の下書きを置き換えます"
-            data-icon="refresh"
+            data-icon="download"
           >JSON入力</button>
-          <button disabled id="openImport" data-icon="upload">Excel入力</button>
-          <button disabled id="export" data-icon="sheet">Excel出力</button>
+          <button disabled id="openImport" data-icon="download">Excel入力</button>
+          <button disabled id="export" data-icon="upload">Excel出力</button>
           <button disabled id="auditOpen" data-icon="check">再生可否チェック</button>
         </div>
         <button id="history" title="再生履歴" data-icon="clock">再生履歴</button
@@ -222,7 +222,7 @@
     <dialog id="importDialog">
       <h2>Excel入力</h2>
       <p>
-        Excel・CSVの先頭行を見出しとして読み込み、曲IDで新規追加または更新します。動画URLが空欄の行はスキップします。
+        Excel・CSVの先頭行を見出しとして読み込み、曲IDで新規追加または更新します。新規追加時は動画URLが空欄の行をスキップします。
       </p>
       <label>ファイルを選択<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
       <div class="importRules">
@@ -234,7 +234,7 @@
         </ul>
       </div>
       <p>
-        ほかの列の空欄は元の値を維持します。楽曲区分、タグ、流通、年齢、媒体、関連ブランドは任意です。
+        同じ曲IDの曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。曲名・ゲーム名は必須です。
       </p>
       <p id="importError" role="alert"></p>
       <div class="row actions">
@@ -362,8 +362,8 @@
     <script src="demo.js"></script>
     <script src="library-data.js?v=18"></script>
     <script src="library.js?v=18"></script>
-    <script src="excel.js?v=16"></script>
-    <script src="admin.js?v=18"></script>
+    <script src="excel.js?v=19"></script>
+    <script src="admin.js?v=19"></script>
     <script src="positions.js?v=17"></script>
     <script src="playback.js?v=18"></script>
   </body>
