@@ -282,6 +282,7 @@ function initPublicChanges() {
   }
   rebuildPublicSongs();
   $("dataMenu").disabled = false;
+  $("openImport").disabled = $("export").disabled = false;
 }
 function rebuildPublicSongs() {
   publicSongs = [];
@@ -353,7 +354,9 @@ function validatePersonal(r) {
     a[c] = String(v).trim();
     if (a[c].length > 4096) throw Error(c + "が長すぎます");
   }
-  if (!/^[AK][0-9]+$/.test(a["曲ID"])) throw Error("個人曲IDが不正");
+  // Excel からの曲IDは数字だけのものや独自の文字列も保持する。
+  if (!a.曲ID || /^demo-/i.test(a.曲ID) || /[\x00-\x1f]/.test(a.曲ID))
+    throw Error("曲IDが空か、予約された形式です");
   if (!a["曲名"]) throw Error("曲名を入力してください");
   if (!/^https:\/\//i.test(a["動画URL"]) || !vid(a["動画URL"]))
     throw Error("有効なYouTube HTTPS URLを入力してください");

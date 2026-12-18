@@ -1,12 +1,4 @@
-const aliases = {
-    ブランドカナ: "ブランド名カナ",
-    ゲームタイトルカナ: "ゲーム名カナ",
-    歌手カナ: "歌手名カナ",
-    ブランド: "ブランド名",
-    ゲームタイトル: "ゲーム名",
-    歌手: "歌手名",
-  },
-  storage = "erogeSongAdmin.v1";
+const storage = "erogeSongAdmin.v1";
 function idDescending(rows) {
   return [...rows].sort((a, b) => {
     const x = songId(a),
@@ -270,32 +262,13 @@ $("openImport").onclick = () => {
   $("importDialog").showModal();
 };
 $("cancelImport").onclick = () => $("importDialog").close();
-async function readWorkbook(file) {
-  const buffer = await file.arrayBuffer();
-  if (!/\.csv$/i.test(file.name)) return XLSX.read(buffer, { type: "array" });
-  let csv;
-  try {
-    csv = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
-  } catch {
-    csv = new TextDecoder("shift_jis", { fatal: true }).decode(buffer);
-  }
-  return XLSX.read(csv, { type: "string", raw: true });
-}
 $("import").onclick = async () => {
   $("import").disabled = true;
   try {
     if (!window.XLSX) throw Error("Excelライブラリの読み込み失敗");
     let f = $("file").files[0];
     if (!f) throw Error("ファイルを選択してください");
-    let w = await readWorkbook(f),
-      a = XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]], {
-        header: 1,
-        defval: "",
-        raw: false,
-      });
-    let sheet = w.Sheets[w.SheetNames[0]],
-      first = XLSX.utils.decode_range(sheet["!ref"] || "A1").s;
-    let headers = (a.shift() || []).map((x) => aliases[String(x).trim()] || String(x).trim());
+    const {headers, rows: a, dateAt} = await readSongSheet(f);
     if (!headers.includes("曲ID")) throw Error("曲IDの見出しが必要です");
     let draft = songs.map((r) => ({ ...r })),
       seen = new Set(),
@@ -330,14 +303,7 @@ $("import").onclick = async () => {
       }
       if (r["発売日"]) {
         try {
-          let cell =
-            sheet[
-              XLSX.utils.encode_cell({ r: first.r + j + 1, c: first.c + headers.indexOf("発売日") })
-            ];
-          r["発売日"] = normalizeDate(
-            cell?.t === "n" && !/^[1-9]\d{3}$/.test(String(r["発売日"])) ? cell.v : r["発売日"],
-            !!w.Workbook?.WBProps?.date1904,
-          );
+          r["発売日"] = dateAt(j, r["発売日"]);
         } catch (e) {
           throw Error(`${j + 2}行目：${e.message}`);
         }
@@ -389,16 +355,7 @@ $("import").onclick = async () => {
 };
 $("export").onclick = () => {
   if (!window.XLSX) return alert("Excelライブラリ未読込");
-  let w = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(
-    w,
-    XLSX.utils.aoa_to_sheet([
-      [...cols, "公開"],
-      ...idDescending(songs).map((r) => [...cols.map((c) => r[c] ?? ""), r["公開"] ?? ""]),
-    ]),
-    "楽曲",
-  );
-  XLSX.writeFile(w, "eroge_songs.xlsx");
+  writeSongSheet(idDescending(songs), [...cols, "公開"], "eroge_songs.xlsx");
 };
 function downloadJson(data, name) {
   const url = URL.createObjectURL(
