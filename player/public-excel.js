@@ -50,13 +50,10 @@ $("export").onclick = async () => {
 function importIdentity(r) {
   return JSON.stringify([legacyKey(r), vid(r.動画URL), seconds(r.開始秒) ?? 0, seconds(r.終了秒)]);
 }
-function planPersonalImport({ headers, rows, dateAt, firstRow }) {
+function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }) {
   for (const name of ["曲名", "動画URL"]) {
-    if (!headers.includes(name)) throw Error(`1行目に「${name}」の見出しが必要です。`);
-  }
-  for (const name of [...cols, "登録元"]) {
-    if (headers.indexOf(name) !== headers.lastIndexOf(name))
-      throw Error(`「${name}」の列が重複しています。`);
+    if (!headers.includes(name) && !headers.includes("曲ID"))
+      throw Error(`1行目に「${name}」の見出しが必要です。`);
   }
   const personal = new Map(personalSongs.map((r) => [songId(r), r]));
   const identities = new Set([...catalog, ...personalSongs].map(importIdentity));
@@ -67,17 +64,14 @@ function planPersonalImport({ headers, rows, dateAt, firstRow }) {
   const origin = headers.indexOf("登録元");
   for (const [index, row] of rows.entries()) {
     if (!row.some((x) => String(x).trim())) continue;
-    const fields = {};
-    headers.forEach((column, i) => {
-      const value = String(row[i] ?? "").trim();
-      if (value && cols.includes(column)) fields[column] = value;
-    });
+    const fields = fieldsAt(row);
     const id = songId(fields);
+    const old = personal.get(id);
     if (
       String(row[origin] ?? "").trim() === "公開曲" ||
       originals.has(id) ||
       publicChanges.has(id) ||
-      !fields.動画URL
+      !(fields.動画URL ?? old?.動画URL)
     ) {
       skipped++;
       continue;
@@ -86,7 +80,6 @@ function planPersonalImport({ headers, rows, dateAt, firstRow }) {
       if (id && seen.has(id)) throw Error("ファイル内で曲IDが重複しています（" + id + "）");
       if (id) seen.add(id);
       if (fields.発売日) fields.発売日 = dateAt(index, fields.発売日);
-      const old = personal.get(id);
       const song = validatePersonal({ ...old, ...fields, 曲ID: id || newPersonalId() });
       const identity = importIdentity(song);
       if ((!id && identities.has(identity)) || (old && cols.every((c) => song[c] === old[c]))) {

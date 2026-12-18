@@ -16,10 +16,10 @@
           >ゲームソングプレイヤー
         </h1>
         <div class="excelTools" role="group" aria-label="Excel入出力">
-          <button id="openImport" disabled data-icon="upload" title="個人追加曲として読み込む">
+          <button id="openImport" disabled data-icon="download" title="個人追加曲として読み込む">
             Excel入力
           </button>
-          <button id="export" disabled data-icon="sheet" title="公開曲と個人追加曲を保存する">
+          <button id="export" disabled data-icon="upload" title="公開曲と個人追加曲を保存する">
             Excel出力
           </button>
         </div>
@@ -226,6 +226,7 @@
     <dialog id="importDialog">
       <h2>Excel入力</h2>
       <p>このブラウザの個人追加曲に保存します。公開曲と管理画面の下書きは変わりません。</p>
+      <p>同じ曲IDの個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
       <label>Excel・CSVファイル<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
       <details>
         <summary>入力形式と曲IDの扱い</summary>
@@ -233,7 +234,7 @@
           先頭シートの1行目に「曲名」「動画URL」などの列名を入れてください。Excel出力のファイルをひな形にできます。
         </p>
         <p>
-          新しい曲は曲IDが空欄でも登録できます。同じ曲IDの個人曲は、入力された項目だけ更新します。空欄の項目は現在の値を維持します。
+          新しい曲は曲IDが空欄でも登録できます。登録済みの個人曲は、曲IDと変更したい列だけでも更新できます。
         </p>
         <p>公開曲と同じIDの行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
       </details>
@@ -266,8 +267,8 @@
     <script src="demo.js"></script>
     <script src="library-data.js?v=18"></script>
     <script src="library.js?v=18"></script>
-    <script src="excel.js?v=16"></script>
-    <script src="public-excel.js?v=17"></script>
+    <script src="excel.js?v=19"></script>
+    <script src="public-excel.js?v=19"></script>
     <script src="positions.js?v=17"></script>
     <script src="playback.js?v=18"></script>
   </body>
