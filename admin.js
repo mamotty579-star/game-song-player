@@ -92,15 +92,14 @@ function updateAdminControls() {
   select.options[0].textContent = "全区分 " + songs.length;
   select.options[1].textContent = "公開対象 " + (songs.length - count);
   select.options[2].textContent = "非公式 " + count;
-  select.value = filters.source;
+  select.value = (inQueue() ? queueFilters : filters).source;
   $("auditOpen").disabled = !songs.length;
   $("export").disabled = !songs.length;
   $("publish").disabled = !songs.length;
 }
 $("visibility").onchange = () => {
-  filters.source = $("visibility").value;
-  showQueue(false);
-  refresh();
+  (inQueue() ? queueFilters : filters).source = $("visibility").value;
+  refreshActive();
 };
 function addAdminActions(dialog, r) {
   dialog.append(
@@ -140,7 +139,7 @@ $("loadpublic").onclick = async () => {
     )
       return;
     applyDraft([...next, ...kept], next.length + "曲を読み込みました");
-    $("reset").click();
+    resetLibrary();
   } catch (e) {
     statusMessage(e.message, true);
   } finally {
@@ -268,7 +267,7 @@ $("import").onclick = async () => {
     if (!window.XLSX) throw Error("Excelライブラリの読み込み失敗");
     let f = $("file").files[0];
     if (!f) throw Error("ファイルを選択してください");
-    const {headers, rows: a, dateAt} = await readSongSheet(f);
+    const { headers, rows: a, dateAt } = await readSongSheet(f);
     if (!headers.includes("曲ID")) throw Error("曲IDの見出しが必要です");
     let draft = songs.map((r) => ({ ...r })),
       seen = new Set(),
@@ -346,7 +345,7 @@ $("import").onclick = async () => {
       "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + " ／ 削除 " + deleted,
     );
     $("importDialog").close();
-    $("reset").click();
+    resetLibrary();
   } catch (e) {
     $("importError").textContent = e.message;
   } finally {
@@ -412,7 +411,7 @@ $("adminFile").onchange = async () => {
     )
       return;
     applyDraft(rows, rows.length + "曲を復元しました");
-    $("reset").click();
+    resetLibrary();
     $("adminStatus").textContent = rows.length + "曲を復元しました。";
   } catch (error) {
     $("adminStatus").textContent =

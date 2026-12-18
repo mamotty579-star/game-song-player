@@ -713,49 +713,6 @@ if ($("personalFile"))
       personalMessage("復元失敗：" + e.message);
     }
   };
-const queueSelection = new Set();
-let selectionAnchor = null;
-function reorderSelected(list, selected, mode) {
-  let a = list.slice();
-  if (mode === "top" || mode === "bottom") {
-    let yes = a.filter((e) => selected.has(e)),
-      no = a.filter((e) => !selected.has(e));
-    return mode === "top" ? [...yes, ...no] : [...no, ...yes];
-  }
-  if (mode === "up") {
-    for (let i = 1; i < a.length; i++)
-      if (selected.has(a[i]) && !selected.has(a[i - 1])) [a[i - 1], a[i]] = [a[i], a[i - 1]];
-  } else if (mode === "down") {
-    for (let i = a.length - 2; i >= 0; i--)
-      if (selected.has(a[i]) && !selected.has(a[i + 1])) [a[i], a[i + 1]] = [a[i + 1], a[i]];
-  }
-  return a;
-}
-function moveSelection(mode) {
-  unresolvedQueue = false;
-  let old = queue[queueCursor],
-    cursor = queueCursor;
-  queueOrder = null;
-  queue = reorderSelected(queue, queueSelection, mode);
-  if (old) queueCursor = queue.indexOf(old);
-  else if (cursor >= queue.length) queueCursor = queue.length;
-  renderQueue();
-  $("queue").children[queue.findIndex((e) => queueSelection.has(e))]?.scrollIntoView({
-    block: "nearest",
-  });
-}
-for (let [id, mode] of [
-  ["moveTop", "top"],
-  ["moveUp", "up"],
-  ["moveDown", "down"],
-  ["moveBottom", "bottom"],
-])
-  $(id).onclick = () => moveSelection(mode);
-$("clearQueueSelection").onclick = () => {
-  queueSelection.clear();
-  selectionAnchor = null;
-  renderQueue();
-};
 $("deleteSelectedQueue").onclick = () => {
   if (!queueSelection.size) return;
   unresolvedQueue = false;

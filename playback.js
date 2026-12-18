@@ -34,16 +34,18 @@ function syncTabOrder() {
 function playbackOrder() {
   if (sequence) return sequence;
   if (!current && $("queueBox").hidden) return { entries: tabEntries, cursor: -1 };
-  return { entries: queue, cursor: queueCursor };
+  const entries = filteredQueue();
+  if (entries === queue) return { entries, cursor: queueCursor };
+  const visible = new Set(entries);
+  const cursor = queue.slice(0, queueCursor + 1).filter((e) => visible.has(e)).length - 1;
+  return { entries, cursor };
 }
 let visited = new Set(),
   repeat = 0,
   attempt = 0,
-  editingQueue = false,
   resumePoint = null,
   initialized = false;
-let dragEntry,
-  apiPromise,
+let apiPromise,
   playing = false,
   progressTime = 0,
   elapsedSeconds = 0;
@@ -259,7 +261,10 @@ $("shuffle").onclick = () => {
     }
     return notify("未再生曲をシャッフルしました");
   }
-  const slots = queue.map((e, i) => (i > queueCursor && !visited.has(e) ? i : -1)).filter((i) => i >= 0);
+  const allowed = new Set(filteredQueue());
+  const slots = queue
+    .map((e, i) => (i > queueCursor && allowed.has(e) && !visited.has(e) ? i : -1))
+    .filter((i) => i >= 0);
   if (slots.length < 2) return notify("未再生の曲が2曲以上必要です");
   const entries = slots.map((i) => queue[i]);
   queueOrder = null;
@@ -268,12 +273,15 @@ $("shuffle").onclick = () => {
   renderQueue();
   notify("未再生曲をシャッフルしました");
 };
-$("selectionMenu").onclick = () => {
-  editingQueue = !editingQueue;
-  renderQueue();
-};
 $("clear").onclick = () => {
-  if (!queue.length || !confirm("選択した曲をすべて外しますか？")) return;
+  const items = filteredQueue();
+  if (!items.length || !confirm("表示中の " + items.length + "曲を「選択した曲」から外しますか？"))
+    return;
+  if (items.length !== queue.length) {
+    queueSelection.clear();
+    for (const entry of items) queueSelection.add(entry);
+    return $("deleteSelectedQueue").onclick();
+  }
   unresolvedQueue = false;
   rememberQueue();
   queue = [];
@@ -286,7 +294,7 @@ $("dedupe").onclick = () => {
   const keep = new Map();
   if (queue[queueCursor]) keep.set(key(queue[queueCursor].song), queue[queueCursor]);
   queueSelection.clear();
-  for (const e of queue) {
+  for (const e of filteredQueue()) {
     const k = key(e.song);
     if (keep.has(k) && keep.get(k) !== e) queueSelection.add(e);
     else keep.set(k, e);
@@ -300,14 +308,10 @@ function updateCredits(r) {
   if (captionSong === r) return;
   captionSong = r;
   const parts = [];
-  for (const c of ["ブランド名", "ゲーム名", "曲名", "歌手名", "発売日"]) {
+  for (const c of ["発売日", "ブランド名", "ゲーム名", "曲名", "歌手名"]) {
     if (!r || !relatedValues(r, c).length) continue;
-    const part =
-      c === "曲名"
-        ? el("span", "♫" + String(r.曲名).trim())
-        : relatedLinks(r, c, c === "歌手名" ? "🎤" : "");
-    if (parts.length) parts.at(-1).append("｜");
-    parts.push(part);
+    if (parts.length) parts.push("　");
+    parts.push(c === "曲名" ? el("span", String(r.曲名).trim()) : relatedLinks(r, c));
   }
   credits.replaceChildren(...(parts.length ? parts : ["曲を選んでください"]));
 }
@@ -347,79 +351,16 @@ function renderQueue() {
   const pane = $("queue"),
     offset = pane.scrollTop;
   pane.replaceChildren();
-  for (const e of queueSelection) if (!queue.includes(e)) queueSelection.delete(e);
-  if (!queue.includes(selectionAnchor)) selectionAnchor = null;
-  $("queueCount").textContent = queue.length + "曲";
+  const entries = filteredQueue();
   $("queueBadge").textContent = queue.length;
   $("queueTab").setAttribute("aria-label", "選択した曲 " + queue.length + "曲");
-  $("editQueue").hidden = !editingQueue;
-  $("selectionMenu").setAttribute("aria-pressed", editingQueue);
-  $("selectionCount").textContent = queueSelection.size + "曲選択";
-  for (const id of [
-    "moveTop",
-    "moveUp",
-    "moveDown",
-    "moveBottom",
-    "deleteSelectedQueue",
-    "clearQueueSelection",
-  ])
-    $(id).disabled = !queueSelection.size;
-  if (!queue.length) pane.append(div("empty", "＋ で曲を追加できます"));
-  queue.forEach((e, i) => {
-    const live = !sequence && i === queueCursor && !current?.detached;
-    const row = div("song" + (live ? " live" : ""));
-    row.draggable = true;
-    row.ondragstart = (event) => {
-      dragEntry = e;
-      event.dataTransfer.setData("text/plain", String(i));
-    };
-    row.ondragend = () => (dragEntry = null);
-    row.ondragover = (event) => {
-      if (dragEntry) event.preventDefault();
-    };
-    row.ondrop = (event) => {
-      event.preventDefault();
-      const old = queue[queueCursor],
-        from = queue.indexOf(dragEntry);
-      if (from === -1 || i === from) return;
-      queueOrder = null;
-      queue.splice(from, 1);
-      queue.splice(i, 0, dragEntry);
-      if (old) queueCursor = queue.indexOf(old);
-      renderQueue();
-    };
-    if (editingQueue) {
-      const cb = el("input");
-      cb.type = "checkbox";
-      cb.checked = queueSelection.has(e);
-      cb.setAttribute("aria-label", e.song.曲名 + "を選択");
-      cb.onclick = (event) => {
-        const start = event.shiftKey && selectionAnchor ? queue.indexOf(selectionAnchor) : i;
-        for (let j = Math.min(start, i); j <= Math.max(i, start); j++)
-          if (cb.checked) queueSelection.add(queue[j]);
-          else queueSelection.delete(queue[j]);
-        selectionAnchor = e;
-        renderQueue();
-      };
-      row.append(cb);
-    } else row.append(el("small", live ? "▶" : String(i + 1).padStart(2, "0")));
-    const button = div("queued");
-    const playSelected = () => playQueue(i);
-    button.onclick = playSelected;
-    const info = trackInfo(e.song, true, playSelected);
-    if (e.error) info.append(el("small", "再生不可 ・ " + e.error));
-    button.append(info);
-    row.append(
-      button,
-      favoriteStar(e.song),
-      ib("close", "「選択した曲」から削除", () => {
-        queueSelection.clear();
-        queueSelection.add(e);
-        $("deleteSelectedQueue").onclick();
-      }),
-    );
-    pane.append(row);
-  });
+  if (inQueue()) updateTools(entries.length + "曲", entries);
+  if (!entries.length)
+    pane.append(div("empty", queue.length ? "該当する曲がありません" : "＋ で曲を追加できます"));
+  // 表示だけを区切り、再生・絞り込み・並べ替えには全件を使う。
+  const count = inQueue() ? queueLimit : 60;
+  $("queueMore").hidden = entries.length <= count;
+  for (const entry of entries.slice(0, count)) pane.append(songRow(entry.song, entry));
   pane.scrollTop = offset;
 }
 function stop() {
@@ -463,9 +404,12 @@ function playAt(i) {
   const e = queue[i];
   visited.add(e);
   play(e.song, e);
-  const el = $("queue").children[i],
+  const el = $("queue").querySelector(".live"),
     pane = $("queue");
   if (el) pane.scrollTop = Math.max(0, el.offsetTop - 6);
+}
+function playInOrder(entries, i) {
+  playAt(sequence ? i : queue.indexOf(entries[i]));
 }
 function next(auto = false) {
   if (auto && repeat === 2 && current?.started && !current.detached) {
@@ -478,7 +422,7 @@ function next(auto = false) {
     visited.clear();
     i = 0;
   }
-  playAt(i);
+  playInOrder(entries, i);
 }
 function fail(reason) {
   if (!active || !current) return;
@@ -615,13 +559,15 @@ async function play(r, entry) {
 function togglePlay() {
   const changedTab = $("queueBox").hidden
     ? !sequence || (sequence.source && sequence.source !== tab)
-    : !!sequence;
+    : !!sequence || (current && !filteredQueue().includes(current.entry));
   if (!active || (!playing && changedTab)) {
     if ($("queueBox").hidden) return startList(tabSongs, tabSongs[0], tab);
-    if (current && !sequence && !current.detached) return play(current.r, current.entry);
-    if (resumePoint && queue.includes(resumePoint.entry))
+    const entries = filteredQueue();
+    if (current && !sequence && entries.includes(current.entry) && !current.detached)
+      return play(current.r, current.entry);
+    if (resumePoint && entries.includes(resumePoint.entry))
       return playQueue(queue.indexOf(resumePoint.entry));
-    if (queue.length) return playQueue(0);
+    if (entries.length) return playQueue(queue.indexOf(entries[0]));
     return notify("曲を選んでください");
   }
   if (current.demo) {
@@ -639,9 +585,9 @@ function skipTrack(delta) {
   if (!current && $("queueBox").hidden) {
     return startList(tabSongs, tabSongs[delta > 0 && tabSongs.length > 1 ? 1 : 0], tab);
   }
-  if (!current && cursor < 0) return playQueue(delta > 0 && entries.length > 1 ? 1 : 0);
+  if (!current && cursor < 0) return playInOrder(entries, delta > 0 && entries.length > 1 ? 1 : 0);
   if (delta > 0) next();
-  else playAt(Math.max(0, cursor - 1));
+  else playInOrder(entries, Math.max(0, cursor - 1));
 }
 $("next").onclick = () => skipTrack(1);
 $("prev").onclick = () => skipTrack(-1);

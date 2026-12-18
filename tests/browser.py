@@ -83,6 +83,105 @@ with sync_playwright() as pw:
     assert p.evaluate('localStorage.getItem("erogeSongAdmin.v1")==="untouched" && publicChanges.get("124").hidden')
     p.close()
     print("public Excel/CSV preview, ID protection, edit, reload and round-trip passed")
+    # Selected rows share the library view and edits. Unknown singers are a display fallback only.
+    for admin in (False, True):
+        sample = [dict(曲ID=str(100-i), 曲名="曲"+str(i), 歌手名="" if not i else "歌手",
+                       ゲーム名="作品"+str(i//2), ブランド名="会社"+str(i//2),
+                       発売日="2024/01/02", 関連ブランド="系列", 流通="一般", 年齢="全年齢",
+                       媒体="DVD", 動画URL="https://youtu.be/abcdefghij"+str(i)) for i in range(4)]
+        p = create(1280, sample)
+        if admin:
+            p.goto(url+"admin.html")
+            p.wait_for_function("initialized")
+        assert p.inner_text('#credits') == "2024　会社0　作品0　曲0　歌手不明", p.inner_text('#credits')
+        for star in p.locator('#rows .star').all():
+            star.click()
+        p.click('#addall')
+        p.click('#queueTab')
+        assert p.locator('#rows .trackInfo').all_text_contents() == p.locator('#queue .trackInfo').all_text_contents()
+        assert p.locator('#queue button[title="「選択した曲」から削除"]').count() == 4
+        p.click('#filter')
+        for field, value in [('filterId','100'), ('singer','歌手不明'), ('release','2024/1/2'),
+                             ('distribution','一般'), ('age','全年齢'), ('medium','DVD'), ('relatedBrand','系列')]:
+            p.fill('#'+field, value)
+        if admin:
+            p.select_option('#source','public')
+        p.click('#apply')
+        assert p.locator('#queue .song').count()==1
+        assert p.evaluate('filteredQueue()[0].song.曲ID==="100" && queue.length===4')
+        p.click('#reset')
+        assert p.is_visible('#queue') and p.locator('#queue .song').count()==4
+        if admin:
+            p.click('#queue .editSong')
+            assert not p.input_value('#fields [name="歌手名"]')
+            p.fill('#fields [name="曲名"]','編集済')
+            p.click('dialog[open] button[type="submit"]')
+        else:
+            p.click('#queue button[title="自分用に編集"]')
+            edit = p.locator('.personal-dialog')
+            assert not edit.get_by_label('歌手名',exact=True).input_value()
+            edit.get_by_label('曲名',exact=True).fill('編集済')
+            edit.get_by_text("保存",exact=True).click()
+        assert p.evaluate('queue[0].song.曲名==="編集済" && !queue[0].song.歌手名')
+        assert '歌手不明' in p.inner_text('#queue')
+        p.click('#all')
+        def titles():
+            return p.locator('#rows .songTitle strong').all_text_contents()
+        original = titles()
+        orders = {}
+        for t in ('favoriteFilter','brands','works'):
+            p.click('#'+t)
+            before = titles()
+            p.click('#selectionMenu')
+            p.locator('#rows input[type=checkbox]').nth(1).click()
+            p.click('#moveTop')
+            assert titles()==[before[1],before[0],*before[2:]], (titles(),before)
+            if t!='favoriteFilter':
+                p.click('#rows .groupHead button[title$="を下へ"]')
+                assert titles()==[*before[2:],before[1],before[0]]
+            orders[t]=titles()
+            p.click('#selectionMenu')
+            p.click('#all')
+            assert titles()==original
+        p.reload()
+        p.wait_for_function("initialized")
+        for t, expected in orders.items():
+            p.click('#'+t)
+            assert titles()==expected
+        assert p.evaluate('songs.every(r=>r.歌手名!=="歌手不明")')
+        p.close()
+    print("shared rows, filters, blank singers, selected edits and independent manual ordering passed")
+
+    p = create(390, [dict(曲ID=str(i), 曲名=f"曲{i}", 歌手名="該当" if i in (5,65) else "別",
+                          動画URL="https://youtu.be/abcdefghijk") for i in range(1,66)])
+    p.click('#addall')
+    p.click('#queueTab')
+    assert p.locator('#queue .song').count()==60 and p.evaluate("playbackOrder().entries.length===65")
+    p.click('#queueMore')
+    assert p.locator('#queue .song').count()==65
+    p.fill('#query','該当')
+    p.wait_for_function('$("queue").children.length===2')
+    p.click('#selectionMenu')
+    p.locator('#queue .moveCheck input').last.click()
+    p.click('#moveTop')
+    assert p.evaluate('queue[4].song.曲名==="曲65" && queue[64].song.曲名==="曲5" && queue[5].song.曲名==="曲6"')
+    p.click('#selectionMenu')
+    p.route('**/iframe_api',lambda r:r.fulfill(content_type='text/javascript',body="""window.YT={Player:class {
+       constructor(id,opts){this.events=opts.events;setTimeout(opts.events.onReady,5)}
+       loadVideoById(){this.events.onStateChange({data:1})}
+       getCurrentTime(){return 1}
+       stopVideo(){}
+    }};window.onYouTubeIframeAPIReady();"""))
+    p.click('#start')
+    p.wait_for_function("isPlaying()")
+    assert p.evaluate('current.r.曲名==="曲65"')
+    p.evaluate('player.events.onStateChange({data:0})')
+    assert p.evaluate('current.r.曲名==="曲5" && queueCursor===64')
+    p.click('#reset')
+    assert p.evaluate('queue.length===65 && filteredQueue().length===65')
+    p.close()
+    print("selected pagination and filtered move and autoplay passed")
+
     tracks = [
         dict(曲ID=str(i), 曲名=name, ゲーム名=game, ブランド名=brand, 関連ブランド=other, 歌手名=singer,
              発売日=date, 流通="一般", 年齢="全年齢", 媒体="PC", 動画URL="https://youtu.be/abcdefghijk")
@@ -109,7 +208,7 @@ with sync_playwright() as pw:
               playVideo(){this.events.onStateChange({data:1})}
             }};
             window.onYouTubeIframeAPIReady()"""))
-        assert p.inner_text('#credits') == 'Red｜Y｜♫A｜🎤山本美禰子 / 鈴湯｜2024'
+        assert p.inner_text('#credits') == '2024　Red　Y　A　山本美禰子 / 鈴湯'
         for label,count in [('山本美禰子',3),('鈴湯',2),('2024',2),('Red',3),('A/B',1)]:
             p.locator('#rows').get_by_role('button',name=label,exact=True).first.click()
             assert p.locator('dialog[open] .detail').count() == count, label
@@ -119,12 +218,12 @@ with sync_playwright() as pw:
         p.click('#reset')
         p.locator('#rows .song').last.get_by_title('「選択した曲」の末尾に追加').click()
         p.click('#settings')
-        for index in (0,1):
-            cols = p.locator('.settings section').nth(index)
-            for label in ['流通','年齢','媒体','関連ブランド'] + (['公開'] if page else []):
-                cb = cols.get_by_label(label,exact=True)
-                assert not cb.is_checked()
-                cb.check()
+        cols = p.locator('.settings section')
+        assert cols.count() == 1
+        for label in ['流通','年齢','媒体','関連ブランド'] + (['公開'] if page else []):
+            cb = cols.get_by_label(label,exact=True)
+            assert not cb.is_checked()
+            cb.check()
         p.click('dialog[open] .close')
         assert '全年齢' in p.inner_text('#rows')
         assert ('公開対象' in p.inner_text('#rows')) == bool(page)
@@ -163,12 +262,12 @@ with sync_playwright() as pw:
         p.close()
     print('tab playback, selected tracks, related brands, singers, years and optional columns passed')
     p = create(1280)
-    assert p.inner_text('#credits') == '銀河工房｜夜明けの航路｜♫星の渡り舟｜🎤澪｜2015'
+    assert p.inner_text('#credits') == '2015　銀河工房　夜明けの航路　星の渡り舟　澪'
     for track, caption in [
-        ({'曲名':'曲だけ'}, '♫曲だけ'),
-        ({'ゲーム名':'作品','曲名':'曲','発売日':'2005'}, '作品｜♫曲｜2005'),
-        ({'ブランド名':'ブランド','曲名':'曲','歌手名':'歌手'}, 'ブランド｜♫曲｜🎤歌手'),
-        ({'曲名':'  ', '歌手名':'歌手', '発売日':'不明'}, '🎤歌手'),
+        ({'曲名':'曲だけ'}, '曲だけ　歌手不明'),
+        ({'ゲーム名':'作品','曲名':'曲','発売日':'2005'}, '2005　作品　曲　歌手不明'),
+        ({'ブランド名':'ブランド','曲名':'曲','歌手名':'歌手'}, 'ブランド　曲　歌手'),
+        ({'曲名':'  ', '歌手名':'歌手', '発売日':'不明'}, '歌手'),
         (None, '曲を選んでください'),
     ]:
         p.evaluate('r => updateCredits(r)', track)
@@ -176,11 +275,11 @@ with sync_playwright() as pw:
     p.evaluate('updateDeck()')
     p.evaluate("""() => {
         const order = ["歌手名", "ブランド名", "曲名", "ゲーム名", "発売日"];
-        write(colKey, [0, 1].map(() => ({order, shown: ["歌手名", "曲名"]})));
+        write(oldColKey, [{order, shown: ["ゲーム名"]}, {order, shown: ["歌手名", "曲名"]}]);
     }""")
     p.reload()
     p.wait_for_function('initialized')
-    assert p.evaluate('columns.every(c => c.order[0]==="歌手名" && !c.shown.includes("ゲーム名"))')
+    assert p.evaluate('columns.order[0]==="歌手名" && !columns.shown.includes("ゲーム名")')
     for page in ['', 'admin.html']:
         if page:
             p.evaluate('localStorage.setItem("erogeSongAdmin.v1", JSON.stringify([demoSongs[0]]))')
@@ -190,22 +289,24 @@ with sync_playwright() as pw:
         assert p.locator('#scene, #rows .coverBtn img').count() == 0
         p.click('#rows button[title="「選択した曲」の末尾に追加"]')
         p.click('#settings')
-        for index, target in enumerate(['#queue', '#rows']):
-            section = p.locator('.settings section').nth(index)
+        section = p.locator('.settings section')
+        assert section.count()==1
+        for target in ['#queue', '#rows']:
             row = p.locator(target + ' .trackInfo').first
             assert row.locator('.category').text_content() == 'OP'
-            assert row.locator('.trackTags').count() == 0
-            assert row.locator('.songId').count() == 0
-            section.get_by_label('曲ID', exact=True).check()
+            assert row.locator('.trackTags, .songId').count() == 0
+        section.get_by_label('曲ID', exact=True).check()
+        section.get_by_label('楽曲区分', exact=True).uncheck()
+        section.get_by_label('タグ', exact=True).check()
+        for target in ['#queue', '#rows']:
+            row = p.locator(target + ' .trackInfo').first
             assert row.locator('.songId').inner_text() == '#demo-0'
-            section.get_by_label('楽曲区分', exact=True).uncheck()
-            section.get_by_label('タグ', exact=True).check()
             assert row.locator('.category').count() == 0
             assert row.locator('.trackTags').text_content() == '幻想的、夜'
-            section.get_by_title('タグを上へ').click()
+        section.get_by_title('タグを上へ').click()
         p.reload()
         p.wait_for_function('initialized')
-        assert p.evaluate('columns.every(c=>c.order.indexOf("タグ")===c.order.indexOf("曲ID")-2 && !c.shown.includes("楽曲区分"))')
+        assert p.evaluate('columns.order.indexOf("タグ")===columns.order.indexOf("曲ID")-2 && !columns.shown.includes("楽曲区分")')
         assert p.locator('#rows .trackTags, #queue .trackTags').count() >= 2
         assert p.locator('.trackInfo .category').count() == 0
         assert p.locator('#rows .songId, #queue .songId').count() >= 2
@@ -289,7 +390,7 @@ with sync_playwright() as pw:
         def queue_titles():
             return ''.join(p.locator('#queue .songTitle strong').all_text_contents())
         assert queue_titles() == 'ABCB'
-        p.locator('#queue .queued').last.click()
+        p.locator('#queue .coverBtn').last.click()
         p.wait_for_function("isPlaying()")
         p.evaluate('window.activeEntry=current.entry; window.frameDoc=document.querySelector("#video iframe").contentDocument')
         assert p.evaluate('document.querySelector("#screen + .caption") !== null')
@@ -465,7 +566,7 @@ with sync_playwright() as pw:
     p.wait_for_function('sequence.cursor===1 && isPlaying()')
     group.locator('.groupHead button[title$="をまとめて「選択した曲」に追加"]').click()
     click('#queueTab')
-    p.locator('#queue .playTitle').first.click()
+    p.locator('#queue .coverBtn').first.click()
     assert p.locator('#queue .song').count() == 2
     click('#queue .song button[title="「選択した曲」から削除"]')
     click('#toast button')
@@ -520,7 +621,7 @@ with sync_playwright() as pw:
     click('#history')
     click('dialog[open] .close')
     click('#queueTab')
-    click('#queue .playTitle')
+    click('#queue .coverBtn')
     p.wait_for_function('audio.currentTime>0.1')
     p.reload()
     p.wait_for_function('initialized')
@@ -546,7 +647,7 @@ with sync_playwright() as pw:
     rows[-1]['ブランド名'] = 'テストブランド'
     rows[-1]['タグ'] += ', 星空'
     rows[-1]['発売日'] = '2002/11/23'
-    expected = f"テストブランド｜{rows[-1]['ゲーム名']}｜♫{rows[-1]['曲名']}｜🎤テスト｜2002"
+    expected = f"2002　テストブランド　{rows[-1]['ゲーム名']}　{rows[-1]['曲名']}　テスト"
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60
