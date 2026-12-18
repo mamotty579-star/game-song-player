@@ -526,21 +526,10 @@ dialog .row > button,
   gap: 8px;
   align-items: center;
 }
-#rows .trackInfo {
+#rows .trackInfo,
+.trackResults .trackInfo {
   cursor: pointer;
 }
-.songTitle small,
-.meta .category {
-  color: var(--accent);
-  font-size: 11px;
-  background: var(--soft);
-  border-radius: 5px;
-  padding: 1px 6px;
-  font-weight: 600;
-  flex: none;
-  max-width: 32%;
-}
-.meta .category,
 .meta .trackTags {
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -626,6 +615,38 @@ dialog {
   border-radius: 18px;
   padding: 24px;
   box-shadow: 0 15px 80px #11133330;
+}
+dialog.trackList[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(660px, 94vw);
+}
+.trackList h2 {
+  flex: none;
+  margin-bottom: 0;
+  max-height: 22dvh;
+  overflow: auto;
+}
+.trackList > .row {
+  flex: none;
+}
+.trackResults {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.trackResults .detail {
+  flex-wrap: nowrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.trackResults .detail > button {
+  flex: none;
+}
+.trackResults .trackInfo,
+.trackInfo strong,
+.meta > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 dialog::backdrop {
   background: #14163277;
@@ -888,11 +909,6 @@ dialog:has(.settings) {
   }
   .songTitle {
     gap: 3px;
-  }
-  .songTitle small,
-  .meta .category {
-    padding: 1px 3px;
-    font-size: 10px;
   }
   .meta {
     gap: 1px 5px;
