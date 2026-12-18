@@ -27,6 +27,62 @@ with sync_playwright() as pw:
         p.goto(url)
         p.wait_for_function('initialized')
         return p
+    # Public Excel input is local to this browser. Existing public IDs are always protected.
+    p = create(390, [
+        dict(曲ID="123", 曲名="配信曲", ゲーム名="作品", 動画URL="https://youtu.be/abcdefghijk"),
+        dict(曲ID="124", 曲名="非表示", ゲーム名="作品", 動画URL="https://youtu.be/12345678901"),
+    ])
+    p.evaluate('updatePublicChange("124", {}, true)')
+    p.evaluate('updatePublicChange("123", {曲名:"自分用の曲"})')
+    p.evaluate('localStorage.setItem("erogeSongAdmin.v1", "untouched")')
+    assert p.evaluate("!window.XLSX")
+    for w in [320,390,670,768,841,980,1280]:
+        p.set_viewport_size({'width': w, 'height': 850})
+        assert p.is_visible('#export') and p.is_visible('#openImport')
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth && $("openImport").offsetTop===$("export").offsetTop')
+    p.set_viewport_size({'width': 320, 'height': 820})
+    def import_csv(csv, encoding='utf-8'):
+        if not p.is_visible('#importDialog'):
+            p.click('#openImport')
+        p.set_input_files('#file', dict(name='songs.csv', mimeType='text/csv', buffer=csv.encode(encoding)))
+        p.wait_for_function('!!$("importError").textContent || $("importPreview").textContent.includes("スキップ")')
+    header = "曲ID,曲名,動画URL,発売日,歌手名,関連ブランド,流通,年齢,媒体,公開\n"
+    link = 'https://youtu.be/abcdefghijk'
+    data = header + f"123,上書き不可,{link}\n124,上書き不可,{link}\n001,個人曲,{link},2024/7/8,歌手,関連,一般,全年齢,DVD,削除\n,自動採番,{link},2020\n99,未登録,\n"
+    import_csv(data,'cp932')
+    assert '追加 2曲　更新 0曲　スキップ 3曲' in p.inner_text('#importPreview')
+    assert p.evaluate('personalSongs.length===0 && $("importDialog").scrollWidth <= $("importDialog").clientWidth')
+    p.click('#cancelImport')
+    assert p.evaluate('personalSongs.length===0')
+    import_csv(data)
+    p.click('#import')
+    assert p.evaluate('personalSongs.length===2 && publicSongs.length===1 && publicSongs[0].曲名==="自分用の曲" && catalog[0].曲名==="配信曲"')
+    assert p.evaluate('personalSongs[0].曲ID==="001" && personalSongs[0].発売日==="2024/07/08" && personalSongs[1].曲ID.startsWith("K")')
+    p.reload()
+    p.wait_for_function('initialized')
+    import_csv(data)
+    assert p.is_disabled('#import') and 'スキップ 5曲' in p.inner_text('#importPreview')
+    import_csv(header + f"002,新曲,{link}\n002,重複,{link}\n")
+    assert p.is_disabled('#import') and '重複' in p.inner_text('#importError')
+    import_csv(header + f"002,新曲,{link}\n003,不正,https://example.org/\n")
+    assert p.is_disabled('#import') and '3行目' in p.inner_text('#importError')
+    assert p.evaluate('personalSongs.length===2')
+    import_csv(header + f"001,更新後,{link}\n")
+    assert '更新 1曲' in p.inner_text('#importPreview')
+    p.click('#import')
+    assert p.evaluate('personalSongs.length===2 && personalSongs[0].曲名==="更新後" && personalSongs[0].媒体==="DVD"')
+    p.fill('#query','更新後')
+    p.wait_for_function("results.length===1")
+    with p.expect_download() as xlsx:
+        p.click('#export')
+    assert xlsx.value.suggested_filename.endswith('.xlsx')
+    p.click('#openImport')
+    p.set_input_files('#file', dict(name='export.xlsx', mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer=xlsx.value.path().read_bytes()))
+    p.wait_for_function('$("importPreview").textContent.includes("スキップ 3曲")')
+    assert p.is_disabled('#import')
+    assert p.evaluate('localStorage.getItem("erogeSongAdmin.v1")==="untouched" && publicChanges.get("124").hidden')
+    p.close()
+    print("public Excel/CSV preview, ID protection, edit, reload and round-trip passed")
     tracks = [
         dict(曲ID=str(i), 曲名=name, ゲーム名=game, ブランド名=brand, 関連ブランド=other, 歌手名=singer,
              発売日=date, 流通="一般", 年齢="全年齢", 媒体="PC", 動画URL="https://youtu.be/abcdefghijk")

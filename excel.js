@@ -1,0 +1,62 @@
+const aliases = {
+  ブランドカナ: "ブランド名カナ",
+  ゲームタイトルカナ: "ゲーム名カナ",
+  歌手カナ: "歌手名カナ",
+  ブランド: "ブランド名",
+  ゲームタイトル: "ゲーム名",
+  歌手: "歌手名",
+};
+async function readWorkbook(file) {
+  const buffer = await file.arrayBuffer();
+  if (!/\.csv$/i.test(file.name)) return XLSX.read(buffer, { type: "array" });
+  let csv;
+  try {
+    csv = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    csv = new TextDecoder("shift_jis", { fatal: true }).decode(buffer);
+  }
+  return XLSX.read(csv, { type: "string", raw: true });
+}
+
+// 管理画面と公開画面で、見出しの別名と Excel 日付の解釈を揃える。
+async function readSongSheet(file) {
+  const workbook = await readWorkbook(file);
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  if (!sheet?.["!ref"]) throw Error("先頭シートにデータがありません");
+  const first = XLSX.utils.decode_range(sheet["!ref"]).s;
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
+  const headers = (rows.shift() || []).map((value) => {
+    const name = String(value).trim();
+    return Object.hasOwn(aliases, name) ? aliases[name] : name;
+  });
+  function dateAt(index, value) {
+    const cell =
+      sheet[XLSX.utils.encode_cell({ r: first.r + index + 1, c: first.c + headers.indexOf("発売日") })];
+    return normalizeDate(
+      cell?.t === "n" && !/^[1-9]\d{3}$/.test(value) ? cell.v : value,
+      !!workbook.Workbook?.WBProps?.date1904,
+    );
+  }
+  return { headers, rows, dateAt, firstRow: first.r + 2 };
+}
+
+function writeSongSheet(songs, headers, filename) {
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    headers,
+    ...songs.map((song) => headers.map((column) => song[column] ?? "")),
+  ]);
+  const widths = {
+    曲名: 34,
+    ゲーム名: 34,
+    歌手名: 24,
+    ブランド名: 22,
+    動画URL: 44,
+    曲ID: 28,
+    発売日: 15,
+  };
+  sheet["!cols"] = headers.map((name) => ({ wch: widths[name] || 16 }));
+  sheet["!autofilter"] = { ref: sheet["!ref"] };
+  XLSX.utils.book_append_sheet(workbook, sheet, "楽曲");
+  XLSX.writeFile(workbook, filename);
+}

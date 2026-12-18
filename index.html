@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=15" />
+    <link rel="stylesheet" href="player.css?v=16" />
   </head>
   <body>
     <header>
@@ -15,6 +15,10 @@
             <path d="M7 14h3v7H7zm5-6h3v18h-3zm5 4h3v10h-3zm5-2h3v14h-3z" fill="white" /></svg
           >ゲームソングプレイヤー
         </h1>
+        <div class="excelTools" role="group" aria-label="Excel入出力">
+          <button id="openImport" disabled data-icon="upload" title="個人追加曲として読み込む">Excel入力</button>
+          <button id="export" disabled data-icon="sheet" title="公開曲と個人追加曲を保存する">Excel出力</button>
+        </div>
         <button id="history" title="再生履歴" data-icon="clock">再生履歴</button
         ><button id="stats" title="統計" data-icon="stats">統計</button>
         <button id="theme" data-icon="moon" title="ダークモード"></button
@@ -196,6 +200,23 @@
       </div>
       <p id="plStatus" role="status"></p>
     </dialog>
+    <dialog id="importDialog">
+      <h2>Excel入力</h2>
+      <p>このブラウザの個人追加曲に保存します。公開曲と管理画面の下書きは変わりません。</p>
+      <label>Excel・CSVファイル<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
+      <details>
+        <summary>入力形式と曲IDの扱い</summary>
+        <p>先頭シートの1行目に「曲名」「動画URL」などの列名を入れてください。Excel出力のファイルをひな形にできます。</p>
+        <p>新しい曲は曲IDが空欄でも登録できます。同じ曲IDの個人曲は、入力された項目だけ更新します。空欄の項目は現在の値を維持します。</p>
+        <p>公開曲と同じIDの行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
+      </details>
+      <div id="importPreview" role="status"></div>
+      <p id="importError" role="alert"></p>
+      <div class="row">
+        <button id="cancelImport">キャンセル</button>
+        <button id="import" class="primary" disabled>追加・更新</button>
+      </div>
+    </dialog>
     <dialog id="data">
       <h2>データ管理</h2>
       <p>
@@ -216,8 +237,10 @@
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
-    <script src="library-data.js?v=15"></script>
+    <script src="library-data.js?v=16"></script>
     <script src="library.js?v=15"></script>
+    <script src="excel.js?v=16"></script>
+    <script src="public-excel.js?v=16"></script>
     <script src="playback.js?v=15"></script>
   </body>
 </html>
