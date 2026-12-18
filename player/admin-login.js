@@ -1,0 +1,151 @@
+// GitHub Pages では、パスワードから導いた鍵で管理画面の本文を復号する。
+// サーバー側のアクセス制御や、ブラウザ内の下書きの暗号化は行わない。
+(() => {
+  const sessionName = "gameSongPlayer.adminSession.v1";
+  const form = document.getElementById("loginForm");
+  const password = document.getElementById("adminPassword");
+  const reveal = document.getElementById("showPassword");
+  const submit = document.getElementById("loginSubmit");
+  const message = document.getElementById("loginMessage");
+  const payload = decode(document.getElementById("adminContent").textContent.trim());
+  const salt = payload.slice(0, 16);
+  const iv = payload.slice(16, 28);
+  const scripts = [
+    "vendor/xlsx-0.20.3.min.js",
+    "demo.js",
+    "library-data.js?v=20",
+    "library.js?v=23",
+    "excel.js?v=19",
+    "admin.js?v=20",
+    "tabs.js?v=20",
+    "positions.js?v=20",
+    "playback.js?v=22",
+  ];
+
+  let dark = matchMedia("(prefers-color-scheme:dark)").matches;
+  try {
+    dark = JSON.parse(localStorage.getItem("gameSongPlayer.dark")) ?? dark;
+  } catch {}
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+
+  function decode(text) {
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  }
+  async function derive(value) {
+    const material = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(value),
+      "PBKDF2",
+      false,
+      ["deriveBits"],
+    );
+    return new Uint8Array(
+      await crypto.subtle.deriveBits(
+        { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+        material,
+        256,
+      ),
+    );
+  }
+  async function decrypt(bytes) {
+    const key = await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["decrypt"]);
+    const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, payload.subarray(28));
+    return new TextDecoder().decode(data);
+  }
+  function forget() {
+    try {
+      sessionStorage.removeItem(sessionName);
+    } catch {}
+  }
+  function logout() {
+    forget();
+    document.documentElement.hidden = true;
+    location.reload();
+  }
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.async = false;
+      script.onload = resolve;
+      script.onerror = reject;
+      script.src = src;
+      document.head.append(script);
+    });
+  }
+  async function mount(markup) {
+    const page = document.createElement("template");
+    page.innerHTML = markup;
+    document.body.replaceChildren(page.content);
+    document.body.dataset.admin = "";
+    document.title = "ゲームソング管理画面";
+    document.getElementById("logout").onclick = logout;
+    // 戻る・進むでログアウト前の操作画面が表示されないようにする。
+    window.addEventListener("pagehide", () => {
+      document.documentElement.hidden = true;
+    });
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) location.reload();
+    });
+    try {
+      await Promise.all(scripts.map(loadScript));
+    } catch {
+      document.getElementById("status").textContent =
+        "読み込みに失敗しました。ページを再読み込みしてください。";
+    }
+  }
+  function busy(state) {
+    password.disabled = reveal.disabled = submit.disabled = state;
+    submit.textContent = state ? "確認中…" : "ログイン";
+  }
+  function show(visible) {
+    password.type = visible ? "text" : "password";
+    reveal.setAttribute("aria-pressed", String(visible));
+    reveal.setAttribute("aria-label", visible ? "パスワードを隠す" : "パスワードを表示");
+  }
+  reveal.onclick = () => show(password.type === "password");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (submit.disabled) return;
+    busy(true);
+    show(false);
+    message.textContent = "";
+    let bytes, markup;
+    try {
+      bytes = await derive(password.value);
+      markup = await decrypt(bytes);
+    } catch (err) {
+      message.textContent =
+        err.name === "OperationError"
+          ? "パスワードが違います。"
+          : "認証できません。ページを再読み込みしてください。";
+      busy(false);
+      password.focus();
+      return;
+    } finally {
+      password.value = "";
+    }
+    // パスワードは保存せず、現在のタブにだけ復号鍵を保持する。
+    try {
+      sessionStorage.setItem(sessionName, btoa(String.fromCharCode(...bytes)));
+    } catch {}
+    bytes.fill(0);
+    await mount(markup);
+  };
+
+  async function restore() {
+    if (!window.crypto?.subtle) {
+      message.textContent = "HTTPSに対応したブラウザで開いてください。";
+      return;
+    }
+    let markup;
+    try {
+      const saved = sessionStorage.getItem(sessionName);
+      if (saved) markup = await decrypt(decode(saved));
+    } catch {
+      forget();
+    }
+    if (markup) await mount(markup);
+    else busy(false);
+  }
+  restore();
+})();

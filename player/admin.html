@@ -3,337 +3,46 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>ゲームソング管理画面</title>
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>管理者ログイン｜ゲームソングプレイヤー</title>
     <link rel="stylesheet" href="player.css?v=23" />
-    <link rel="stylesheet" href="admin.css?v=20" />
-    <script defer src="vendor/xlsx-0.20.3.min.js"></script>
+    <link rel="stylesheet" href="admin.css?v=24" />
+    <script defer src="admin-login.js?v=24"></script>
   </head>
-  <body data-admin>
-    <header>
-      <div class="bar">
-        <h1>
-          <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+  <body>
+    <main id="loginPage">
+      <section class="loginCard" aria-labelledby="loginTitle">
+        <div class="loginBrand">
+          <svg width="32" height="32" viewBox="0 0 34 34" aria-hidden="true">
             <rect width="34" height="34" rx="10" fill="currentColor" />
-            <path d="M7 14h3v7H7zm5-6h3v18h-3zm5 4h3v10h-3zm5-2h3v14h-3z" fill="white" /></svg
-          >ゲームソング管理
-        </h1>
-        <div class="tools" role="group" aria-label="楽曲管理ツール">
-          <a class="back" href="index.html" data-icon="play">公開プレイヤーへ</a>
-          <button
-            disabled
-            id="publish"
-            title="非公式曲を除いて公開用の songs.json を保存"
-            data-icon="upload"
-          >JSON出力</button>
-          <button
-            disabled
-            id="loadpublic"
-            title="サイトの公開曲を読み込み、非公式曲を残して公開対象の下書きを置き換えます"
-            data-icon="download"
-          >JSON入力</button>
-          <button disabled id="openImport" data-icon="download">Excel入力</button>
-          <button disabled id="export" data-icon="upload">Excel出力</button>
-          <button disabled id="auditOpen" data-icon="check">再生可否チェック</button>
+            <path d="M7 14h3v7H7zm5-6h3v18h-3zm5 4h3v10h-3zm5-2h3v14h-3z" fill="white" />
+          </svg>
+          ゲームソングプレイヤー
         </div>
-        <button id="history" title="再生履歴" data-icon="clock">再生履歴</button
-        ><button id="stats" title="統計" data-icon="stats">統計</button>
-        <button id="theme" data-icon="moon" title="ダークモード"></button
-        ><button id="settings" data-icon="gear" title="設定"></button>
-      </div>
-    </header>
-    <main class="layout">
-      <aside>
-        <section class="box" id="deck">
-          <div id="screen">
-            <div id="video" hidden><div id="player"></div></div>
+        <h1 id="loginTitle">管理者ログイン</h1>
+        <form id="loginForm" method="post">
+          <label for="adminPassword">パスワード</label>
+          <div class="loginField">
+            <input id="adminPassword" type="password" autocomplete="current-password"
+              autocapitalize="off" spellcheck="false" aria-describedby="loginMessage" required disabled />
+            <button id="showPassword" type="button" aria-label="パスワードを表示" aria-pressed="false" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
+                <circle cx="12" cy="12" r="3" />
+                <path class="eyeSlash" d="M3 3L21 21" />
+              </svg>
+            </button>
           </div>
-          <div class="caption">
-            <div id="credits" aria-live="polite" aria-atomic="true">曲を選んでください</div>
-            <button id="addNow" title="タブに追加（長押し・右クリックで複数選択）" data-icon="plus"></button>
-          </div>
-          <div id="progress" hidden>
-            <span id="elapsed"></span
-            ><input
-              type="range"
-              id="seek"
-              min="0"
-              max="100"
-              value="0"
-              step=".1"
-              aria-label="再生位置"
-            /><span id="duration"></span>
-          </div>
-          <div id="transport">
-            <button id="shuffle" title="再生中の曲より後をシャッフル" data-icon="shuffle"></button>
-            <button id="prev" title="前の曲" data-icon="prev"></button>
-            <button id="start" title="再生" data-icon="play"></button>
-            <button id="next" title="次の曲" data-icon="next"></button>
-            <button id="repeat" title="リピート オフ" data-icon="repeat"></button>
-          </div>
-          <div class="deckFoot">
-            <time id="realClock" aria-label="現在時刻"></time
-            ><button id="playerFullscreen" data-icon="expand" title="全画面表示"></button
-            ><button id="theaterToggle" data-icon="screen" title="シアターモード"></button>
-          </div>
-        </section>
-        <button id="upNext" class="box" hidden>
-          <span>次の曲</span><strong id="nextTitle"></strong><i data-icon="list"></i>
-        </button>
-      </aside>
-      <div
-        id="layoutResizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="再生パネルの幅"
-        tabindex="0"
-      ></div>
-      <section id="library" class="box">
-        <div class="row libtitle">
-          <h2>ライブラリ <small id="count" aria-live="polite"></small></h2>
-          <button id="newSong" data-icon="plus">曲を追加</button>
-        </div>
-        <div class="draftLine">
-          <span id="status" role="status">楽曲データを確認中…</span
-          ><button
-            id="help"
-            aria-label="下書きと公開について"
-            title="下書きと公開について"
-            data-icon="help"
-          ></button>
-        </div>
-        <div class="row search">
-          <label
-            ><i data-icon="search"></i
-            ><input
-              id="query"
-              type="search"
-              placeholder="曲名・作品・歌手・タグで検索"
-              aria-label="曲名・作品・歌手・ブランド・タグで検索" /></label
-          ><button id="filter" title="絞り込み" data-icon="filter">絞り込み</button>
-          <button id="smart" data-icon="folder" title="保存した検索条件"></button>
-        </div>
-        <div class="tabBar">
-          <div id="tabStrip" class="tabs" role="group" aria-label="ライブラリのタブ"></div>
-          <button id="newTab" data-icon="plus" title="タブを追加"></button>
-          <button id="manageTabs" data-icon="more" title="タブの管理"></button>
-        </div>
-        <div id="notice" role="status"></div>
-        <div class="row listTools">
-          <select id="sort" aria-label="並び順">
-            <option value="">曲ID順</option>
-            <option>発売日</option>
-            <option>曲名</option>
-            <option>ゲーム名</option>
-            <option>歌手名</option>
-            <option>ブランド名</option>
-            <option>楽曲区分</option>
-            <option>タグ</option>
-            <option>曲ID</option>
-            <option value="shuffle" hidden disabled>シャッフル順</option>
-            <option value="manual" hidden>手動順</option></select
-          ><button id="direction" title="並び順を反転" data-icon="up"></button>
-          <button id="reset" hidden>条件解除</button>
-          <button id="selectionMenu" data-icon="edit" title="位置を変更" aria-label="位置を変更">
-            <span>位置を変更</span>
-          </button>
-          <div class="addTools">
-            <label for="destination">追加先</label>
-            <select id="destination"></select>
-            <button id="addall" data-icon="listPlus" title="絞り込み結果を一括追加（長押し・右クリックで複数選択）">一括追加</button>
-          </div>
-        </div>
-        <div class="row" id="editQueue" hidden>
-          <span id="selectionCount"></span><button id="moveTop">先頭</button
-          ><button id="moveUp">↑</button><button id="moveDown">↓</button
-          ><button id="moveBottom">末尾</button><button id="deleteSelectedQueue">選択を外す</button
-          ><button id="clearQueueSelection">選択解除</button><button id="dedupe">重複を削除</button
-          ><button id="clear">表示中をすべて外す</button>
-          <small id="moveHint"></small>
-        </div>
-        <div id="rows"></div>
-        <button id="more" hidden>続きを表示</button>
+          <p id="loginMessage" role="alert"></p>
+          <button type="submit" id="loginSubmit" class="primary" disabled>ログイン</button>
+          <noscript>ログインにはJavaScriptを有効にしてください。</noscript>
+        </form>
+        <a href="index.html">← 公開プレイヤーへ戻る</a>
       </section>
     </main>
-    <footer>
-      <button id="dataMenu" disabled>バックアップ・復元</button><button id="terms">利用規約</button
-      ><a
-        href="https://github.com/mamotty579-star/game-song-player/issues"
-        target="_blank"
-        rel="noopener"
-        >お問い合わせ</a
-      >
-    </footer>
-    <dialog id="data">
-      <h2>バックアップ・復元</h2>
-      <p>
-        管理画面の下書き全曲をJSONで保存します。非公式曲も含まれるため、このファイルは公開しないでください。
-      </p>
-      <p>
-        復元すると、このブラウザの下書き全曲が置き換わります。作成したタブや表示設定は対象外です。
-      </p>
-      <div class="row">
-        <button id="adminBackup">バックアップ</button>
-        <button id="adminRestore">復元</button>
-        <input hidden id="adminFile" type="file" accept=".json,application/json" />
-      </div>
-      <p id="adminStatus" role="status"></p>
-    </dialog>
-    <dialog id="legal">
-      <h2>利用規約</h2>
-      <p>
-        下書きの保存・バックアップは個人の楽曲情報管理を目的とします。著作権その他の権利を侵害するコンテンツへのリンクの登録・配布を禁止します。登録・復元する情報の適法性を利用者自身で確認してください。下書きはブラウザ内に保存されます。バックアップには非公式曲も含まれるため、公開しないでください。YouTube動画の再生時はYouTubeに接続します。
-      </p>
-      <a href="https://x.com/mamo_jap" target="_blank" rel="noopener">@mamo_jap</a>
-    </dialog>
-    <dialog id="guide">
-      <h2>下書きと公開について</h2>
-      <p>
-        編集内容はこのブラウザの下書きに保存されます。ほかの人の画面には反映されません。定期的に画面下の「バックアップ・復元」で控えを保存してください。
-      </p>
-      <p>
-        「JSON出力」で非公式曲を除いた全曲を保存し、GitHub の main ブランチにある
-        <code>player/songs.json</code> を更新してください。反映まで数分かかることがあります。
-      </p>
-      <p>「JSON入力」で現在公開されている曲を下書きに取り込めます。非公式曲は維持されます。</p>
-    </dialog>
-    <dialog id="importDialog">
-      <h2>Excel入力</h2>
-      <p>
-        Excel・CSVの先頭行を見出しとして読み込み、曲IDで新規追加または更新します。新規追加時は動画URLが空欄の行をスキップします。
-      </p>
-      <label>ファイルを選択<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
-      <div class="importRules">
-        <strong>「公開」列の扱い</strong>
-        <ul>
-          <li>空欄なら公開対象になります。</li>
-          <li>「非公式」は管理画面だけに残します。</li>
-          <li>それ以外の値は同じ曲IDの登録曲を削除します。</li>
-        </ul>
-      </div>
-      <p>
-        同じ曲IDの曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。曲名・ゲーム名は必須です。
-      </p>
-      <p id="importError" role="alert"></p>
-      <div class="row actions">
-        <button id="cancelImport">キャンセル</button
-        ><button id="import" class="primary">追加・更新</button>
-      </div>
-    </dialog>
-    <dialog id="editor">
-      <h2 id="editorTitle">曲情報の編集</h2>
-      <form id="editform">
-        <div id="fields"></div>
-        <p id="editError" role="alert"></p>
-        <div class="row actions">
-          <button type="button" id="deleteSong" class="danger" data-icon="trash">削除</button
-          ><button type="button" id="cancel">キャンセル</button
-          ><button type="submit" class="primary">保存</button>
-        </div>
-      </form>
-    </dialog>
-    <datalist id="kinds">
-      <option>OP</option>
-      <option>ED</option>
-      <option>挿入歌</option>
-      <option>イメージソング</option>
-      <option>BGM</option>
-      <option>その他</option>
-    </datalist>
-    <dialog id="auditDialog">
-      <h2>再生可否チェック</h2>
-      <p>
-        全登録曲を対象にYouTube Data
-        APIで日本での再生可否を調べます。実際の再生を保証するものではありません。
-      </p>
-      <label
-        >APIキー<input
-          id="auditKey"
-          type="password"
-          autocomplete="off"
-          placeholder="この画面を閉じると消去されます"
-      /></label>
-      <p>最終完了日時　<span id="auditLast"></span></p>
-      <div class="row">
-        <button class="primary" id="auditRun">全曲チェック</button
-        ><button id="auditStop" disabled>中止</button
-        ><button id="auditExport" disabled>結果をExcel出力</button
-        ><button id="auditClose">閉じる</button>
-      </div>
-      <p id="auditStatus" role="status"></p>
-      <progress id="auditProgress" value="0" max="1"></progress>
-      <p id="auditCount"></p>
-      <label class="row"><input id="auditAll" type="checkbox" />問題なしも表示</label>
-      <div id="auditList">
-        <table>
-          <thead>
-            <tr>
-              <th>曲ID</th>
-              <th>ゲーム名</th>
-              <th>曲名</th>
-              <th>判定</th>
-              <th>理由</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="auditRows"></tbody>
-        </table>
-      </div>
-    </dialog>
-    <dialog id="filters">
-      <h2>絞り込み</h2>
-      <div id="filterFields" class="fields">
-        <label
-          >公開<select id="source">
-            <option value="all">すべて</option>
-            <option value="public">公開対象</option>
-            <option value="private">非公式</option>
-          </select></label
-        >
-        <label
-          >楽曲区分<select id="kind">
-            <option value="">すべて</option>
-            <option>OP</option>
-            <option>ED</option>
-            <option>挿入歌</option>
-            <option>イメージソング</option>
-            <option>BGM</option>
-            <option>その他</option>
-          </select></label
-        >
-        <label
-          >発売年（開始）<input id="from" type="number" min="1000" max="9999" placeholder="2000"
-        /></label>
-        <label
-          >発売年（終了）<input id="until" type="number" min="1000" max="9999" placeholder="2009"
-        /></label>
-        <label>ゲーム名<input id="game" /></label><label>ブランド名<input id="brand" /></label
-        ><label>歌手名<input id="singer" placeholder="例：歌手不明" /></label
-        ><label>曲名<input id="titleFilter" /></label
-        ><label>タグ<input id="tag" list="tags" placeholder="泣き曲など" /></label
-        ><datalist id="tags"></datalist>
-        <label>曲ID<input id="filterId" /></label>
-        <label>発売日<input id="release" placeholder="2025/07/25" /></label>
-        <label>流通<input id="distribution" list="distributions" /></label>
-        <label>年齢<input id="age" list="ages" /></label>
-        <label>媒体<input id="medium" list="mediaTypes" /></label>
-        <label>関連ブランド<input id="relatedBrand" /></label>
-        <datalist id="distributions"></datalist>
-        <datalist id="ages"></datalist>
-        <datalist id="mediaTypes"></datalist>
-      </div>
-      <p id="filterError" role="alert"></p>
-      <div class="row">
-        <button id="filterClear">リセット</button><button class="primary" id="apply">適用</button>
-      </div>
-    </dialog>
-    <div id="toast" role="status" hidden></div>
-    <script src="demo.js"></script>
-    <script src="library-data.js?v=20"></script>
-    <script src="library.js?v=23"></script>
-    <script src="excel.js?v=19"></script>
-    <script src="admin.js?v=20"></script>
-    <script src="tabs.js?v=20"></script>
-    <script src="positions.js?v=20"></script>
-    <script src="playback.js?v=22"></script>
+    <script id="adminContent" type="application/octet-stream">
+P09kqbfPLuAJ2On8Jy/483qjAxIEz83yCLfmG6JQPIOjLwskjx6EWRdYWv9VpUsI/w8tevdDoopt4VjE8tT7tQKntHaQ9rz7tqTBfQTBWZqDUMDRzonbtyh2khrrpEzLbr+9bluWRhIUxYl9b3D2wqLdx34t2A0pAIwpNUYq0TXbjdIwcIJNtbUIS1ABs8b1ci704Al9zDrliviUdoCSMzOaSlz488j1vtVmgIxIx/o+kx8QXyabQZwB1ZokB/5OSNNulwb3qSM83JVwuxTwq1HhZvmLLtw4WxIgihwf/Jj4AhPK4B3daKEIdVkIgS1EcjBl88zMX/0TAMEiiWkL4aq3Scq94dmqXIxjs9kJ+NK8yPRMuvr9POQS8t+zcaPiqLtLd2xaQl51G3l5vzb09WZLP3zyaSCyT2fFAptzKNoKLi6wW7H+cKNVUdiGa8cfFCZmeiOF7ww8wWXFLpC4v+P2mk9liutY5yyUwqWFPQv9AluIgJ0S3w0Z4BztjL7TndpJIGn7tch6lgHRbmGlnaBV0qhmyJDnw1/Qz/pCuQZpBtcpIzcUcYVC2GLStiWVkvdK3lPak6+cZ8J7lCxtzPnMyQNdu4EiInlyScEiNCoaIdVo6NiM6NMuT+UmozfDmbj1IR2W5G6v/kLoj/zkeZKKZYHrB/GTUDVXoPkopMqIlWvogsbh2b7T9OZR8smhUrfGHZWri/2QK9un0yQvyeIjmw4ZDs/1OSZ4yvFb5fOBxoSCvH+HWcmmnVZnFWspEwwwjPq0sfUKD8AhuzYIzxzDEyN4PmtAfbl/rRGS1CesE2YkV9KtvfgVrhofhyfmlV7a3K/RwrNS5fcWAqxRaCpv73XrgVZFY+lLdioYRi5lwnUtX5JzBcpQxTjT1TqWqbTLfCVUWg3frJOguNSqHsXpydH7O1dm6BqHdRMqXKGO2CXZqtD4T+cFMLohHRF3E6nw2EuR4JO1y9MvcO5SI6rXa5SuUlpgAp0MXS9owreyYZI8hLkNCa/O4txKE6O7pVu97Uzd3Vqd9IlRd0/ZkQ2t92YTdRUBio5JHpLBoyh57OUC2LjSMcZ64iw2Vd5/w54uo3KU1B1O+TbpiPDpO0Qcf7rqpY/9hWGEtJDzf3tq6jAAMWcAqMW8EjqtWqcavnP4Eu6vtXXxA78DmeFvjf9vXmAZZN4leQPkFUWLkXkdud65m3W5OdGtyKL1xSSoVtf/iFAXYMkyvGdcs2l9XHCzvHyl/3q0xTA8Bu3PdXF2nIiFH1eqedWlOpLFn9hRbcXWMPxoXTkAon7UZkL0qbUw14tk9Ed19dCpdlFq2rL38pgbg9RqHQab+eH4DzGMoyu59GoDpPY19pLcjfHvv3WuToNFYgODw9DEG2qkJP99/7DUsW8ouwyDQeIz4F49IE9+etfVV0UGAMe6ca07Ts0VH8UhRMO15PXEdfcij++TGC/yh2UP8EUIIrioHUnRvkvRpqMorwfwhFhG0+cbFvqjE0jPpEm42Wh4aIJna7SXRBMnTBQ9KIxu6Ng13ZU8W4v4PzC1yhQfug1QLjOWe+sCWy/KWZLDB7qj94N/pKWj+2HgOgz8UodVAchHdSX4tJWaKzBOZI/6L9vtiXSFPeUMiDY29S69gQLgi3UAb09PqL0aVeexoJEfHbTDInJL3ULMa+moHsdyYHc6MxbOI2EaMsTj2iQg3t61a4nuWd2+k6EvMO5NJh979h/7clky5WGBcnVIlH/HQ4PdUsfpfJ67KNu7PjyUdyi50NvSjl2e5aJEbEmFdxa6LjqhvTID6WMBa4R6UMBy4OGoicSPu68Sgp80o0pY1FFMTeV7SqATOFrYxNq0pvzLLfyWRW+Hka/eyXyQPxXBgRp33FtLZ/pR8fBz5g7S4QwzQ8geZQbar00T2sGSRjJE7uT7SZmdrTRXAOCJte+4I0T086eDJgDdB+Z8C2mkuU9ssAkCfw3bSXmwGFJ+7Wd5NEnG5Z2QAR+T6n/miJUeR6yoX4YdcvIGnnvdnsrCQ6041kKrZB/YkMJMXI7mx99wCfoG/cSEuoQ6RpZk+Hq53GTOlsw20mPFCj3wINkfYzvwBqBWkmJie6Rjs/GrP1fDZVVj7td0KdLj1Fo3GgmMNtQRUBpn+/r8dJ/pGqMa4ISLsrE+ezCi1eUjU+u43ViuOinKQ2slYY8D0I7MvrYvQle8cWobENfg3nuRgZ6oH3tz7x/XofLuf80AKrCI5J+V4n1hTaGgavRlxo4/r9Qk4PDHelRoObRet2F5uEC5h2VBQKmrMk08O+lhtoanW5b9wTuQPI0yaT0zBjR4KXoZuBinTBYz0iHGCKNv3CLkSCfVrnZ/F9ZFiZkU0HsQmT7Jow6u7o0Z+NVYEgepSJjr2zO89WfgUJBwbxOt9jd4Gj089lZL+1+X0ItMtNbkAYPSb73NeoC1SNEdWskkr84eJdXMem/tgrIqHbi3oVdX2gAFzmSYW5+uBrrGfkVtaK1grm5GQYhFP1YQ8lmde+T7g/lKGPQkI4u0bE4zyT9pR68r3peezBm6fw+JHn8in3ZsAIIDnDIHMJTmRLl7Sxjj/G5ZOEOBF/pCKj+FB1IfNPaRiLgn/JNMsgGOAtsBY0kAD6onG7x3tqWF8Gy97xx0CTHGyoCpRGUgRxxU2czw3oceqBdCKZARDORk9mPRFBzl6SR2Tm0pGyJ/IsJVR3yLJ8osNJLE2+BmYdljyfomLwbnvxVY8ZL8xYAO/vGaMFVpCpFubEPu0elAtUsHxY1R7Rx5lN9rSC5ULR+VK5oEtpfQIP2IJHw4Ne2itBwUz8Xwq3cM1DtxC1ytyBfakrzCNxsrjp/S836jqYepR79o/jmLZ2+ZzSNNam8v87dWJEWzOUSQ10VcMIjMSMQhk9vMK/I4+KJ2eopYIyAeS9KIxUEwO67l5h7QTOjIRoGrWmdOmv+aIHO95H7AZGC3F1fTt83c9WK3ElZFRuTS6r13dQHCkL44LEG6C73CrxRM9mvj9IiRPEP6gLPE2ycOCeBH53H12GVUM5GXgHiIUrOsSXk5YwQzNRZBOWyBmQwnl1B2F3ccJZgJVTkoi3nSLuyEoK5asLCfJtjq+06q29DGxsm9pBZ1lvjPCaMLI9AqxD6RQ2S5LtEtui8/0aF2LhXc0xgN8UuKBTA6z5nabJoKAdM1/vszygyG8Filo0DtpHfepeMXsam3vIMp27mJgMkkNIiCWZTvuAMDkm/iI+MnUicApp1tu8OOm22tvsRhAkdwnOfQ6989YIh2kS6Qf4QpfdbOfg/UvB2gXIMUMmBqJZwN7cc2b/tOxPGcGnVLZJjdkfuCWVD6wnBHK5u+hUH+HJthtt6DGa7n4es+VlgnKtPO57LDQ1kX6WzaDNhsZjmw9B1BFLfhV4ppS0di/SwFgIB5EdYBOPBRCVgFpyNCaxPv0wLsHwVS21EPlIZd2L9et5NKU7dpmGLXVt04wCgMMWUzjJ8z4ecqJ+VYyPPX5Jl0JOlb3lqhyjFaMSV4iYjKSnSbdvrjclsyr9lT8vS/lxmEjrQqBMXMRDOlLoVuOr2WXOQBdqXGeZgpaSh6cpLMoJFShTZABb7Jk0udSgPhJJJwCaDobXZuGLc6UpG5sYmLFuEnkHAROu6pkdmq+nCJLk7JRW6+R2mOlANNLMcm8tatoXNyIzOHpXoCnrQ6xYYGExrjAp4aaLlePWRq48O5+lVtZjokS9a2ZsUTDzH/N0+lIN99oWGur2qrIrY2ash/wCqWhgBgQXXay2z+WVeP0BAP9Eki/utJe/GHn+l3LWDelYZegacsu4Wg7MiYGLjUVZ2BgGrvOJ7AMFTdGPXqFN+hhtRPWQgnBnQjCdhp3Zjp/YKQuATLr8HJc/tfiP30kbV1icCuutq+4udNzKjv0Km/oh4tH3qSyQFk/B0ANu3L0c41aJlF9bzLEWl5XBqx8jY+FVs7FUkqGAoaL/D9nDntECY+PQ7JkUcptoEu97msLShmSVv4RlyOd92t3qTSvCJcGoyoG1m88VHo7P4NY8ENWqZH8TMJ4YCPlJgVRveI/ph0rEyKCVJDfMKS+qJYMtNKWtdC/EsN4jHGRssbZAbNjb7jyyTCfKShRu+1OIgRhIy/uN3JHVfLRHgv6mvJHQBumsHPQ9BzmlbuAKT51WLfGhbZ3v54CjziPP/Glh5sWlcEa70cxJkqEcoXrePm0FklPZg+KnjtZLCaxnAZ9gooGnNliSfPPyJ+c+palskmyAHi1I/Vs//oTGAoHhylv36DYAPAqpbPP1kG0crbbxlwANBZ4MOLCaO9DJ2ZP/rNgOV95ot9ovKTAhNWFL42ghFHEo+dgyvEZz9P8aOc8NlSXvVFnY77Mx/5LQtbg9Fno0vXepjYwnhuuJ7Kcm9leJbXRDdcDIDJVFkzNhJW/G998cZaf0mZVRQkvp14vR43x3f9Dvy4AMxhUPWxWEXYPGqz9ruDTCowvCkTVy9Pe+M5DZcaVfSgK40SwOr4pTQtR49pNiXUTKQfnbFc804g4WHRzLOM+OLAWvoS5hKla7Xh6FEYhhpJ/L+iBX949GUAWMSr295K5guF4eLfQZvkmxU+Sh0dPSIAkoh7sbhBuOenBtG/e3dX1+1x6cycjKny1Lf8lU6aIgtTKL1bkJL9xkT9yQFTts1JkuVlNiCg4oWG68Yq3unWsjPjJDDhKpDHG3r2HRwoZ7LqFzBVAuArMzwGtG+8lRZHUNOTyGT5T6kG6A1LCMOj4+JmdnDB0kVflYJ5k3/aWlElLGCL8VuCALQ+2yl3AKo9yklboK4kbeuzov1RgapISmOgtuWQ+U9t1kTjXuBXDAJaUlS8wHQU8ZI1xR7lBxdiY+XaVsGomkoUevscJmitm6TU/dNM7L8AMh69VRFeWrph0ajW0ONcB8UxvevsqYKwCldKeAjHPjTKcELCCOPIEi9dComglKP/iSz2Hr5pALLXhmkIq8eB7BI/fWNOELpE62sbWpPmMsl0brmDrHwG8MM9TU/MTtsjgiDBnlBUJYh1UrAO6RCh9aQuBtTahOuLrLJ+yhbZI0m0RZV7xTB70hBZjdbHjOvR9xIhs5eNRctd+biM2+XlD07Hj0imjg0KFmtASRkoOvCtIAZ+eO+mqbeWdqAF2MGAYBWqPFFryri93BAyxR4oXUuLdQJ/on7dAiQKNCSAjA2oWnh5zO1B6tRGg4PvTm35ZVE1cV+pWCacFwh+RkXHT//JtGeDHwUqXQe5UoFoU4rEX1KTUZ0/ffpB/gU9lEUIjCKwFBli/7+tHUoEHLY6LzyI6/JiFzpa3c4ANlJfahyvJOwfODVeDK/9Cn5yOC9+1Qru3YrMi4Jw5dW6xaR5cAEi9Mw51tRSmICgWZ+sheDRg8N5mMK9GjpEbpTvacwyejepitTAKV9FuTpUFgQSgx1GmKTEjyAhJ9Tbx1EvDXXN6rPjFP53CnSL3kYuxj4crghggykD7FQumT5RUF5PIznYgCvx7URCLfhLi8Ydht+DQ0v4WGzvtGJarpzYK2V6UyYZGk57wEplPiXn+ZEM9M+5AT5Q/mMHaRYUJ4IXUa3aBdikClhGCwCUgwao7N0NnbdDAIfGKbr8B5WqIepdqS9/aV+3To8UkhfggQo1PqAWLSB6ixLt+UYerHYEtyF/EbyzwqRZlm34Br25Cija80PuV9R8+xF3+z87ZKN1/v0ACBZ70ltxnCRoU6hPrdAKghT10yzTKniI5NtNypnHwlHKEJEzP6k9iIgIKSESL6byfXizCzkVqEQbGepklFDCFwTo0bMpITqt+YLNlaqYdgczvOuqRqNI4U/iBW1hxMFqwZKFLEn0wCzoEtPYVrHWOQxydO4J/t5C8j5zlNTiZ+0/4eh4DMiVVk7bZou6k53PsL+v6mnqezOweRrp5vYaUVvU8eMPdkgn8jd9Uv8d/QsFhsfOqpEj5iZeCbxPKrPfhQFjty5vY5whbwEgwRLo3pxiRJ+43Yc8fNFMqngytpMUZ4Ftliittkp96KMI63MoZyxrGSUlgOmli65LD4OB5i5OwLYxvvdXAHU9dM5B5+Tn8at8RSEKKn+Ht4HbZD3CvT9d8+ibs0mFj6yUPX8arRxNIY61Kh5Lj0sksfGbptc4XKI/b3DfPUu9EimymXfKXlhU16sH2DgcKmOuH4z10zFRCY3Edpr3yY06wT8WrsIts/f3vs31u9ODfo6z+8pPkwUiuMWSTiz5GaKNC1odxYZKL4gl67S+GsP80BQ2KyIqU2L0x1FryfwsoMfxQMTz3TDleMFZjeBIcSZI+HO3OsqPps5n4kdWlh99SbWwXE5KN2S2wCueXa4q2Yw+9FWla/e/fJ8vJim4ZjrCz7XENM1WtTdN9nCPZtzKGtM44PdPrEHmLRjLsTFQPMNDWeFoJ6bqqKhfiYPoKg6pwgLoK25cQBMRovydECyMDjAp90jv3aXeBB4do46HDbbAxN31/eWkHMyO8kG7uYduyfTnQ4867YJAbfzXmOd5RN4g0cQ4iEQ12/Piw9ZdKJomHTbCPqjNXi3+LGrzL2ispofsegmt9FUU/R5xtM31gZ4+8HoMTqXBUxr5I9nz1ilHgPxCkZkZdtcsp2nqsKRg8CAb4FlwF0XMuNPMdAfQGYQwpub7VgKxGTKpUkGLPVxmn5PMGlrTnbjBjXRpMQwDFnLwL7YBS2XiQZYUADw9LifETSvg1VLiEIQR289BinwDYHGYa06jnoUU4wOxqe4o8ChbXzA15yuDzLtBEd/Fs8hnBegpUKS21wMJcxfnHweJl+aEza8LmQYG4KiHAzLAcCq7v2nyt5oJMY0h0TZ4BSeylksWmJbF+L53iy06nSk0qY89OHOB/dpZnIDUEWbEQsm6gWQ4MujVvtKxMVO2QlwXSim97dL+sfwg4EVNcjPCYxNzoEe2ly97VWTqFpeb5tl9e56Sl18gHj/y4/GrQ4Ef+p3j7BWAhzedHTx8Gp0TM5+WEHvVvX+ZCmgm+BGnVjG/eVelcaA2n8Z84moQagLL26037Heem8NTZe+1cxHCBzLSMk80EsTLcqDqoUozzDClMAk/VVFUrISLnFniE7Rla/L18JHs/nuKc30Uyrzh7qzbJqh43FUNPOtBi2Dq2sPA8wiQCsi8ryhv0wcLqZpgliqVeQz0mhX5josgnFElvsdbASJX0QakpmyGBg6r6my0hd6chsrbEX5fd5L8J2IGP6cyND7Es2Js8ceEgp9x5Vrs//5IcmJtEoT+wfiLqX7R0VoXrRHIpeR3HKc3MJ/Y1pAM2LhqqM0xn/8LLWpMBipJ6PBSAZfe9jXz8QtaEfCG7VA5L8J5ph7cm+5iRnMLDUu6medayo30gPKnS/F3D0c1s4dba8W5qk9mNKHoZlytTLJDtL4edC1Ol4JpgslXvnb+FT720euP0vukoSqor+q3o/i6rE8cprSzZtzlat7mPG/X96iwRSk7CgEzqCOYsTF3Nni9nNCK8RCjcyV/8NXVTf3uL1qT54zHXiV6vNAGtjx3+ZIX+tu59zYE2paqTp7T77HlWx/U/qP0YcndbzK5aao/mq6lqREjot9S95W/Q0x/TLY0x+BcSLqNV4M/RwPYwWZzMUs0az1wCkWQTyHqbi2UyhoS0jtb6HZV35lblEYvoEYMiejSSEv2NRFwEVpepdBVyMJKdrDJRs9ewCIS6ALkpXmsKYD3alxMvrlw+sLqyn+Ju02L6VMLbB0S5JbcQmHx4jyIORaKfa2/SBklLCKSujYWseBRIGo0hg5fGnV897aEyKh3M/131oK8GsTk/3mMUX1owxnbhcGW8jjrnl4HFGZbQ4iX56zLKSG8qQh+fDZ0NDR9R3aOBhAz0gvozj9vvWHIFci1wdRzZYKfLoYgCSJf9solv4jfsFKsp7G4RENxPNdrQSKZJX5S3KK04QZow+ELrqAv9TiA6tMw70u8CHnaLVKhpUw/ntth1eVTUWeRi7k3FJUfgk7kaIn6MN1uJ0Mr2yw4bmK1TT7OjEqplVC8eccp+RWIt2w80H6zj3axSJUpsTxKEsIElFmM4ejDPNn8xZlj5D/SEs/nHchSkVmtXRK104Y+oCrqSwNBZK0O9bDROvax3uGTH1woy1BZqQIE8U/EjWo3/0DYbymi8rFvFY++8mzv3mV6lGk6cHXfwxW3FNdCfYzXbXIvS+KwLc4hmFZVbQmfyDfvNasx30k/100esRC0rtJwBIgufn/48Ci4Mk0yxiJprmD4AbMViEh0snqsAk8BCry7ITTAZ8ESqL6ZzNqNx9VG5/vv+mFHf9UgsSVZeKi4Z0/sNAFV0HJOC3xe2WkjA1+yIWwYAtTXSVf0nufbBHG8mSjQbg2lyL53dBFDP3BdWVb/5iU2DurWQEMpNw+QK9V5eqbcCGX3AzLHPMcZeWfX8u7soxY/NjLM2aJpJsIroi72CWYSkfqdt3B/W+xyVBIWf4YVsgLrH+Gph5ou1Zy21TqjUSy6PcvPetxPVA+uMBMNJBsEpGxFNGQmKzF347jPU3q2HsO5U+FvPnzxBRzhj3L7uME+jcbNezh242u1YFGJPTo0e8kUt++/p4Q7GY++qbU5b1Bk/RxtQCTzavbnycLshxCpI+n1avxDuDb4hhXHU2lr1hWG2OosegFKupIMIEL6/KqL1I8XbtKUzr9ZaPwA0d06JScuLbheejRybwjFyvGzTiwHduLBypkqM2uPiTE20TpTR/k4gbWmvClSSJnFVDlPUWM2ILxJ77I8WHpspStXJ6bxS2hUYXNOw2gsJ7N6se60VAJz0NNGR3ACgKx5a5lxvkyOFbrpct+goPBvR79x9mqeWCab4ANwn7ZnYcwHseOiXN9odLDyC90ImvsXQhHSVlW10dCwM7UFyt6zaN3fRFYC+G6uGhDmcwcI/vmpRpy4pisyihtMaU0eikw6ptZKR4MVUkHMmFcca0MfHQ7zsRvnpHBrACgeJ16s5gGZGFh0EvJJQIKHKs/4Wk+wU7/WsPWYdHLeDCWzwMnk6aVd7dESorlr+wgRVK2OapHnt0RFJyuuRNbscXNEU4ap4h/c3uk3wsjJhRGdCGI0CqXQpXv1/BYGa88AzX7v7X6XX2t8iovbEeM+g3FHTvucN8SnrY0BxdOFP0D82zDsGGq5RQvba4HPcD08wRfV9nRo0BbTdmVjIjjEXyXsXLoo3DnxOU226BgpRN4NStF434Oqd9LpLBqhOThsXbpoBJ0/8rSgom/CEiFo8mPd3QX0hzUM1JP0mKJwirmTXq0UjBz1xJo6YqxbNdavZB7q9a6fKkWOhHXvItgem7g2E9K/tuO8aVErNxTGqTfvXGMbXCDmBwhK6UmRAF70pPkePW+Ed7GOGqg5Qpbn+uuqgzCbqEjtCKMPbcWX0Rtjo9gK0+08hTsmyhFEGGTFxctCG6/RwrsS77AQD1nBuLj9XVhb5SOgVPp9BtwCDYNAZZjSzmillKlEtQII/k2jtC82MZb0Y+kk0w9kC1EiYxAGycKqupRuYwd+OVUzudI+fQBGXUj/Pkhz+DtjzLTMwEArJU22g+Q9Mgy6nrPak9b1dLPMbZr4PLeLteSRDHTOpSkB4u8UIV6280O8nf0zD+7Hh731wlCku4TO9BE6cYs6hjwpz6UW8dEKPf6ywoGWjd4nzh+bU3Y69r8EMgPFlIvFCMNG9efLEbb/NlIaVyDdpykPWYE5lEn0F+ilsLx/0Zf87FRWPmhnoQJF+PSNppEA5S9RmvnBN/LRzFnRlgAomOMWMx5ejNPSa7iGeR7NmmEV5zrRNkg7snNN4S2+E8B838RuXw3dRvYlngaUMfH2rztd3lqBONjb22L/+kQyjayHMUFG4YhRwgsEYPb37vUca6ogJDeevdiEm4Tc6DLFwqc5N976rnKfHt2W95nhxO+7LCX0QbKO4RiNPkk1rv6wUWfF5OElE2UFcUjE06b1h1nO+kRvcG3hBVqtRfZUU+Yp6IPS1hkLIFWRf6jpdrYr8wSeTMAu5P6B+qpxvxP0qGk2tTJAv7cWHhYtpMoCinLi6+uk/dmcP/80OyAVpnSNOmXbfqSgFUjTepYY/Gv0GSMZHSW/VL77J7lvWPzIuP6amq+LgSlW0SUl0Nhhekm269LetfGJfvbjL0noSS4TPSVkFHeCg64rV4rqiQWM9d0fIvpCAliGIULFkyhF+YRrWuqrleYLycsIfwRBpRSlVhytZQEmujRXUHqkxcF4CxHHa6vtRwtG5bxteolTfvx8Uuw0Bs3lhYKcp8D0kvtVCGlrFgP1HK8NyKrKQMBWtuIywbj+m+obHCDf3LfL+BbqqRpocV6bEYlm4dWjaQ5pqTc3wplG/b3OdxmTUzN9+uNa9kiD3MSi3c8NPhWBeZKSiLBrZ3Z4U6WF+E3xMdSqZS40Z1pXhr7LgfYEc2c+t3QAvp6sFZQ9bHYJ5I9zwWwDJJPCwDeOJ6ImQxfHYlu2hVG9n/DG+mC3CxOP6O6NafGeWKn6/FKAQaoBbCwMA48PS1hhrvV/Tl/NzMtUw5O5L9xtaBLF8JpxIXh7yxMAkzLO2zyKQBSZ4EMq9jwX8yFaosaIjkwyH9vFa6tA7L4fvZwKS9aIVn50yifGpKgmttc6bJDGo/fT76XNGunD5hjgJXV2H0Ve0jZQGAjxjRu9dKAw8BdmuF0MHZOCKOYMUnpWyocQfJlYB6H0bcvRM01dI0cWqfg580YxtilS5W1ug8AZPeTWlaI/8LAdLCnOJzLVC8F+dRLLjPOalUKkmEDBve3vaYZ/OQIIQHQcaBTTdvlH12IeW1qu6WG2N+LANpcuJ8X8+bo1sCev/JsB7hpctSn0jbPI26/+TdmfpRPgX1CkY29fcmQSuJ7Z/UkcH/M7EY3lvyh/TEAhldk32n3ZRrjUD+ajgHSHeelDizPWbCPLa4vhq+faPKQ85IDsE6/eiOWjCoDQsqLT6LwPyiLq7sXz5mcp9R+3KmNRJ1b3FkMs69SlhANLWFp2X6AOYbjXAndgh64/e45I+JhiFfZK/RWgD1KLzg/NYQ5D0vog+mFXAr6ime9ZkVDPmv7qe/Co/buKJk1qIEs/0I3+KiUdGBNVOhTCWRHX1nG/qhIKHNRxpkTidDii9iAh3sy+xhZ5Qpq0PDY5DrcA2ZazaZlEps0/MOH51rHhWQUHUy8EWU/libSIN7zCvHvv8P2D3oJ2CUajgTz0lN/AFoGPZbfc5KcYFhc8m+0Eclv9NbnvpDPgYZy/Ttc8kmAlQyaY2QL/5/uuW7OosiuWbSfatE7nNE1YNIaZOAe6X/wmEX0ArLGVha7SmiPo7ylgmQ2QMbRXbpnNKpxlaD4fmmOD2SCd6+4YnChqjKyhuF9BInEpiqYODoOKrlAJpYe0fo5+KzGEMjaszPDfOgMO3oJ8V6B5vrDdhkPN1bKpXhxE5P9brpj5F+nFcpmXM1XGlnrCA/8R9FoI0r4Lhriv060I14wLGFj/3meJjqofr/3UdHPgNfehoYQHoKKRa0VzeMe8ndxlxUENu9I+5dV7H8AeFX+1FWO6cEAMebMUFHSQRGyUvMeSUateE4DcYv4xLbRU10AJIUAwdw7wJ61adhq3sJ1LEmN5K744aCt4wciMhXr/2rmN8VPhxfr7hXOszrPsLGTvi971yhceY3feIGV3k4aroPimB+rSJ2yymJvGFtYNfEsFDjuoqcyROh5rxxF0ADysIDG1HhzHUi8UZQlnFr0tH4BuR+rs0KVBKz3n+yfuvygKIl2Cku7SikAM9c6oPEBZIGYiewcrlCXlUnoYwZzx/e/1Nv19Gd54tBnV6VVjrrJUXpyjN1GrDeB80nt4EUQiYsu4YY9uQf/+6n4OBK4Kr5DtP7xYJy/AqT0G+44GbCGJeHovoBR9m/1nf9MNtJlO9RZn3MYdQLqIIETtIThbZE0jDghQjDU6LW/D8vzdnAUTB5A4RX8R4NCndxrrORnGKxLaiD7IzLRqCPXiT0vgr+Rde6abgMUn6VEIlOZY9vfbihJEwGE8lNV9LzqL7ENuZkVAd1/cK21mxt5MmafwkzPGSpmzeuYfRvfzF1GeNnqdjMbp4SBMDlZTTa8OCO/+5E6CS8Jfxo9bTt9NLoBTJsN5JDueXSUq/zdAgUqnux2lCJ3zgfKLWfV9cZdm8hwkYxIWhQxfFubcjGRlCGVc65euN6SqkMNdWNueKOStPJ5IjFOvT4IJF36NnAaGqeLV+nhUWDhfxeXRtpzKxk7TKUDhS/WE+13pE4HkIn5YePgK4LcEp5g8yNo3pzG/LKBW9gz4w1iE/a1X4g3xlEOh0usOe0Usbaiz8ot76J3J0/1/DCPtjsBpG/2+xTgHK5GYD95/ZaFgXXuIORWiUg2PNrmOor7eoRrQFjFLf0XIns2c/kD29c4X8IArRRAuneXnw1x5OXKT0yr2zXz73y0pHugU1rkVye33tz/ZuQtoReGGTCyyi32K9mJog70mBfRXg4gzjyqjDt0wSoOatYh5C53ySLsypM1Jqz9UwtSAvocXAXYYgzCXXFndNQREmPVBTIorXNJsty5GuG2ZSeHlGtwbOBifJ0UoW/Rjbk95UP1oRQKclh/0lE1k5EB5MDlpmK4+ASW8C+xcwxjpx5K052o+dUUpupKWOgw2JVbdjUEjgW6kUMyEEOxvUpQLAiQqP1/Frt2LzNaPLRX0XD7UQJ8ZWpTP4/57YiVZ42fPwRbIS8TZrmPUmAV0fyPZqlzpGbVwEa+0e1m2op6hE2a8Nc9JsmYeejpMQ4qp1ewhynjGbpIe3GWoKyQOcoU4B8bRgriJZOfgyUyn7Q9tA3malOSL0UKFNs1rF4wjh4uFMVF9qTlTR+7cpQobPszME0OuqUqAS4epkAJW4Sc2KVFiUPTUSvDhhXr24I90LMmfxQMH6mKwJd8TPTIMKyaRzHKAMxLeGPIwFxUbTe2MmW30NFV7drMlRUxabE+gDxhKTlPLZKjvc09JvqpM5QejKoZzxntdLe4s+t71eoJAilmaCGB3svz2nMO5mzvDcC+vZjSy7IlRUo3dKLgMcbOMM7nvrIkeb/J1RP9wjB+YrkfuupPDJxAFzRMJdWO72kvgYqQA8miGAgvQeL3sWjlj4R/4GSsYPr2D7637mOJVv4Dsr8Xmv3whX+QHgZTyt9/XeFDx7EbTb8jn9I+dkw0mW9T23raqJWwlwjwAYYMJa4NVvl0JlZkegYbY7nlz7N3XzuZEad43AwdPSzyItIftSRXqi7hd+saDSv7UtwCtvYWw3yHd4dgtrVZNSgoqz6No4IDCr2zHlJt7SXeJN0+Pzr53hcTfTRXpCHgjxph3bWeMzVOqpCXgCg0VBhg74pLNIPv8lzPwGz551TtmZfdIpCmLjSqNEK7n9xd3UPckvuedFjudYVp7pbIuBK1criGm8oxg8d3jtznJ2EZD+XG0vSJphT2ScfDRoZb1rv5JOhiAOO/b6NuHsNlpUJ84wa8D1HS590yV9wp35JMxMvwRYlXP2NobIVl6zUxzvEN5YC03hN26D9VOuqzlqcT6QjcdA5nlzheJF5AsMGyvB13cgBWf2kgSmJ27w7oWM0s1z9X2cj40+YfTVoDW3vEmWXBM5rukpJCj8igp2rgPtYWlXzoLDNtLH+zZUEJBNSIrUMGxpBiRYIrhRG30nAqXunYQiBiP7jUD6h+9DfHI9wfNZZJSKmduayakTqgKdSUovi3Cv2c3Ezss3VjhUYyNxO2lDgy9Tem75POwlQu6K6JwR5cG10tEilqh9F/y86sDGajOxLLZY6dx3pQ7Z7VIapO1D+KWBO9lDW/N7Tcfa+bRf7DBKQ5eSH+uyRemoqfxzUuFFAWedSS1zwfZFMQgjYZIj3Zke05WvWPqMPSpCVUzIDXVWi2AZIk+Muw4FeRCrZnJBe6qWlv6TXKbyNirpOkygjD+hjtyuK1s8FnPQzVp+VVBOjF4Uph1xKNjP5AGQxSf8Se9IOAf/dMLPvZ0yB44cMDfR5wu3NFuRzpSfbdcXDMAT9Izf6OUXmFT77UJa7ugwK2RLN1CjkYu7wmyb9PsEYqKbbTi3M/TiGqn7UIzHOu94x5F7iIHcXobW3veDFckLLu5UNfCXEnGfyceLAiJvvPZ0IfwDM5Obf26/Tdzkgi5COHuFo2usZD3Va3/8XUtoUwGe9KjqvO4+/oJPeSQ5fjq87hZAk17LgBYg1NY/TtZdgy1xjdb4D/CDjV+TbkFD9A/wOCANW6/bDs4oIxsEzZuPKz4Ayw1ZGkyDntkuy8OJY9RqKCbDbAb+iqGfFLuNDY7NMYVuSi36TaKL4SgGQyMCJqdj0WAaGR39J4CW9YVAtNGUF3wN5r6nq0Ir/kRC2hZrDYXpJZmVOOay1o815JRFocbF9P4dhfsscOC1+bfKif0OxFj5ez3bGZUqZ4E4D+pWyibAItYbjJU7WO/EPKneeXWnN+hHdlzj3s8D9nnZeI8iFaqiulaOrNdrBMTvHagFMoZrBZCHE2MrnZYMRyuaExAVZosNMvHuZ9xIHAE47HDZaFG2v3hxbGLW3/tuwMZUMN4OxhM3Yvx9RCDDrKMY+2Be3KSX2qIv2hVi8ApJY4v7Ben8nAyc9WdvX4RLcRtNgur7sGzt4tgjPkU0lRgrIkfB/T239LThJhv6GQKLDnDcFFYg2deXH3M1xBHzjbUfsYCMfnAfaUAhd+aL2BdkBXTf23JMZ9hvQ0/WAgITOm0v+hxqbLZ0TMWbVj+a4FTM1ZhkXxL7VgFxA7eGlUmZTKBW547pV2HVSFR41aw4q+ibu8Iu2uUMgug3X3nT9H05t016vToMaBQ5nTag9LzcH4cLjmuTDKCTh+s7nE8GXIzaay0aBt/NwiwOXtBbj9tGOmGraLeKvv6mOkfJIgALdLsN3k2dYQ1VjUYQ2TNzBMf5+qDEiUQv14s8dR+iSk1w8tR6HOQT+VyH3r0Gue/FBQHzx8fuDo/ZtpmrQU5Nqnn+gZqr8GFOT9d1tnmIKgEW7kLcHmCFus6N3P15YGESv7l9IkTqFVDLYoOL2nwF/Fs7KNp3Y59KHpSFhUojOSxmmVMBQn0mqO4P/5WR9PJqlAUIhEpX3J19DniYHKacVSeTXNplp3ZrYo80kcgarToWmVZhweyW2AjoQtKKsDL49QwLeiUpTHqkn6QgXz1TgAKWzctkvvbNWvtIRaC3ofs5hHsqnxwCDG27URgAjlMujSmtZLcvA+8yltFMpYiN0OGNMyc2bQSEXpQRY3dxNkOPk0qa9dAb7nMSa86XNNEovzhGi0lT+FmB6Fp3y+pYdWPkC0w35YKbVhA9sJ/VuN9SUUtvO1QAE8Gu1taCoARQONFIeeNEbXOMWuyqCYaXj5ikAGhlrs1dvi65xk5hTJsHGTnICcE13McgX+XrctBy08+3d3TBTJ0oYBiZ8BR9rreOFf5l3oUmXdMO55Bos7Pk/mBBx+S1a+ZUML9/Oswkqp0MUKn1pkYxHV7F2X8FqSo+4rohr8dfvrO4/3KgVCifW7dFt35zC71a35iP+ODwhMvLzLxgi93CRO6hdBVRUPoxSTq46Z5YKvBJy1lGYoiNx1dELqfCQigr1vSB3h+arx042obephUlveNBqs21j0O0g5TDIgHXvqGInFX1m17PJmAFECRbMWK6IRsRPRvlHiM8Xo/eKWvN36+buKChU/EBQnn6SeryYWuSE0GJzwStn3wb3rk89MTfPDskMdHJ31bIoGKliFrhey1pyK9Cm+gqrk9IFooFXEsI+vX64jOh1smdFsptNiISrq5H39HbsyecbRGUffF/OagmBdK86n8unCIJ4041FmopUkHb8frOs5l8QXVzCVr5cwyLimp8DthppnprJNOkIxzf2OYwLL/JE4G6/B721tATlXQ6dg4meQjuPPmIjRp1SwIKdRM79BsJBLO1MSjKFJgFs1KUERevVu6+vvrs46SJD2mjlTb/MQQqSLxaQSnYVvYw434hu/N/aVNaEYpEC6Kk/OwDGITHH9LyfXeDkgADMF7FHKwJLeMnV9OCJGI5fUylky7hE+bm599Ff19Uhw6HvbpV8kWzOBB4hVUoXGWaGXWPkhNKtIasGiTj3IuJudTy4r1ZIzzd9XZLfvIA8aHkVAl+2bA5pFNR+pakdef3KkSwkBbePWpPsfSUWvlqYJ2Ou71fph10UOJlE2J+YDhSyLZFBArfnd0i5QUcI7dtGWH8EQANrTpNeZWUcwr0FSKW8deESEezy5Qgw0TswWAGTKSOfUgFjqQUoILI+cLp43W1angsZcW2kmlRPqVDBCeNHlPoIluEW5WE4w/brtZDnGD+/dmPZBPjrEEdf8Zg1vh25FNRYK0iyDHuliV6s9bFHVlbn/i0APawnJP74RPIBvFdk2vHTRNNggffgcGPsOqmJLJozLHVT+Q3Q6R2VP3XECPy91bVCG4zKhGJRi3JqnrW6iXdgfS/IO95jPGKwyaBsdqk3jydoxCpHqEDASuSkGAPUZyLBi3tb/FI8HUPlHbPXQo8VTShuo1hZKOqszkTDt4VzfG8U3M7j8RasqUEae9YHXfJKtHJiZCPLaRIl6p0FiHfd9QjG5TjN3/nodksZs/9h14qeM/2XUtcANfemQF5szvKOr8SWruheFYkBQcDQC3tCGnTlNPlrXEb8n6suPyRkTBPiqIX6/O327eaCyf+kNIH6UgQ/W0KbY9y7HNBChUHmgXsvV7Vgy4B/l9yvsYAMRfLMSmDEVq86i1PmaJbTqRS9JlR29LC/Jy9Bbo1plwTFgb7WYJeTGOid822MUN1b+KJhRDJvhm/8qpAumlez48dOV245Wbl0Ad2KcOhe4VhTisBWQVOfoOXLIDY5Csw8yf284l8OArZHXqEa4Fkame1AZZZzAi7IhqTAgNjBICTgdhWw+DE+APq+2yEX97c+ozdWzCGz3a9glKtrCFWUuC7gtfrkHptdXnjxgFJikxNrqzilWXALNr/AaY8wyb0d2rf7TcAq5qdEHIgNFRAKm+2FDvkWXxN3XOzIi2UQyCJR1K8mKX8KiC2lngAOJn9ePznoXPE0NdkCrgOtghExYpAaNyp15pqj8oOlNgQAlXqdNjYPR99AYkvHonFqMzgnuD/oZErINpkeJeYoKwVjD0fBsZTEl/NmCyJKE44udHp+qA0/oSe4Y8C9X3DaOF+0Tx1/Mo+nLhaBCbopt3416IUnLWspUtcqoMjpW+7GuqAcQ71S5MzfaNU+nhHIff4Eo7wFeWlg8Hns8tOzb4yXuKY97ecZUIATFc15JQ0pn9iJgUF35KaXJnxYrShw/YCMeShc/C8/RlpkRWhDZ2WGy2mtquArxIgNQdfArFS4Pon7nXr1bD/bW6g0D/u3NUBya+9MyvvaGXGYeB8HgthJH7a2vy0C8ZOp6T0UJe9mY8iXoz6w4nDlOvo6zcqBNElVSs1qD00+EI+zpDovYAfv1Z2zc3q/1Oy7w/GObsMKMX7IG5Ksn6ANV8xB06zC3v2NF/KGzdx8mdT8v6aupEIlTlYM+zZEVdhWK38SBeK+2gQ8UBe5zWyH2SNYDa7b8zlkZBUqTE6THy4rjukp8pjj6JUHT41vMfxCA/cFeQ1xLO9BgAXenf+3fACGIHY+88vRo39HeJSz9ZQ19Dd4fGqmIk6mShjYQoKIHzsh/sATr9MkLajY1IL2Y5YaB/TkLMmVK+sazBbIK3q4CaCaRC2O6qVTpUt+kH1EyNZobO3UreMLYQCs93KzZvcaJV5Vgo/Xg11Dgjjx2mi+iE/c7PwgfOtZs71gipi5tbUITHZkmcJ5X7Hzki/x4Ji9QngQ5ycw8A11u0SiivmNFmx9mq6H04LIrvHkce0X8VJmGQpc/n1NS1olQw3WDlk7wltrrXUQ6u47Rplakd+/FyJL2x3hRBk/4LY24D9YOibRgFun3byVkJ7EqL49hyGlbqmcJuBe8I8Lj6/s0v9EBiLoIBAHb1s61vu0GK89z47xl/eQ5a56/tIk8OCxTb6k9y/VfchQOgNRIjkX2gq2RwuO6e7A60CHIlbpiLjxcfUJylDgt0OIQ7DSFRAyFMQAfREmV8eHPdqTIJY8iwbhLHJJKOKFnq/4zt9v8He6d/Ek4HPKCuTE76Ye9elFpeyNk++uqTRgrKPyPJNZGt92XOS4gh89GQYl0O9NeqOHBVv6w62BHDwQ5OdNSR6xPBa9kuFQJhIEC5cqT+AHbgmO1OQECbDUTbeTFLqyU6wFXjoi7PbEs/771WyOF209TLbtH732XOo9Qy9pBBNzdEYNgc+J1hgwduqB0cZhF+Dcg7wGX3hvC1RcMDLsPYLAfbGmr4BVi//4Ny3LClICrRTNk9QDNZcubH3QmONxRi5gjq/cTY2v3MSp6T5LW3b/c1TUpMpCs6v8levjx2Qngivzljc9s2NtpCPkG8hvuxVCtIP0vWH3wt+nKLJvN8Os5NU51b3uhDcOA1J5YcjA6H0xNXc4nmjmbb7VM0uCpRIGa8AYPdJG8QvA+YfZuLt6JwL5YtU+Eyw0KpAwiU+ZYRjXPQ6B8WtSS/fxZN3iqg5ICVODjwPd6cfkvIEfaPTA56N2tOzB134Or3XdGZf5dVz4zHYlcu79ASNhdvNGVQJQZVomsFgQ6aYGcnpVstn51wtNjNkNdXQnoq9MyXXcPjPPC1tH+RnrLiGCuGJhAymQ+8k9iUEl3zB8tvHUSRK0vhgXeXIkEMXlLeCsGnKNEGeKJ5Egw7wOxsQCLlm53XD6xavPT7xUjIzfz3nK+dRlWh5M5uGwLOTTSW1vlMus4CM26k2Zt0QoK3b8hpvO862TA+1e4WWz/daWLUlQY2MOx3QrJ78gDFz8pbXJrwlmvOeg1bBt8mN4vhAY+mWSmaxcBJnrEdayT1Xgrr2cRQ3CbqYQ27ypGHxuFwaE1A/poDb7DVBqyFma9QN384V+eiyjoq0TKt8G0YNbjP5GyLu74LtrgSPBoC89cHsTxWccAuv6xb/oQqurQEDVnK9iqckdpV00lMVjfCDRELNYBf3tMgMsBs8FSALcJ+B3+SjsOzwbhgd4rsNU5ljnIlbvEzYXIt4IYvB+UQKCvnCumOBXzLDQD1+HDQdBMDpB7mBdHnN//mV2l6aXwvl0dBeTh9qfmJv9ieXFUHBkhmPkVIMVsAIzGFzxQKC6ZFiV6QoKhEufoNqnvpedQsZ+YyI16+3pU/0BhGmKN3su/RkkfSM1sx2Be2JyUuvZrqGHCX7RO7X49L94XVGMq4mYJFja+z4aQC6xVFQcV5cL9FZnVaIjTtvDG143poGtPJAjENFTpggOVVPwC6f7y0lSiGtb3D/FW3FtljxqsLIqEc8vXgmDqtUN6cDTaWDXSzqYqyJNky5Jl7T3J4U8MLKHvGVQbejgpZ/JjLuLMuCicWP/76Zs+1vD7UHmsh8mu5uE1SwmGoFgCK2CtzulWCyp1UCj2VcjnTC+IYp/6bx7JLhSFZt0LEi+jMpZcfNE6+7vKspxS20IlxZuuX/GeHSO+5EhZKhnxqKtSvm5N2MnDgBTD089YOvpGIc+EHqGFjBttQ9yIGpvawz7p9/nB/A2QmQrf7IO0Lb2U/90twSVOS+fDvN3V8rH2/8LgQII9rGqoh5YUr8bZq8kWIXKEmqnGhhOlNX0cONltxjL4G0SMDsPpH54k3CLpuOEX0Pj0HzVFSmVEnpls7v2qPi9dHH2ZIs2UFAarMk8lcU2+8m3rNdTjt9JvoU5EHMBl/pvGzR8JYDcBkEinT9ZpSDBgg80skfxnsmHB/7gm8eD11uSygcoJSb4jfnZRv0tH47F3z7fCfoF7um4bHz5ukYbWNrIKNuZVyL90XInJgXe4egSjOROefYt6f4DbkLE7xn1nq3VLP4vBQ8eEnC/3ODoTEYhs9ohnCCYOCS+RTFaSxrA1FoJMN8AGBAf3XCroraVZp+pGF9Y8Xgpr31p5nmHyPQJWVjzWA3R2sAvKT2m2QXm2K35yWujy2M5K4Q32yDGeoPwM/y3/n60ET1z5lR4HyL195YpGTCo+XZfS8tmTOV998dtHelXm3rKUEj5njZ0rtCSVSVECf0GgWRYf3xaVndWHa
+    </script>
   </body>
 </html>
