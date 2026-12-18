@@ -1,0 +1,490 @@
+// タブは曲そのものを複製せず、曲IDの並びを保存する。重複する行は別々の項目として扱う。
+let customTabs = [];
+let tabsSnapshot;
+const mode = management ? "admin" : "public";
+const targetKey = "destination." + mode;
+const sessionKey = "tabPlayback." + mode;
+let destination = read(targetKey, "");
+const getTab = (id) => customTabs.find((t) => t.id === id);
+const makeEntry = (song) => ({ ref: key(song), song });
+const makeTab = (name, entries = []) => ({ id: crypto.randomUUID(), name, entries });
+function packTabs(lists) {
+  return lists.map(({ id, name, entries, order }) => ({
+    id,
+    name,
+    keys: entries.map((e) => e.ref),
+    order: order && { ...order, indices: entries.map((e) => e.originalIndex) },
+  }));
+}
+function unpackTab(saved) {
+  const { order, keys } = saved;
+  const sorted =
+    order &&
+    [...$("sort").options].some((o) => o.value === order.column && o.value !== "manual") &&
+    [1, -1].includes(order.direction) &&
+    Array.isArray(order.indices) &&
+    order.indices.length === keys.length &&
+    order.indices.every(Number.isSafeInteger) &&
+    new Set(order.indices).size === keys.length;
+  const entries = keys.map((ref, i) => ({
+    ref,
+    song: resolveKey(ref),
+    originalIndex: sorted ? order.indices[i] : i,
+  }));
+  return {
+    id: saved.id,
+    name: saved.name,
+    entries,
+    order: sorted ? { column: order.column, direction: order.direction } : null,
+  };
+}
+function legacyTabs() {
+  const queue = JSON.parse(localStorage.getItem("gameSongPlayer.queue." + mode + ".v1") || "null");
+  const lists = JSON.parse(localStorage.getItem("gameSongPlayer.playlists.v1") || "[]");
+  if (!plValid(lists) || (queue && !plValid([{ ...queue, name: "旧一覧" }]))) throw Error();
+  const migrated = [];
+  function add(id, name, keys, order) {
+    let unique = name;
+    for (let i = 2; unique === "すべて" || migrated.some((t) => t.name === unique); i++)
+      unique = name + " (" + i + ")";
+    migrated.push({ id, name: unique, keys: migrateKeys(keys), order });
+  }
+  if (queue?.keys.length) add("selected", "選択した曲", queue.keys, queue.order);
+  if (favorites.size) {
+    const ids = new Set(migrateKeys([...favorites]));
+    const known = orderedSongs(
+      (management ? adminPool("all") : songs).filter((r) => ids.has(key(r))),
+      "favoriteFilter",
+    );
+    const keys = known.map(key);
+    for (const k of keys) ids.delete(k);
+    add("favorites", "お気に入り", [...keys, ...ids]);
+  }
+  for (const p of lists) add(crypto.randomUUID(), p.name, p.keys);
+  if (queue)
+    write(sessionKey, {
+      tab: Number.isFinite(queue.pos) && queue.cursor >= 0 ? "selected" : "all",
+      index: queue.cursor,
+      ref: queue.keys[queue.cursor],
+      pos: queue.pos,
+      repeat: queue.one ? 2 : queue.repeat ? 1 : 0,
+    });
+  return migrated;
+}
+function readTabs() {
+  try {
+    const raw = localStorage.getItem(plStorage);
+    const saved = raw === null ? legacyTabs() : JSON.parse(raw);
+    if (
+      !plValid(saved) ||
+      saved.some((t) => typeof t.id !== "string" || !t.id || t.id === "all") ||
+      new Set(saved.map((t) => t.id)).size !== saved.length
+    )
+      throw Error();
+    // 復元で追加されたタブ以外は再生中・移動中の行をそのまま保つ。
+    const existing = new Map(customTabs.map((t) => [t.id, t]));
+    customTabs = saved.map((t) => {
+      const old = existing.get(t.id);
+      if (
+        old &&
+        old.name === t.name &&
+        old.entries.length === t.keys.length &&
+        old.entries.every((e, i) => e.ref === t.keys[i])
+      )
+        return old;
+      return unpackTab(t);
+    });
+    tabsSnapshot = raw;
+    if (raw === null) commitTabs(customTabs);
+  } catch {
+    tabsSnapshot = undefined;
+    notify("タブを読み込めませんでした。元のデータは保持しています。");
+  }
+}
+function commitTabs(next) {
+  try {
+    if (tabsSnapshot === undefined || localStorage.getItem(plStorage) !== tabsSnapshot) {
+      notify("タブが別画面で変更されたか、読み込めません。再読み込みしてください。");
+      return false;
+    }
+    const json = JSON.stringify(packTabs(next));
+    localStorage.setItem(plStorage, json);
+    tabsSnapshot = json;
+    customTabs = next;
+    return true;
+  } catch {
+    notify("タブを保存できません。ブラウザの空き容量と保存設定をご確認ください。");
+    return false;
+  }
+}
+function changeList(list, entries, order = null) {
+  if (!commitTabs(customTabs.map((t) => (t === list ? { ...list, entries, order } : t)))) return false;
+  syncOrder();
+  drawTabs();
+  render();
+  return true;
+}
+function sortTab(column, direction) {
+  const list = getTab(tab);
+  if (!list) return;
+  const initial = new Map(list.entries.map((e, i) => [e, list.order ? e.originalIndex : i]));
+  const entries = list.entries.slice().sort((a, b) => {
+    const diff = initial.get(a) - initial.get(b);
+    if (!column) return direction * diff;
+    if (!a.song || !b.song) return Number(!a.song) - Number(!b.song) || diff;
+    return compareSongs(a.song, b.song, column, direction) || diff;
+  });
+  for (const e of entries) e.originalIndex = initial.get(e);
+  changeList(list, entries, !column && direction === 1 ? null : { column, direction });
+}
+function removeEntries(selection) {
+  const list = getTab(tab);
+  if (!list || !selection.size) return;
+  const entries = list.entries.filter((e) => !selection.has(e));
+  if (!changeList(list, entries, list.order)) return;
+  notify("「" + list.name + "」から" + (list.entries.length - entries.length) + "曲を外しました", () => {
+    const latest = getTab(list.id);
+    if (latest?.entries !== entries) return;
+    for (const e of list.entries) e.song = resolveKey(e.ref);
+    changeList(latest, list.entries, list.order);
+  });
+}
+$("deleteSelectedQueue").onclick = () => removeEntries(selectedItems);
+$("clear").onclick = () => {
+  if (
+    tabEntries.length &&
+    confirm("表示中の" + tabEntries.length + "曲をこのタブから外しますか？\n「すべて」の曲は残ります。")
+  )
+    removeEntries(new Set(tabEntries));
+};
+$("dedupe").onclick = () => {
+  const keep = new Map(),
+    duplicates = new Set();
+  if (tabEntries.includes(current?.entry)) keep.set(current.entry.ref, current.entry);
+  for (const e of tabEntries) {
+    if (keep.has(e.ref) && keep.get(e.ref) !== e) duplicates.add(e);
+    else keep.set(e.ref, e);
+  }
+  if (!duplicates.size) return notify("重複はありません");
+  removeEntries(duplicates);
+};
+
+function setDestination(id) {
+  destination = id;
+  $("destination").value = id;
+  write(targetKey, id);
+}
+function drawTabs(reveal = false) {
+  const strip = $("tabStrip");
+  const offset = strip.scrollLeft;
+  const dest = $("destination");
+  strip.replaceChildren();
+  dest.replaceChildren();
+  for (const t of [{ id: "all", name: "すべて" }, ...customTabs]) {
+    const button = btn("", () => setTab(t.id));
+    button.append(el("span", t.name));
+    button.dataset.tabId = t.id;
+    button.title = t.name;
+    button.setAttribute("aria-pressed", t.id === tab);
+    if (t.id === "all") button.id = "all";
+    else {
+      button.append(el("small", t.entries.length));
+      dest.add(new Option(t.name, t.id));
+      enableTabDrag(button, t.id);
+    }
+    strip.append(button);
+  }
+  $("manageTabs").disabled = !customTabs.length;
+  if (!customTabs.length) dest.add(new Option("＋でタブを作成", ""));
+  dest.disabled = !customTabs.length;
+  dest.value = getTab(destination) ? destination : customTabs[0]?.id || "";
+  destination = dest.value;
+  strip.scrollLeft = offset;
+  if (reveal) revealTab(tab);
+}
+function revealTab(id) {
+  const strip = $("tabStrip");
+  const b = [...strip.children].find((b) => b.dataset.tabId === id);
+  if (!b) return;
+  const x = b.getBoundingClientRect(),
+    bounds = strip.getBoundingClientRect();
+  if (x.left < bounds.left) strip.scrollLeft += x.left - bounds.left;
+  else if (x.right > bounds.right) strip.scrollLeft += x.right - bounds.right;
+}
+$("destination").onchange = () => setDestination($("destination").value);
+function reorderTabs(id, to) {
+  const from = customTabs.findIndex((t) => t.id === id);
+  if (from === to || from < 0 || to < 0 || to >= customTabs.length) return;
+  const next = customTabs.slice();
+  next.splice(to, 0, ...next.splice(from, 1));
+  if (commitTabs(next)) {
+    drawTabs();
+    revealTab(id);
+  }
+}
+let draggingTab = null;
+function enableTabDrag(button, id) {
+  button.draggable = true;
+  button.ondragstart = (e) => {
+    draggingTab = id;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", id);
+  };
+  button.ondragend = () => {
+    draggingTab = null;
+  };
+  button.ondragover = (e) => {
+    if (!draggingTab) return;
+    e.preventDefault();
+    button.classList.add("dropTarget");
+  };
+  button.ondragleave = () => button.classList.remove("dropTarget");
+  button.ondrop = (e) => {
+    e.preventDefault();
+    button.classList.remove("dropTarget");
+    if (draggingTab) reorderTabs(draggingTab, customTabs.indexOf(getTab(id)));
+    draggingTab = null;
+  };
+}
+function nameDialog(list = null) {
+  const d = modal(list ? "タブ名を変更" : "タブを追加");
+  const input = el("input");
+  input.placeholder = "例　通勤用";
+  input.setAttribute("aria-label", "タブ名");
+  input.value = list?.name || "";
+  const form = el("form");
+  const message = el("p");
+  message.setAttribute("role", "alert");
+  const ok = el("button", list ? "変更" : "作成");
+  ok.className = "primary";
+  const cancel = btn("キャンセル", () => d.close());
+  cancel.type = "button";
+  form.append(input, message, div("row tabActions", cancel, ok));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!validName(name, list)) {
+      message.textContent = "空欄や使用中の名前は指定できません。";
+      return;
+    }
+    const added = list ? null : makeTab(name);
+    if (
+      !commitTabs(
+        list ? customTabs.map((t) => (t === list ? { ...t, name } : t)) : [...customTabs, added],
+      )
+    ) {
+      message.textContent = $("toast").textContent;
+      return;
+    }
+    d.close();
+    drawTabs();
+    if (added) {
+      setDestination(added.id);
+      revealTab(added.id);
+      notify("「" + name + "」を追加先に設定しました");
+    }
+  };
+  d.className = "tabDialog";
+  d.append(form);
+  input.focus();
+  input.select();
+}
+function validName(name, except) {
+  return name && name !== "すべて" && !customTabs.some((t) => t !== except && t.name === name);
+}
+$("newTab").onclick = () => nameDialog();
+$("manageTabs").onclick = () => {
+  const d = modal("タブの管理");
+  const rows = div("manageRows");
+  d.append(
+    el(
+      "p",
+      "矢印やタブ名のドラッグで並べ替えられます。曲の＋を長押し、または右クリックすると複数の追加先を選べます。",
+    ),
+    rows,
+  );
+  function draw() {
+    rows.replaceChildren();
+    customTabs.forEach((t, i) => {
+      const move = (delta) => {
+        reorderTabs(t.id, i + delta);
+        draw();
+      };
+      const up = ib("up", t.name + "を前へ", () => move(-1)),
+        down = ib("down", t.name + "を後ろへ", () => move(1));
+      up.disabled = !i;
+      down.disabled = i === customTabs.length - 1;
+      const rename = ib("edit", t.name + "の名前を変更", () => {
+        d.close();
+        nameDialog(t);
+      });
+      const remove = ib("trash", t.name + "を削除", () => {
+        if (
+          !confirm(
+            "タブ「" +
+              t.name +
+              "」（" +
+              t.entries.length +
+              "曲）を削除しますか？\n曲は「すべて」と他のタブに残ります。",
+          )
+        )
+          return;
+        if (!commitTabs(customTabs.filter((v) => v !== t))) return;
+        if (sequence?.source === t.id) {
+          sequence.follow = false;
+          sequence.source = null;
+        }
+        views.delete(t.id);
+        if (tab === t.id) setTab("all");
+        else drawTabs();
+        if (destination) setDestination(destination);
+        if (!customTabs.length) d.close();
+        else draw();
+      });
+      const name = el("span", t.name + "（" + t.entries.length + "）");
+      rows.append(div("tabLine", name, up, down, rename, remove));
+    });
+  }
+  draw();
+};
+
+function appendTracks(rows, ids, added = null) {
+  if (!rows.length) return false;
+  const tabs = added ? [...customTabs, added] : customTabs;
+  const targets = tabs.filter((t) => ids.has(t.id));
+  if (!targets.length) return false;
+  const next = tabs.map((t) =>
+    ids.has(t.id) ? { ...t, order: null, entries: t.entries.concat(rows.map(makeEntry)) } : t,
+  );
+  if (!commitTabs(next)) return false;
+  drawTabs();
+  if (added || targets.length === 1) setDestination(added?.id || targets[0].id);
+  if (ids.has(tab)) {
+    syncOrder();
+    render();
+  } else if (sequence?.follow && ids.has(sequence.source)) {
+    syncTabOrder();
+    updateDeck();
+  }
+  const label = targets.length === 1 ? "「" + targets[0].name + "」" : targets.length + "個のタブ";
+  notify(label + "に" + rows.length + "曲を追加しました");
+  return true;
+}
+function chooseTabs(rows) {
+  if (!rows.length) return;
+  const d = modal("追加先を選択");
+  d.className = "tabDialog";
+  const choices = div("tabChoices");
+  d.append(el("p", rows.length === 1 ? rows[0].曲名 : rows.length + "曲をまとめて追加"), choices);
+  const checks = [];
+  for (const t of customTabs) {
+    const label = el("label");
+    const box = el("input");
+    box.type = "checkbox";
+    box.value = t.id;
+    checks.push(box);
+    label.append(box, el("span", t.name), el("small", t.entries.length + "曲"));
+    choices.append(label);
+  }
+  const input = el("input");
+  input.placeholder = "＋ 新しいタブ名";
+  input.setAttribute("aria-label", "新しいタブ名");
+  const error = el("p");
+  error.setAttribute("role", "alert");
+  const ok = btn("追加", () => {
+    const name = input.value.trim();
+    const ids = new Set(checks.filter((c) => c.checked).map((c) => c.value));
+    if (name && !validName(name)) {
+      error.textContent = "そのタブ名は使用中です。";
+      return;
+    }
+    const added = name ? makeTab(name) : null;
+    if (added) ids.add(added.id);
+    if (!ids.size) {
+      error.textContent = "追加先を選ぶか、新しいタブ名を入力してください。";
+      return;
+    }
+    if (appendTracks(rows, ids, added)) d.close();
+    else error.textContent = $("toast").textContent;
+  });
+  ok.className = "primary";
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      ok.click();
+    }
+  };
+  d.append(
+    input,
+    error,
+    div(
+      "row tabActions",
+      btn("キャンセル", () => d.close()),
+      ok,
+    ),
+  );
+  if (!customTabs.length) input.focus();
+}
+// 長押しの後にブラウザが合成するクリックで、追加が二重にならないようにする。
+function bindAdd(button, getRows) {
+  let timer,
+    origin,
+    opened = false;
+  const cancel = () => {
+    clearTimeout(timer);
+    origin = null;
+  };
+  function open() {
+    cancel();
+    if (opened) return;
+    opened = true;
+    chooseTabs(getRows());
+  }
+  button.onpointerdown = (e) => {
+    opened = false;
+    if (e.button !== 0) return;
+    origin = [e.clientX, e.clientY];
+    timer = setTimeout(open, 500);
+  };
+  button.onpointermove = (e) => {
+    if (origin && Math.hypot(e.clientX - origin[0], e.clientY - origin[1]) > 10) cancel();
+  };
+  button.onpointercancel = button.onpointerup = button.onpointerleave = cancel;
+  button.onkeydown = (e) => {
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      opened = false;
+      open();
+    }
+  };
+  button.oncontextmenu = (e) => {
+    e.preventDefault();
+    open();
+  };
+  button.onclick = (e) => {
+    cancel();
+    if (opened && e.detail) {
+      opened = false;
+      return;
+    }
+    const rows = getRows();
+    if (!getTab(destination)) chooseTabs(rows);
+    else appendTracks(rows, new Set([destination]));
+  };
+}
+function addButton(song) {
+  const b = ib("plus", "タブに追加（長押し・右クリックで複数選択）", null);
+  b.className = "addTrack";
+  bindAdd(b, () => [song]);
+  return b;
+}
+bindAdd($("addall"), () => {
+  clearTimeout(delay);
+  render();
+  return tabSongs;
+});
+bindAdd($("addNow"), () => {
+  const { entries, cursor } = playbackOrder();
+  const song = current?.r || entries[Math.max(0, cursor)]?.song;
+  return song ? [song] : [];
+});

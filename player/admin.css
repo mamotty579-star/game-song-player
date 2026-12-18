@@ -154,9 +154,6 @@
 #library .search {
   margin: 3px 0 7px;
 }
-#library .tabs {
-  gap: 16px;
-}
 #library .listTools {
   gap: 7px;
 }
@@ -167,7 +164,7 @@
 .editSong {
   color: var(--accent);
 }
-:is(#rows, #queue) .song {
+#rows .song {
   gap: 4px;
 }
 #editor {
@@ -283,12 +280,6 @@
   font-weight: 600;
 }
 @container (max-width:590px) {
-  #library .tabs {
-    gap: 9px;
-  }
-  #library .tabs button {
-    font-size: 13px;
-  }
   #library .libtitle h2 {
     font-size: 16px;
   }
@@ -304,10 +295,6 @@
   #library .libtitle button {
     min-height: 40px;
   }
-  #library .tabs {
-    justify-content: space-between;
-    gap: 4px;
-  }
   #library .listTools select {
     font-size: 13px;
   }
@@ -315,19 +302,19 @@
     padding: 6px;
     gap: 2px;
   }
-  :is(#rows, #queue) .song {
+  #rows .song {
     display: grid;
-    grid-template-columns: 47px minmax(0, 1fr) repeat(3, 42px);
+    grid-template-columns: 47px minmax(0, 1fr) repeat(2, 42px);
     gap: 0;
   }
-  :is(#rows, #queue) .coverBtn {
+  #rows .coverBtn {
     width: 44px;
     height: 44px;
   }
-  :is(#rows, #queue) .trackInfo {
+  #rows .trackInfo {
     padding-right: 5px;
   }
-  #library :is(#rows, #queue) .songId {
+  #library #rows .songId {
     font-size: 11px;
   }
   #fields :is(input, select),
@@ -386,10 +373,10 @@
     padding-bottom: 14px;
     margin-bottom: -14px;
   }
-  #library :is(#rows, #queue) .song {
-    grid-template-columns: 42px minmax(0, 1fr) repeat(3, 38px);
+  #library #rows .song {
+    grid-template-columns: 42px minmax(0, 1fr) repeat(2, 38px);
   }
-  :is(#rows, #queue) .coverBtn {
+  #rows .coverBtn {
     width: 40px;
     height: 40px;
   }
@@ -409,22 +396,16 @@
   .bar h1 {
     font-size: 14px;
   }
-  #library .tabs button {
-    letter-spacing: -0.03em;
-  }
-  #library .tabs svg {
-    width: 16px;
-  }
   #library .libtitle button {
     padding: 7px 5px !important;
   }
   #library .libtitle h2 small {
     font-size: 12px;
   }
-  #library :is(#rows, #queue) .song {
-    grid-template-columns: 40px minmax(0, 1fr) repeat(3, 34px);
+  #library #rows .song {
+    grid-template-columns: 40px minmax(0, 1fr) repeat(2, 34px);
   }
-  #library :is(#rows, #queue) .coverBtn {
+  #library #rows .coverBtn {
     width: 37px;
     height: 40px;
   }
@@ -443,19 +424,5 @@
   }
   #editor .actions button {
     padding: 7px;
-  }
-}
-@media (max-width: 400px) {
-  #library .tabs {
-    gap: 2px;
-  }
-  #library .tabs button {
-    font-size: 12px;
-  }
-}
-@media (max-width: 340px) {
-  #library .tabs {
-    margin-inline: -6px;
-    gap: 1px;
   }
 }

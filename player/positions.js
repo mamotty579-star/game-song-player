@@ -1,4 +1,4 @@
-const queueSelection = new Set();
+const selectedItems = new Set();
 let selectionAnchor = null;
 function reorderSelected(list, selected, mode) {
   let a = list.slice();
@@ -19,18 +19,13 @@ function reorderSelected(list, selected, mode) {
 
 let moving = false;
 let dragged = null;
-const librarySelection = new Set();
-function currentSelection() {
-  return inQueue() ? queueSelection : librarySelection;
-}
 function stopMoving() {
   moving = false;
   dragged = selectionAnchor = null;
-  librarySelection.clear();
-  queueSelection.clear();
+  selectedItems.clear();
 }
 function updatePositionTools(list) {
-  const selected = currentSelection();
+  const selected = selectedItems;
   const visible = new Set(list);
   for (const item of selected) if (!visible.has(item)) selected.delete(item);
   if (!visible.has(selectionAnchor)) selectionAnchor = null;
@@ -46,25 +41,18 @@ function updatePositionTools(list) {
     "deleteSelectedQueue",
   ])
     $(id).disabled = !selected.size;
-  for (const id of ["deleteSelectedQueue", "dedupe", "clear"]) $(id).hidden = !inQueue();
-  $("moveHint").textContent =
-    !inQueue() && activeGroups
-      ? "曲はグループ内で移動します。全曲を選ぶか、見出しの矢印を押すとグループごと移動できます。"
-      : "移動する曲を選んでください。ドラッグでも移動できます。";
-}
-function redrawPositions() {
-  if (inQueue()) renderQueue();
-  else render();
+  for (const id of ["deleteSelectedQueue", "dedupe", "clear"]) $(id).hidden = tab === "all";
+  $("moveHint").textContent = "移動する曲を選んでください。ドラッグでも移動できます。";
 }
 $("selectionMenu").onclick = () => {
   if (moving) stopMoving();
   else moving = true;
-  redrawPositions();
+  render();
 };
 $("clearQueueSelection").onclick = () => {
-  currentSelection().clear();
+  selectedItems.clear();
   selectionAnchor = null;
-  redrawPositions();
+  render();
 };
 
 // 絞り込んだときも、表示されていない曲の位置は動かさない。
@@ -74,55 +62,23 @@ function replaceVisible(all, order) {
   return all.map((item) => (changed.has(item) ? order[index++] : item));
 }
 function applyPositions(order) {
-  if (inQueue()) {
-    const playingEntry = queue[queueCursor];
-    queue = replaceVisible(queue, order);
-    const moved = order.findIndex((entry) => queueSelection.has(entry));
-    if (moved >= queueLimit) queueLimit = moved + 1;
-    if (playingEntry) queueCursor = queue.indexOf(playingEntry);
-    unresolvedQueue = false;
-    queueOrder = null;
-    renderQueue();
-    return;
-  }
-  // 手動順はタブごとに曲IDで記録する。元の楽曲データには触れない。
+  const moved = order.findIndex((e) => selectedItems.has(e));
+  if (moved >= limit) limit = moved + 1;
+  const list = getTab(tab);
+  if (list) return changeList(list, replaceVisible(list.entries, order));
   const all = orderedSongs(management ? adminPool("all") : [...songs]);
-  let ordered;
-  if (activeGroups) {
-    const column = tab === "brands" ? "ブランド名" : "ゲーム名";
-    const groups = groupBy(all, column);
-    const changed = groupBy(order, column);
-    const ids = replaceVisible([...groups.keys()], [...changed.keys()]);
-    ordered = ids.flatMap((id) => replaceVisible(groups.get(id), changed.get(id) || []));
-  } else ordered = replaceVisible(all, order);
-  const keys = ordered.map(key);
-  if (!write(manualKey, { ...manualOrders, [tab]: keys })) return;
-  manualOrders[tab] = keys;
-  orders[tab] = { column: "manual", direction: 1 };
+  const keys = replaceVisible(all, order).map(key);
+  if (!write(manualKey, { ...manualOrders, all: keys })) return;
+  manualOrders.all = keys;
+  orders.all = { column: "manual", direction: 1 };
   write(orderKey, orders);
   syncOrder();
-  const moved = order.findIndex((r) => librarySelection.has(r));
-  if (moved >= limit) limit = moved + 1;
   render();
 }
-function moveGroup(id, mode) {
-  const ids = reorderSelected([...activeGroups.keys()], new Set([id]), mode);
-  applyPositions(ids.flatMap((k) => activeGroups.get(k)));
-  $("rows").children[ids.indexOf(id)]?.scrollIntoView({ block: "nearest" });
-}
 function moveSelection(mode) {
-  const selected = currentSelection();
-  if (!selected.size) return;
-  if (inQueue()) applyPositions(reorderSelected(filteredQueue(), selected, mode));
-  else if (!activeGroups) applyPositions(reorderSelected(tabSongs, selected, mode));
-  else {
-    const groups = [...activeGroups.values()];
-    const complete = new Set(groups.filter((rows) => rows.every((r) => selected.has(r))));
-    const reordered = reorderSelected(groups, complete, mode);
-    applyPositions(reordered.flatMap((rows) => reorderSelected(rows, selected, mode)));
-  }
-  const pane = inQueue() ? $("queue") : $("rows");
-  pane.querySelector("input:checked")?.scrollIntoView({ block: "nearest" });
+  if (!selectedItems.size) return;
+  applyPositions(reorderSelected(tab === "all" ? tabSongs : tabEntries, selectedItems, mode));
+  $("rows").querySelector("input:checked")?.scrollIntoView({ block: "nearest" });
 }
 for (const [id, mode] of [
   ["moveTop", "top"],
@@ -132,9 +88,10 @@ for (const [id, mode] of [
 ])
   $(id).onclick = () => moveSelection(mode);
 
-function attachPositionControls(row, item, queued) {
-  if (queued !== inQueue() || (!queued && !moving)) return;
-  const selected = currentSelection();
+function attachPositionControls(row, item) {
+  const queued = tab !== "all";
+  if (!queued && !moving) return;
+  const selected = selectedItems;
   row.draggable = true;
   row.ondragstart = (event) => {
     dragged = item;
@@ -146,17 +103,11 @@ function attachPositionControls(row, item, queued) {
   };
   row.ondrop = (event) => {
     event.preventDefault();
-    const list = queued ? filteredQueue() : tabSongs;
+    const list = queued ? tabEntries : tabSongs;
     const from = list.indexOf(dragged),
       to = list.indexOf(item);
     dragged = null;
     if (from < 0 || to < 0 || from === to) return;
-    if (
-      !queued &&
-      activeGroups &&
-      ![...activeGroups.values()].some((rows) => rows.includes(list[from]) && rows.includes(item))
-    )
-      return notify("別のグループへの移動はできません。見出しの矢印で順番を変更できます。");
     const order = list.slice();
     order.splice(from, 1);
     order.splice(to, 0, list[from]);
@@ -168,14 +119,14 @@ function attachPositionControls(row, item, queued) {
   check.checked = selected.has(item);
   check.setAttribute("aria-label", (queued ? item.song : item).曲名 + "を選択");
   check.onclick = (event) => {
-    const list = queued ? filteredQueue() : tabSongs;
+    const list = queued ? tabEntries : tabSongs;
     const end = list.indexOf(item);
     const start = event.shiftKey && selectionAnchor ? list.indexOf(selectionAnchor) : end;
     for (let i = Math.min(start, end); i <= Math.max(start, end); i++)
       if (check.checked) selected.add(list[i]);
       else selected.delete(list[i]);
     selectionAnchor = item;
-    redrawPositions();
+    render();
   };
   const label = el("label");
   label.className = "moveCheck";

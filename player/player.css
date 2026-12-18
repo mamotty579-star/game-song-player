@@ -111,7 +111,7 @@ button:has(svg:only-child) {
   padding: 8px;
 }
 button:not(.primary):hover,
-button[aria-pressed="true"]:not(.star) {
+button[aria-pressed="true"] {
   background: var(--soft);
   color: var(--accent);
 }
@@ -278,15 +278,9 @@ aside {
   max-width: 100%;
   vertical-align: top;
 }
-#starNow svg {
+#addNow svg {
   width: 23px;
   height: 23px;
-}
-.star[aria-pressed="true"] {
-  color: var(--gold);
-}
-.star[aria-pressed="true"] svg {
-  fill: currentColor;
 }
 #transport {
   justify-content: space-evenly;
@@ -351,16 +345,6 @@ aside {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  margin-left: auto;
-}
-#queue {
-  position: relative;
-}
-#library:not(.showQueue) :is(#queueSort, #queueDirection, #playlistMenu),
-#library.showQueue :is(#sort, #direction, #addall, #notice, #rows, #more) {
-  display: none;
-}
-#playlistMenu {
   margin-left: auto;
 }
 #editQueue {
@@ -440,38 +424,6 @@ dialog .row > button,
 #filter {
   height: 44px;
 }
-.tabs {
-  border-bottom: 1px solid var(--line);
-  gap: 18px;
-}
-.tabs button {
-  min-height: 44px;
-  border-radius: 0;
-  border-bottom: 3px solid transparent;
-  padding: 5px 4px;
-  color: var(--muted);
-}
-.tabs button[aria-pressed="true"] {
-  background: transparent;
-  color: var(--accent);
-  border-color: currentColor;
-  font-weight: bold;
-}
-#addall {
-  margin-left: auto;
-}
-#queueTab {
-  gap: 5px;
-}
-#queueBadge {
-  min-width: 20px;
-  padding: 1px 5px;
-  font-size: 11px;
-  border-radius: 16px;
-  background: var(--soft);
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
 #upNext {
   width: 100%;
   padding: 11px 14px;
@@ -497,26 +449,8 @@ dialog .row > button,
   display: none;
 }
 @container (max-width: 550px) {
-  #library .tabs {
-    gap: 5px;
-    justify-content: space-between;
-  }
-  #library .tabs button {
-    padding-inline: 0;
-    font-size: 13px;
-  }
   #library #smart {
     margin-left: 0;
-  }
-}
-@container (max-width: 340px) {
-  #library .tabs #queueTab {
-    gap: 2px;
-  }
-  #queueBadge {
-    min-width: 15px;
-    padding: 1px 3px;
-    font-size: 10px;
   }
 }
 
@@ -563,7 +497,7 @@ dialog .row > button,
   padding: 0 !important;
   margin-right: 9px;
 }
-:is(#rows, #queue) .song .coverBtn svg {
+#rows .song .coverBtn svg {
   width: 32px;
   height: 32px;
   padding: 7px;
@@ -572,9 +506,9 @@ dialog .row > button,
   color: var(--accent);
   stroke: currentColor;
 }
-:is(#rows, #queue) .coverBtn:hover svg,
-:is(#rows, #queue) .coverBtn:focus-visible svg,
-:is(#rows, #queue) .live .coverBtn svg {
+#rows .coverBtn:hover svg,
+#rows .coverBtn:focus-visible svg,
+#rows .live .coverBtn svg {
   background: var(--button);
   color: white;
 }
@@ -592,7 +526,7 @@ dialog .row > button,
   gap: 8px;
   align-items: center;
 }
-:is(#rows, #queue) .trackInfo {
+#rows .trackInfo {
   cursor: pointer;
 }
 .songTitle small,
@@ -651,50 +585,7 @@ dialog .row > button,
 .meta .releaseYear {
   font-size: 11px;
 }
-.songGroup + .songGroup {
-  margin-top: 12px;
-}
-.groupHead {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px 5px;
-  background: var(--bg);
-  border-radius: 10px;
-}
-.groupHead > button {
-  color: var(--accent);
-  min-height: 40px;
-}
-.groupHead .groupToggle {
-  flex: 1;
-  text-align: left;
-  padding: 5px;
-  color: var(--text);
-}
-.groupToggle > svg {
-  width: 16px;
-  color: var(--muted);
-}
-.groupToggle[aria-expanded="false"] > svg {
-  transform: rotate(-90deg);
-}
-.groupLabel {
-  flex: 1;
-  min-width: 0;
-}
-.groupLabel small {
-  display: block;
-  font-weight: normal;
-}
-.groupToggle > small {
-  white-space: nowrap;
-}
-.groupHead + .song {
-  border-top: 0;
-}
-#more,
-#queueMore {
+#more {
   display: block;
   margin: auto;
 }
@@ -942,7 +833,7 @@ dialog:has(.settings) {
   #credits {
     font-size: 12px;
   }
-  #starNow {
+  #addNow {
     padding: 5px;
   }
   #library {
@@ -973,23 +864,15 @@ dialog:has(.settings) {
   .search input::placeholder {
     font-size: 13px;
   }
-  .tabs {
-    justify-content: space-between;
-    gap: 2px;
-  }
-  .tabs button {
-    font-size: 13px;
-    padding-inline: 0;
-  }
   .listTools select {
     font-size: 13px;
   }
   #notice:not(:empty) {
     font-size: 11px;
   }
-  :is(#rows, #queue) .song {
+  #rows .song {
     display: grid;
-    grid-template-columns: 46px minmax(0, 1fr) repeat(3, 40px);
+    grid-template-columns: 46px minmax(0, 1fr) repeat(2, 40px);
     gap: 0;
     padding: 10px 0;
   }
@@ -1014,11 +897,11 @@ dialog:has(.settings) {
   .meta {
     gap: 1px 5px;
   }
-  :is(#rows, #queue) .song > button {
+  #rows .song > button {
     min-height: 44px;
     padding: 6px;
   }
-  :is(#rows, #queue) .song > button svg {
+  #rows .song > button svg {
     width: 18px;
   }
   footer {
@@ -1042,8 +925,8 @@ dialog:has(.settings) {
     margin: 0;
     font-size: 13px;
   }
-  :is(#rows, #queue) .song {
-    grid-template-columns: 42px minmax(0, 1fr) repeat(3, 35px);
+  #rows .song {
+    grid-template-columns: 42px minmax(0, 1fr) repeat(2, 35px);
   }
   .coverBtn {
     width: 40px;
@@ -1057,37 +940,22 @@ dialog:has(.settings) {
   .bar button:has(svg) {
     padding: 5px;
   }
-  :is(#rows, #queue) .song {
-    grid-template-columns: 36px minmax(0, 1fr) repeat(3, 32px);
+  #rows .song {
+    grid-template-columns: 36px minmax(0, 1fr) repeat(2, 32px);
   }
   .coverBtn {
     width: 34px;
     height: 36px;
   }
-  :is(#rows, #queue) .coverBtn {
+  #rows .coverBtn {
     min-height: 36px !important;
   }
   .songTitle {
     flex-wrap: wrap;
   }
-  .tabs button {
-    font-size: 12px;
-  }
   .fields,
   .personal-dialog[open] {
     grid-template-columns: 1fr;
-  }
-}
-@media (max-width: 400px) {
-  #library .tabs {
-    gap: 2px;
-  }
-  #library .tabs button {
-    font-size: 12px;
-    padding-inline: 0;
-  }
-  #library .tabs #smart {
-    padding-inline: 4px;
   }
 }
 @media (max-width: 360px) {
@@ -1119,8 +987,8 @@ dialog:has(.settings) {
   }
 }
 @media (max-width: 670px) {
-  :is(#rows, #queue) .song {
-    grid-template-columns: 46px minmax(0, 1fr) repeat(3, 44px);
+  #rows .song {
+    grid-template-columns: 46px minmax(0, 1fr) repeat(2, 44px);
   }
   .libtitle h2 {
     font-size: 15px;
@@ -1133,13 +1001,13 @@ dialog:has(.settings) {
   .libtitle h2 {
     font-size: 0;
   }
-  :is(#rows, #queue) .song {
-    grid-template-columns: 44px minmax(0, 1fr) repeat(3, 40px);
+  #rows .song {
+    grid-template-columns: 44px minmax(0, 1fr) repeat(2, 40px);
   }
 }
 @media (max-width: 360px) {
-  :is(#rows, #queue) .song {
-    grid-template-columns: 38px minmax(0, 1fr) repeat(3, 36px);
+  #rows .song {
+    grid-template-columns: 38px minmax(0, 1fr) repeat(2, 36px);
   }
 }
 @media (max-width: 360px) {
@@ -1283,21 +1151,6 @@ body:has(#deck.windowFill) {
   font-size: 13px;
   color: var(--accent);
 }
-@media (max-width: 350px) {
-  #library .tabs {
-    margin-inline: -6px;
-    gap: 1px;
-  }
-  #library .tabs #queueBadge {
-    display: none;
-  }
-  #library .tabs button {
-    letter-spacing: -0.04em;
-  }
-  #library .tabs #smart {
-    padding-inline: 2px;
-  }
-}
 
 .excelTools {
   display: flex;
@@ -1374,50 +1227,6 @@ body:not([data-admin]) #importDialog .row {
   }
 }
 
-#playlistBar {
-  min-width: 0;
-  flex: 1 1 200px;
-  flex-wrap: nowrap;
-}
-#playlistPicker {
-  flex: 1;
-  padding: 9px;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--line);
-  text-overflow: ellipsis;
-}
-#manageLists {
-  color: var(--accent);
-  flex: none;
-}
-@container (max-width: 370px) {
-  #playlistBar {
-    flex-basis: 100%;
-  }
-}
-#library .tabs {
-  justify-content: space-between;
-  gap: 2px;
-}
-#library .tabs button {
-  white-space: nowrap;
-}
-@container (max-width: 470px) {
-  #library .row.tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0 2px;
-    margin: 0;
-  }
-  #library .tabs button {
-    min-height: 39px;
-    padding-inline: 0;
-  }
-  #library .tabs button[aria-pressed="true"] {
-    background: var(--soft);
-  }
-}
 #library .songDetails {
   padding: 3px;
   min-height: 24px;
@@ -1439,5 +1248,161 @@ body:not([data-admin]) #importDialog .row {
     right: 0;
     top: 50%;
     transform: translateY(-50%);
+  }
+}
+.tabBar,
+#tabStrip,
+.addTools,
+.tabLine,
+.tabChoices label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tabBar {
+  border-bottom: 1px solid var(--line);
+}
+#tabStrip {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  gap: 8px;
+}
+#tabStrip button {
+  flex: none;
+  white-space: nowrap;
+  max-width: 230px;
+  min-height: 44px;
+  padding: 6px 9px;
+  color: var(--muted);
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  font-size: 14px;
+}
+#tabStrip button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tabStrip button[aria-pressed="true"] {
+  background: transparent;
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: bold;
+}
+#tabStrip small {
+  border-radius: 12px;
+  font-size: 11px;
+  color: var(--accent);
+  background: var(--soft);
+  padding: 2px 6px;
+}
+#tabStrip .dropTarget {
+  box-shadow: inset 3px 0 var(--accent);
+}
+#manageTabs {
+  margin-left: auto;
+  color: var(--muted);
+}
+#newTab,
+#manageTabs {
+  flex: none;
+}
+#newTab {
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+}
+.addTools {
+  flex: 1 1 236px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+#destination {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding: 8px;
+  max-width: 170px;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+#addall {
+  color: var(--accent);
+  white-space: nowrap;
+}
+#addNow,
+.addTrack,
+#addall {
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+#addNow {
+  color: var(--accent);
+}
+.tabDialog input:not([type="checkbox"]) {
+  width: 100%;
+  font-size: 16px;
+}
+.tabDialog p,
+.tabLine span,
+.tabChoices span {
+  overflow-wrap: anywhere;
+}
+.tabChoices {
+  max-height: 38dvh;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+.tabChoices label,
+.tabLine {
+  min-height: 46px;
+  border-bottom: 1px solid var(--line);
+}
+.tabChoices label {
+  cursor: pointer;
+  gap: 10px;
+}
+.tabChoices span,
+.tabLine span {
+  flex: 1;
+  min-width: 0;
+}
+.tabChoices small {
+  white-space: nowrap;
+}
+.tabDialog [role="alert"] {
+  color: var(--accent);
+}
+.tabActions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+@container (max-width: 530px) {
+  #library .addTools {
+    flex-basis: 100%;
+    margin: 3px 0;
+  }
+  #destination {
+    max-width: none;
+  }
+  #tabStrip {
+    gap: 2px;
+  }
+  #tabStrip button {
+    padding-inline: 6px;
+    font-size: 13px;
+    max-width: min(178px, 65cqw);
+  }
+  #library #selectionMenu span {
+    display: inline;
+  }
+  #selectionMenu {
+    margin-left: auto;
   }
 }

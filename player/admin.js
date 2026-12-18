@@ -77,10 +77,8 @@ function applyDraft(rows, message) {
   } catch {}
   songs = rows;
   indexSongs();
-  syncQueueSongs();
-  migratePlaylists();
+  syncSongs();
   render();
-  renderQueue();
   statusMessage("下書きを保存しました ・ " + message);
 }
 function adminPool(source) {
@@ -93,10 +91,6 @@ function updateAdminControls() {
 }
 function addAdminActions(dialog, r) {
   dialog.append(
-    action(favorites.has(key(r)) ? "お気に入りから解除" : "お気に入りに追加", () => {
-      dialog.close();
-      toggleFavorite(r);
-    }),
     action("曲情報を編集", () => {
       dialog.close();
       edit(r);
@@ -408,7 +402,6 @@ $("adminFile").onchange = async () => {
 $("publish").onclick = () => {
   if (songs.some((r) => !songId(r)) || new Set(songs.map(songId)).size !== songs.length)
     return alert("曲IDの空欄・重複を解消してください");
-  migratePlaylists();
   const published = idDescending(songs.filter((r) => !isPrivate(r))).map((r) =>
     Object.fromEntries(cols.map((c) => [c, r[c] ?? ""])),
   );
@@ -487,9 +480,7 @@ $("publish").onclick = () => {
           let r = live();
           if (!r) return alert("曲が見つかりません");
           d.close();
-          queueCursor = -1;
-          play(r);
-          renderQueue();
+          single(r);
         }),
         btn("編集", () => {
           let r = live();
