@@ -1,6 +1,6 @@
 """Chromium smoke tests for the static player. No external account or YouTube API required."""
 from playwright.sync_api import sync_playwright
-import json, shutil
+import json, shutil, os, getpass
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from functools import partial
@@ -9,12 +9,16 @@ root = Path(__file__).resolve().parents[1]
 server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
 Thread(target=server.serve_forever, daemon=True).start()
 url = 'http://127.0.0.1:%s/' % server.server_port
+admin_password = os.environ.pop('GAME_SONG_ADMIN_PASSWORD', None) or getpass.getpass('管理画面の専用パスワード　')
 errors = []
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=shutil.which('chromium'))
 
-    def create(w, rows=None):
-        p = b.new_page(viewport={'width': w, 'height': 880}, locale='ja-JP')
+    def wait_ready(p):
+        p.wait_for_function("typeof initialized !== 'undefined' && initialized")
+
+    def create(w, rows=None, context=None):
+        p = context.new_page() if context else b.new_page(viewport={'width': w, 'height': 880}, locale='ja-JP')
         p.set_default_timeout(10000)
         p.on('pageerror', lambda e: (errors.append(e), print('ERR', e, e.stack)))
         p.on('dialog', lambda d: d.accept('条件A') if d.type == 'prompt' else d.accept())
@@ -25,14 +29,79 @@ with sync_playwright() as pw:
         p.route('**/iframe_api', lambda r: r.abort())
         p.route('https://**/*xlsx*', lambda r: r.abort())
         p.goto(url)
-        p.wait_for_function('initialized')
+        wait_ready(p)
         return p
+    def open_admin(p):
+        p.goto(url+'admin.html')
+        p.wait_for_selector('#loginSubmit:enabled, #logout')
+        if p.is_visible('#loginSubmit'):
+            p.fill('#adminPassword',admin_password)
+            p.click('#loginSubmit')
+        wait_ready(p)
+
+    # No management scripts or draft reads before login. Log out without losing stored work.
+    context = b.new_context(viewport={'width':390,'height':844}, locale='ja-JP')
+    p = create(390, [], context)
+    p.evaluate("""localStorage.setItem('erogeSongAdmin.v1',JSON.stringify([{
+        曲ID:'123', 曲名:'保存した曲', ゲーム名:'作品', 公開:'非公式'
+    }]))""")
+    p.add_init_script("""{
+        const read = Storage.prototype.getItem;
+        window.draftRead = false;
+        Storage.prototype.getItem = function(key) {
+            if(key==='erogeSongAdmin.v1') window.draftRead=true;
+            return read.call(this,key);
+        };
+    }""")
+    seen = []
+    p.on('request',lambda r:seen.append(r.url.split('?')[0]))
+    p.goto(url+'admin.html')
+    p.wait_for_selector('#loginSubmit:enabled')
+    assert not p.locator('#library, #publish, #editor, #logout').count()
+    assert 'noindex' in p.get_attribute('meta[name="robots"]','content')
+    assert not p.evaluate('draftRead')
+    assert '保存した曲' not in p.content()
+    assert p.get_attribute('#adminPassword','type')=='password'
+    p.fill('#adminPassword','incorrect')
+    p.click('#showPassword')
+    assert p.get_attribute('#adminPassword','type')=='text'
+    p.press('#adminPassword','Enter')
+    p.wait_for_function("document.querySelector('#loginMessage').textContent.includes('違います')")
+    assert not p.input_value('#adminPassword') and p.get_attribute('#adminPassword','type')=='password'
+    assert not p.evaluate('draftRead') and not p.locator('#library').count()
+    assert not any(x.endswith(('/admin.js','/library.js','/songs.json','/playback.js')) for x in seen)
+    p.fill('#adminPassword',admin_password)
+    p.press('#adminPassword','Enter')
+    p.wait_for_selector('#rows .song')
+    assert '保存した曲' in p.inner_text('#rows')
+    assert p.evaluate('draftRead')
+    assert admin_password not in p.evaluate('JSON.stringify([sessionStorage,localStorage])')
+    p.reload()
+    p.wait_for_selector('#rows .song')
+    assert p.is_visible('#logout') and '保存した曲' in p.inner_text('#rows')
+    other=p.context.new_page()
+    other.goto(url+'admin.html')
+    other.wait_for_selector('#loginSubmit:enabled',timeout=5000)
+    assert not other.locator('#library').count()
+    other.close()
+    p.click('#logout')
+    p.wait_for_selector('#loginSubmit:enabled')
+    assert not p.locator('#library').count()
+    assert p.evaluate("localStorage.getItem('erogeSongAdmin.v1').includes('保存した曲')")
+    p.reload()
+    p.wait_for_selector('#loginSubmit:enabled')
+    assert not p.evaluate('draftRead')
+    p.click('#loginPage a')
+    p.wait_for_selector('#library')
+    assert not p.locator('#adminPassword').count() and '保存した曲' not in p.inner_text('#rows')
+    context.close()
+    print("admin login, wrong password, session, logout, saved draft and public access passed")
     # Real XLSX rows can omit the last cell. Only columns with a header may clear a stored value.
     for admin in (False, True):
         p = create(1280, [])
         if admin:
-            p.goto(url + 'admin.html')
-            p.wait_for_function('initialized && window.XLSX')
+            open_admin(p)
+            p.wait_for_function('typeof initialized !== "undefined" && initialized && window.XLSX')
         for button, direction in [('openImport','download'),('export','upload')] + (
                 [('loadpublic','download'),('publish','upload')] if admin else []):
             assert p.evaluate("""([button, direction]) =>
@@ -58,7 +127,7 @@ with sync_playwright() as pw:
         assert p.evaluate('resolveKey("id:001").開始秒==="5"')
         input_xlsx([['曲ID','歌手','発売日','終了秒','開始秒'],['001',None,None,25]])
         p.reload()
-        p.wait_for_function("initialized")
+        wait_ready(p)
         song = p.evaluate('resolveKey("id:001")')
         assert all(song[k]=='' for k in ['開始秒','歌手名','発売日'])
         assert song['終了秒']=='25' and song['媒体']=='CD' and song['タグ']=='タグ'
@@ -90,8 +159,7 @@ with sync_playwright() as pw:
         p = create(1280, [dict(曲ID=str(i), 曲名='曲'+str(i), ゲーム名='作品', 歌手名='歌手',
                                動画URL='https://youtu.be/abcdefghijk') for i in range(4,0,-1)])
         if page:
-            p.goto(url+page)
-            p.wait_for_function("initialized")
+            open_admin(p)
         assert names()==["すべて"] and not p.locator(".star, #favoriteFilter, #brands, #works, #queueTab, #playlistTab").count()
         p.evaluate("""() => {
           localStorage.removeItem(plStorage);
@@ -100,7 +168,7 @@ with sync_playwright() as pw:
           localStorage.setItem("gameSongPlayer.playlists.v1",JSON.stringify([{name:"旧",keys:["id:4","id:4","id:missing"]}]));
         }""")
         p.reload()
-        p.wait_for_function('initialized')
+        wait_ready(p)
         assert names()==["すべて","選択した曲","お気に入り","旧"],names()
         assert p.evaluate('tab==="all" && customTabs[1].entries.length===2 && customTabs[2].entries.length===3')
         tab_button("旧").click()
@@ -167,7 +235,7 @@ with sync_playwright() as pw:
         p.get_by_title('選択した曲を削除',exact=True).click()
         p.click('dialog[open] .close')
         p.reload()
-        p.wait_for_function('initialized')
+        wait_ready(p)
         assert names()==['すべて','お気に入り','旧','朝','作業中']
         assert p.evaluate('pool("all").length===4 && customTabs[2].entries.length===2')
         assert p.evaluate('JSON.parse(localStorage.getItem("gameSongPlayer.queue."+mode+".v1")).keys.length===3')
@@ -177,7 +245,7 @@ with sync_playwright() as pw:
         assert p.evaluate('localStorage.getItem(plStorage)==="[]"')
         assert '別画面' in p.inner_text('#toast')
         p.reload()
-        p.wait_for_function('initialized')
+        wait_ready(p)
         assert names()==['すべて']
         p.close()
     print("tab migration, single, multi, hold, filtered bulk, move, undo, dedupe, rename and delete passed")
@@ -186,8 +254,7 @@ with sync_playwright() as pw:
         p = create(1280, [dict(曲ID=str(100-i), 曲名='曲'+str(i), ゲーム名='作品', 歌手名='歌手',
                                動画URL='https://youtu.be/abcdefghijk') for i in range(70)])
         if page:
-            p.goto(url+page)
-            p.wait_for_function('initialized')
+            open_admin(p)
         assert not p.locator('#visibility').count()
         assert p.get_attribute('#selectionMenu','aria-label')=='位置を変更'
         p.click('#selectionMenu')
@@ -195,7 +262,7 @@ with sync_playwright() as pw:
         p.click('#moveTop')
         p.click('#selectionMenu')
         p.reload()
-        p.wait_for_function("initialized")
+        wait_ready(p)
         assert p.evaluate('tabSongs[0].曲名==="曲2" && orders.all.column==="manual"')
         p.route('**/iframe_api',lambda r:r.fulfill(content_type='text/javascript',body="""window.YT={Player:class {
            constructor(id,opts){this.events=opts.events;setTimeout(opts.events.onReady,5)}
@@ -262,7 +329,7 @@ with sync_playwright() as pw:
     assert p.evaluate('personalSongs.length===2 && publicSongs.length===1 && publicSongs[0].曲名==="自分用の曲" && catalog[0].曲名==="配信曲"')
     assert p.evaluate('personalSongs[0].曲ID==="001" && personalSongs[0].発売日==="2024/07/08" && personalSongs[1].曲ID.startsWith("K")')
     p.reload()
-    p.wait_for_function('initialized')
+    wait_ready(p)
     import_csv(data)
     assert p.is_disabled('#import') and 'スキップ 5曲' in p.inner_text('#importPreview')
     import_csv(header + f"002,新曲,{link}\n002,重複,{link}\n")
@@ -294,8 +361,7 @@ with sync_playwright() as pw:
                        媒体="DVD", 動画URL="https://youtu.be/abcdefghij"+str(i)) for i in range(4)]
         p = create(1280, sample)
         if admin:
-            p.goto(url+"admin.html")
-            p.wait_for_function("initialized")
+            open_admin(p)
         assert p.inner_text('#credits') == "2024　会社0　作品0　曲0　歌手不明", p.inner_text('#credits')
         add_tab("一覧")
         before=p.locator("#rows .trackInfo").all_text_contents()
@@ -335,8 +401,7 @@ with sync_playwright() as pw:
         p = create(320, [dict(曲ID="1", ゲーム名="作品", 曲名="曲", 楽曲区分="OP", 歌手名="歌手",
                               発売日="2021", ブランド名="会社", 動画URL="https://youtu.be/abcdefghijk")])
         if page:
-            p.goto(url + page)
-            p.wait_for_function('initialized')
+            open_admin(p)
         p.set_viewport_size(dict(width=320,height=510))
         p.click('#settings')
         section = p.locator('.settings section')
@@ -380,7 +445,7 @@ with sync_playwright() as pw:
         saved = p.evaluate('columns.order')
         p.click('dialog[open] .close')
         p.reload()
-        p.wait_for_function('initialized')
+        wait_ready(p)
         assert p.evaluate('columns.order')==saved
         assert set(p.evaluate('columns.shown'))==set(initial['shown'])
         p.click('#settings')
@@ -403,8 +468,7 @@ with sync_playwright() as pw:
     for page in ['', 'admin.html']:
         p = create(1280, samples)
         if page:
-            p.goto(url + page)
-            p.wait_for_function('initialized')
+            open_admin(p)
         p.click('#settings')
         options = p.locator('.settings section')
         for label in ['流通','年齢','媒体','関連ブランド','タグ','曲ID'] + (['公開'] if page else []):
@@ -466,8 +530,7 @@ with sync_playwright() as pw:
     for page in ['', 'admin.html']:
         p = create(1280, tracks)
         if page:
-            p.goto(url + page)
-            p.wait_for_function('initialized')
+            open_admin(p)
         p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript', body="""
             window.YT={Player:class {
               constructor(id,opts){this.events=opts.events; setTimeout(opts.events.onReady,1)}
@@ -529,13 +592,12 @@ with sync_playwright() as pw:
         write(oldColKey, [{order, shown: ["ゲーム名"]}, {order, shown: ["歌手名", "曲名"]}]);
     }""")
     p.reload()
-    p.wait_for_function('initialized')
+    wait_ready(p)
     assert p.evaluate('columns.order[0]==="歌手名" && !columns.shown.includes("ゲーム名")')
     for page in ['', 'admin.html']:
         if page:
             p.evaluate('localStorage.setItem("erogeSongAdmin.v1", JSON.stringify([demoSongs[0]]))')
-            p.goto(url + page)
-            p.wait_for_function('initialized')
+            open_admin(p)
         assert p.is_hidden('#screen')
         assert p.locator('#scene, #rows .coverBtn img').count() == 0
         p.click('#settings')
@@ -557,7 +619,7 @@ with sync_playwright() as pw:
         section.get_by_label('タグを選択',exact=True).check()
         section.get_by_title('選択した項目を上へ').click()
         p.reload()
-        p.wait_for_function('initialized')
+        wait_ready(p)
         assert p.evaluate('columns.order.indexOf("タグ")===columns.order.indexOf("曲ID")-2 && !columns.shown.includes("楽曲区分")')
         assert p.locator('#rows .trackTags').count() >= 1
         assert p.locator('.trackInfo .category').count() == 0
@@ -575,8 +637,7 @@ with sync_playwright() as pw:
         tracks = [dict(r, 動画URL='https://youtu.be/abcdefghijk') for r in data]
         p = create(1280, tracks)
         if page:
-            p.goto(url + page)
-            p.wait_for_function('initialized')
+            open_admin(p)
         p.route('**/iframe_api', lambda r: r.fulfill(content_type='text/javascript',body="""
         window.YT={Player:class {
           constructor(id,opts) {
@@ -641,7 +702,7 @@ with sync_playwright() as pw:
         p.wait_for_function('!document.fullscreenElement')
         p.set_viewport_size({'width':1280,'height':880})
         p.reload()
-        p.wait_for_function('initialized && results.length===4')
+        p.wait_for_function('typeof initialized !== "undefined" && initialized && results.length===4')
         assert tab_titles()=='BBCA' and p.evaluate('resumePoint.entry===tabEntries[1]')
         p.select_option('#sort','')
         assert tab_titles()=='ABCB'
@@ -659,7 +720,7 @@ with sync_playwright() as pw:
         assert p.evaluate('!sequence.entries.includes(removedEntry) && sequence.entries.length===3')
         assert tab_titles()=='ACB'
         p.reload()
-        p.wait_for_function("initialized")
+        wait_ready(p)
         assert tab_titles()=='ACB' and p.input_value('#sort')=='shuffle'
         p.select_option('#sort','')
         assert tab_titles()=='ABC'
@@ -677,8 +738,7 @@ with sync_playwright() as pw:
                        動画URL='https://youtu.be/abcdefghij'+str(i)) for i,name in enumerate('ABCDEFGH')]
         p = create(390,sample)
         if page:
-            p.goto(url+page)
-            p.wait_for_function('initialized')
+            open_admin(p)
         p.route('**/iframe_api',lambda r:r.fulfill(content_type='text/javascript', body="""
             window.YT={Player:class {
               constructor(id,opts){this.events=opts.events; setTimeout(opts.events.onReady,1)}
@@ -733,7 +793,7 @@ with sync_playwright() as pw:
         assert titles()=='ABCEFDGH'
         check_order()
         p.reload()
-        p.wait_for_function('initialized')
+        wait_ready(p)
         assert titles()=='ABCEFDGH' and p.input_value('#sort')=='shuffle'
         p.select_option('#sort','')
         assert titles()=='ABCDEFGH'
@@ -772,7 +832,7 @@ with sync_playwright() as pw:
     assert '私の曲' in p.inner_text('#credits')
     catalog_rows[0]['ゲーム名'] = '配信後の更新'
     p.reload()
-    p.wait_for_function('initialized')
+    wait_ready(p)
     assert p.evaluate('results[0].ゲーム名==="配信後の更新" && results[0].曲名==="私の曲" && customTabs[0].entries[0].song===results[0]')
     click('#rows .songDetails')
     p.get_by_text('この曲を非表示にする', exact=True).click()
@@ -784,8 +844,7 @@ with sync_playwright() as pw:
     saved = json.loads(info.value.path().read_bytes())
     assert saved['publicChanges'] == [{'id': '123', 'fields': {'曲名': '私の曲'}, 'hidden': True}]
     assert not saved['songs']
-    p.goto(url + 'admin.html')
-    p.wait_for_function('initialized')
+    open_admin(p)
     assert p.evaluate('songs[0].曲名==="元の曲" && songs.length===2')
     assert names()==["すべて"]
     p2 = create(390, catalog_rows)
@@ -794,7 +853,7 @@ with sync_playwright() as pw:
     p2.set_input_files('#personalFile', info.value.path())
     p2.wait_for_function('$("personalStatus").textContent.includes("復元しました")')
     p2.reload()
-    p2.wait_for_function('initialized')
+    wait_ready(p2)
     assert p2.evaluate('results.length===1 && !resolveKey("id:123")')
     p2.click('#settings')
     p2.get_by_text('公開曲の編集・非表示を管理', exact=True).click()
@@ -810,11 +869,10 @@ with sync_playwright() as pw:
     print('public overrides, hiding and tab backup roundtrip passed')
     p = create(390)
     assert p.evaluate('demoMode() && !$("status").textContent.includes("読み込めません")')
-    p.goto(url + 'admin.html')
-    p.wait_for_function('initialized')
+    open_admin(p)
     assert p.evaluate('songs.length === 0 && !$("status").classList.contains("error")')
     p.goto(url)
-    p.wait_for_function('initialized')
+    wait_ready(p)
     click = p.click
     assert p.evaluate('$("realClock").textContent === clockFormat.format(new Date())')
     for width, height in [(390, 844), (844, 390)]:
@@ -877,7 +935,7 @@ with sync_playwright() as pw:
     click('#rows .coverBtn')
     p.wait_for_function('audio.currentTime>0.1')
     p.reload()
-    p.wait_for_function('initialized')
+    wait_ready(p)
     assert p.evaluate('!!resumePoint')
     click('#start')
     p.wait_for_function('audio.currentTime>0.1')
@@ -935,8 +993,8 @@ with sync_playwright() as pw:
     click('#apply')
     assert p.evaluate('results.length') == 1000
     print('desktop and mocked YouTube passed')
-    p.goto(url + 'admin.html', wait_until='domcontentloaded', timeout=30000)
-    p.wait_for_function('initialized && songs.length === 1000')
+    open_admin(p)
+    p.wait_for_function('typeof initialized !== "undefined" && initialized && songs.length === 1000')
     assert p.locator('header .tools > *').all_text_contents() == [
         '公開プレイヤーへ', 'JSON出力', 'JSON入力', 'Excel入力', 'Excel出力', '再生可否チェック'
     ]
@@ -974,7 +1032,7 @@ with sync_playwright() as pw:
     click('#editform [type="submit"]')
     assert p.evaluate('customTabs[0].entries[0].song.曲名 === "下書きテスト"')
     p.reload()
-    p.wait_for_function('initialized')
+    wait_ready(p)
     p.set_viewport_size({'width': 390, 'height': 844})
     assert not p.locator('#visibility').count()
     p.click('#filter')
@@ -1019,7 +1077,7 @@ with sync_playwright() as pw:
     p.set_input_files('#adminFile', backup.value.path())
     p.wait_for_function('$("adminStatus").textContent.includes("復元しました")')
     p.reload()
-    p.wait_for_function('initialized && songs.length === 1000')
+    p.wait_for_function('typeof initialized !== "undefined" && initialized && songs.length === 1000')
     assert p.evaluate('songs.some(r => isPrivate(r) && r.曲名 === "下書きテスト")')
     print('admin drafts, backup, restore and public JSON export passed')
     b.close()
