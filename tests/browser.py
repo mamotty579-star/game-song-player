@@ -330,6 +330,67 @@ with sync_playwright() as pw:
         assert p.evaluate('results[0].曲名==="編集済"')
         p.close()
     print("shared edits, filters and singer fallback passed")
+    # Shared column controls must never modify the visibility of the selected fields.
+    for page in ['', 'admin.html']:
+        p = create(320, [dict(曲ID="1", ゲーム名="作品", 曲名="曲", 楽曲区分="OP", 歌手名="歌手",
+                              発売日="2021", ブランド名="会社", 動画URL="https://youtu.be/abcdefghijk")])
+        if page:
+            p.goto(url + page)
+            p.wait_for_function('initialized')
+        p.set_viewport_size(dict(width=320,height=510))
+        p.click('#settings')
+        section = p.locator('.settings section')
+        def settings_button(name):
+            return section.get_by_role('button', name=name, exact=True)
+        up = settings_button('選択した項目を上へ')
+        down = settings_button('選択した項目を下へ')
+        clear = settings_button('選択解除')
+        initial = p.evaluate('columns')
+        order = initial['order']
+        assert section.locator('.columnList button').count()==0
+        settings_button('位置を変更').click()
+        assert up.count()==down.count()==1 and up.is_disabled() and down.is_disabled()
+        assert section.locator('input:checked').count()==0
+        section.get_by_label('曲名を選択', exact=True).check()
+        assert up.is_disabled() and down.is_enabled()
+        clear.click()
+        section.get_by_label(order[-1]+'を選択', exact=True).check()
+        assert down.is_disabled() and up.is_enabled()
+        assert p.evaluate("""() => {
+            const d=document.querySelector("dialog[open]"), b=d.querySelector(".columnMoves").getBoundingClientRect();
+            return d.scrollWidth===d.clientWidth && b.top>=d.getBoundingClientRect().top && b.bottom<=d.getBoundingClientRect().bottom;
+        }""")
+        clear.click()
+        for c in ['歌手名','発売日','タグ']:
+            section.get_by_label(c+'を選択',exact=True).check()
+        assert section.locator('input:checked').count()==3
+        up.click()
+        assert p.evaluate('columns.order.slice(0,7)')==['曲名','楽曲区分','歌手名','発売日','ゲーム名','タグ','ブランド名']
+        assert p.locator('#rows .meta').first.inner_text().index('歌手')<p.locator('#rows .meta').first.inner_text().index('作品')
+        down.click()
+        assert p.evaluate('columns')==initial
+        up.click()
+        up.click()
+        assert p.evaluate('columns.order.slice(0,7)')==['曲名','歌手名','発売日','楽曲区分','タグ','ゲーム名','ブランド名']
+        assert section.locator('input:checked').count()==3
+        settings_button('完了').click()
+        assert not section.get_by_label('タグ',exact=True).is_checked()
+        assert section.get_by_label('歌手名',exact=True).is_checked()
+        assert p.evaluate('columns.shown')==initial['shown']
+        saved = p.evaluate('columns.order')
+        p.click('dialog[open] .close')
+        p.reload()
+        p.wait_for_function('initialized')
+        assert p.evaluate('columns.order')==saved
+        assert set(p.evaluate('columns.shown'))==set(initial['shown'])
+        p.click('#settings')
+        settings_button('位置を変更').click()
+        assert section.locator('input:checked').count()==0
+        p.get_by_text('列を初期設定に戻す',exact=True).click()
+        assert p.evaluate('columns')==initial
+        assert settings_button('位置を変更').is_visible()
+        p.close()
+    print("shared field controls, hidden fields, multi-select, edges, mobile, persistence and reset passed")
     # Related lists use the same displayed values, labels and ordering as the library.
     samples = [
         dict(曲ID="3", 曲名="曲A", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手A / 歌手B",
@@ -349,7 +410,10 @@ with sync_playwright() as pw:
         for label in ['流通','年齢','媒体','関連ブランド','タグ','曲ID'] + (['公開'] if page else []):
             options.get_by_label(label, exact=True).check()
         options.get_by_label('歌手名', exact=True).uncheck()
-        options.get_by_title('年齢を上へ', exact=True).click()
+        options.get_by_role('button',name='位置を変更',exact=True).click()
+        options.get_by_label('年齢を選択', exact=True).check()
+        options.get_by_title('選択した項目を上へ', exact=True).click()
+        options.get_by_role('button',name='完了',exact=True).click()
         p.click('dialog[open] .close')
         table = p.locator('#rows .trackInfo')
         lists = p.locator('dialog[open] .detail .trackInfo')
@@ -489,7 +553,9 @@ with sync_playwright() as pw:
             assert row.locator('.songId').inner_text() == '#demo-0'
             assert row.locator('.category').count() == 0
             assert row.locator('.trackTags').text_content() == '幻想的、夜'
-        section.get_by_title('タグを上へ').click()
+        section.get_by_role('button',name='位置を変更',exact=True).click()
+        section.get_by_label('タグを選択',exact=True).check()
+        section.get_by_title('選択した項目を上へ').click()
         p.reload()
         p.wait_for_function('initialized')
         assert p.evaluate('columns.order.indexOf("タグ")===columns.order.indexOf("曲ID")-2 && !columns.shown.includes("楽曲区分")')
