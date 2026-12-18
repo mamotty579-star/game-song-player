@@ -159,7 +159,7 @@ $("import").onclick = () => {
     if (!personalCommit(songs))
       throw Error("保存できません。ブラウザの空き容量と保存設定を確認してください。");
     importDialog.close();
-    $("reset").click();
+    resetLibrary();
     notify(`個人追加曲を保存しました　追加 ${added.length}曲・更新 ${updated.length}曲`);
   } catch (e) {
     $("importError").textContent = e.message;

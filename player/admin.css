@@ -171,7 +171,7 @@
 .editSong {
   color: var(--accent);
 }
-#rows .song {
+:is(#rows, #queue) .song {
   gap: 4px;
 }
 #editor {
@@ -333,19 +333,19 @@
     padding: 6px;
     gap: 2px;
   }
-  #rows .song {
+  :is(#rows, #queue) .song {
     display: grid;
     grid-template-columns: 47px minmax(0, 1fr) repeat(3, 42px);
     gap: 0;
   }
-  #rows .coverBtn {
+  :is(#rows, #queue) .coverBtn {
     width: 44px;
     height: 44px;
   }
-  #rows .trackInfo {
+  :is(#rows, #queue) .trackInfo {
     padding-right: 5px;
   }
-  #library #rows .songId {
+  #library :is(#rows, #queue) .songId {
     font-size: 11px;
   }
   #fields :is(input, select),
@@ -419,10 +419,10 @@
     padding-bottom: 14px;
     margin-bottom: -14px;
   }
-  #library #rows .song {
+  #library :is(#rows, #queue) .song {
     grid-template-columns: 42px minmax(0, 1fr) repeat(3, 38px);
   }
-  #rows .coverBtn {
+  :is(#rows, #queue) .coverBtn {
     width: 40px;
     height: 40px;
   }
@@ -454,10 +454,10 @@
   #library .libtitle h2 small {
     font-size: 12px;
   }
-  #library #rows .song {
+  #library :is(#rows, #queue) .song {
     grid-template-columns: 40px minmax(0, 1fr) repeat(3, 34px);
   }
-  #library #rows .coverBtn {
+  #library :is(#rows, #queue) .coverBtn {
     width: 37px;
     height: 40px;
   }

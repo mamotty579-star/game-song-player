@@ -143,12 +143,22 @@ const fields = {
   singer: "歌手名",
   titleFilter: "曲名",
   tag: "タグ",
+  filterId: "曲ID",
+  release: "発売日",
+  distribution: "流通",
+  age: "年齢",
+  medium: "媒体",
+  relatedBrand: "関連ブランド",
 };
 const inputs = [...$("filterFields").querySelectorAll("input,select")];
 const defaults = Object.fromEntries(inputs.map((i) => [i.id, i.value]));
 let filters = { ...defaults },
+  queueFilters = { ...defaults },
+  libraryQuery = "",
+  queueQuery = "",
   tab = "all",
   limit = 60,
+  queueLimit = 60,
   smart = read(management ? "smart.admin" : "smart", []),
   results = [],
   tabSongs = [],
@@ -166,15 +176,19 @@ function loadOrders() {
   return Object.fromEntries(
     libraryTabs.map((id) => {
       const order = saved[id];
-      if (allowed.has(order?.column) && [1, -1].includes(order.direction))
+      const valid = order?.column !== "manual" || (id !== "all" && Array.isArray(manualOrders[id]));
+      if (valid && allowed.has(order?.column) && [1, -1].includes(order.direction))
         return [id, { column: order.column, direction: order.direction }];
       const column = id === "brands" ? "ブランド名" : id === "works" ? "ゲーム名" : "";
       return [id, { column, direction: initialDirection(column) }];
     }),
   );
 }
+const manualKey = management ? "positions.admin.v1" : "positions.index.v1";
+const manualOrders = read(manualKey, {}) || {};
 const orders = loadOrders();
-const colKey = management ? "columns.admin.v2" : "columns.index.v2";
+const oldColKey = management ? "columns.admin.v2" : "columns.index.v2";
+const colKey = management ? "columns.admin.v3" : "columns.index.v3";
 const base = [
   "曲名",
   "楽曲区分",
@@ -187,28 +201,22 @@ const base = [
   ...extraColumns,
   ...(management ? ["公開"] : []),
 ];
-const initialCols = [
-  { order: base.slice(), shown: ["曲名", "楽曲区分", "ゲーム名", "歌手名"] },
-  {
-    order: base.slice(),
-    shown: ["曲名", "楽曲区分", "ゲーム名", "歌手名", "発売日", "ブランド名"],
-  },
-];
+const initialCols = {
+  order: base.slice(),
+  shown: ["曲名", "楽曲区分", "ゲーム名", "歌手名", "発売日", "ブランド名"],
+};
 function loadColumns() {
-  const saved = read(colKey, null);
-  return initialCols.map((defaults, index) => {
-    const config = saved?.[index];
-    if (!Array.isArray(config?.order) || !Array.isArray(config.shown)) return structuredClone(defaults);
-    // 旧版にない列だけを補い、既存の並びと表示選択を維持する。
-    const order = [...new Set(config.order.filter((c) => base.includes(c)))];
-    const shown = order.filter((c) => config.shown.includes(c));
-    for (const c of base) {
-      if (order.includes(c)) continue;
-      order.push(c);
-      if (defaults.shown.includes(c)) shown.push(c);
-    }
-    return shown.length ? { order, shown } : structuredClone(defaults);
-  });
+  // 旧設定の2番目がライブラリ。表示列と並び順をそのまま全タブで使う。
+  const config = read(colKey, null) ?? read(oldColKey, null)?.[1];
+  if (!Array.isArray(config?.order) || !Array.isArray(config.shown)) return structuredClone(initialCols);
+  const order = [...new Set(config.order.filter((c) => base.includes(c)))];
+  const shown = order.filter((c) => config.shown.includes(c));
+  for (const c of base) {
+    if (order.includes(c)) continue;
+    order.push(c);
+    if (initialCols.shown.includes(c)) shown.push(c);
+  }
+  return shown.length ? { order, shown } : structuredClone(initialCols);
 }
 let columns = loadColumns();
 function customBackup() {
@@ -252,19 +260,25 @@ function tags(r) {
 function demoMode() {
   return !management && !catalog.length && !personalSongs.length;
 }
-function pool() {
-  if (management) return adminPool(filters.source);
-  if (filters.source === "demo") return demoSongs;
-  if (filters.source === "public") return publicSongs;
-  if (filters.source === "personal") return personalSongs;
+function pool(source = filters.source) {
+  if (management) return adminPool(source);
+  if (source === "demo") return demoSongs;
+  if (source === "public") return publicSongs;
+  if (source === "personal") return personalSongs;
   return demoMode() ? demoSongs : songs.filter((r) => !isDemo(r));
 }
 const searchColumns = management ? cols.filter((c) => c !== "曲ID") : cols;
 const searchIndex = new WeakMap();
-function visible() {
-  const words = searchKana($("query").value).split(/\s+/).filter(Boolean);
-  const a = pool().filter((r) => {
-    if (tab === "favoriteFilter" && !favorites.has(key(r))) return false;
+function inQueue() {
+  return !$("queueBox").hidden;
+}
+function singerText(r) {
+  return String(r.歌手名 ?? "").trim() || "歌手不明";
+}
+function matchSong(criteria, query) {
+  const words = searchKana(query).split(/\s+/).filter(Boolean);
+  const filters = criteria;
+  return (r) => {
     const year = Number(String(r.発売日 || "").slice(0, 4));
     if ((filters.from && year < +filters.from) || (filters.until && (!year || year > +filters.until)))
       return false;
@@ -275,14 +289,51 @@ function visible() {
         : norm(category(r)) === norm(filters.kind))
     )
       return false;
-    if (!Object.entries(fields).every(([k, c]) => matchesFilter(r, c, filters[k]))) return false;
+    if (
+      !Object.entries(fields).every(([k, c]) => {
+        const value = filters[k];
+        if (!value) return true;
+        if (c === "歌手名" && !norm(r.歌手名)) return singerText(r).includes(value);
+        if (c === "曲ID") return norm(songId(r)) === norm(value.replace(/^#/, ""));
+        return matchesFilter(r, c, value);
+      })
+    )
+      return false;
     if (!words.length) return true;
-    if (!searchIndex.has(r)) searchIndex.set(r, searchKana(searchColumns.map((c) => r[c]).join(" ")));
+    if (!searchIndex.has(r))
+      searchIndex.set(
+        r,
+        searchKana(searchColumns.map((c) => (c === "歌手名" ? singerText(r) : r[c])).join(" ")),
+      );
     return words.every((w) => searchIndex.get(r).includes(w));
-  });
+  };
+}
+function filteredQueue() {
+  const query = inQueue() ? $("query").value : queueQuery;
+  if (!query && !hasFilters(queueFilters)) return queue;
+  const matches = matchSong(queueFilters, query);
+  const allowed = queueFilters.source === "all" ? null : new Set(pool(queueFilters.source));
+  return queue.filter((e) => (!allowed || allowed.has(e.song)) && matches(e.song));
+}
+function hasFilters(f) {
+  return Object.keys(defaults).some((k) => f[k] !== defaults[k]);
+}
+function orderedSongs(rows) {
   const { column: col, direction } = orders[tab];
-  if (!col) return direction === poolDirection ? a : a.reverse();
-  return a.sort((r, s) => compareSongs(r, s, col, direction));
+  if (!col) return direction === poolDirection ? rows : rows.reverse();
+  if (col === "manual") {
+    const rank = new Map((manualOrders[tab] || []).map((k, i) => [k, i]));
+    return rows.sort(
+      (a, b) => direction * ((rank.get(key(a)) ?? rank.size) - (rank.get(key(b)) ?? rank.size)),
+    );
+  }
+  return rows.sort((r, s) => compareSongs(r, s, col, direction));
+}
+function visible() {
+  const match = matchSong(filters, inQueue() ? libraryQuery : $("query").value);
+  return orderedSongs(
+    pool().filter((r) => (tab !== "favoriteFilter" || favorites.has(key(r))) && match(r)),
+  );
 }
 function compareSongs(r, s, col, direction) {
   const x = sortValue(r, col),
@@ -323,7 +374,8 @@ function names(value, column) {
 }
 function relatedValues(r, c) {
   if (c === "発売日") return [releaseYear(r)].filter(Boolean);
-  if (c === "歌手名" || c === "関連ブランド") return names(r[c], c);
+  if (c === "歌手名") return names(singerText(r), c);
+  if (c === "関連ブランド") return names(r[c], c);
   return [String(r[c] ?? "").trim()].filter(Boolean);
 }
 function related(r, c, value) {
@@ -367,7 +419,7 @@ function showTracks(title, rows, subtitle = "") {
           d.close();
           startList(rows, s);
         }),
-        el("span", [category(s), s.曲名, s.歌手名].filter(Boolean).join(" ・ ")),
+        el("span", [category(s), s.曲名, singerText(s)].filter(Boolean).join(" ・ ")),
         ib("plus", "「選択した曲」に追加", () => {
           enqueue([s]);
           d.close();
@@ -448,7 +500,7 @@ function managePublicChanges() {
             "span",
             [
               original?.ゲーム名,
-              original?.歌手名,
+              original && singerText(original),
               hidden && "非表示",
               Object.keys(fields).length && "編集済み",
               !original && "現在は未配信",
@@ -511,11 +563,11 @@ function details(r) {
       }),
     );
 }
-function relatedLinks(r, c, prefix = "") {
+function relatedLinks(r, c) {
   const container = el("span");
   relatedValues(r, c).forEach((value, i) => {
     if (i) container.append(" / ");
-    const button = btn((i ? "" : prefix) + value, (event) => {
+    const button = btn(value, (event) => {
       event.stopPropagation();
       related(r, c, value);
     });
@@ -524,10 +576,11 @@ function relatedLinks(r, c, prefix = "") {
   });
   return container;
 }
-function trackInfo(r, q, playSelected) {
-  const conf = columns[q ? 0 : 1];
+function trackInfo(r) {
+  const conf = columns;
   const visible = conf.order.filter((c) => conf.shown.includes(c));
   const value = (c) => {
+    if (c === "歌手名") return singerText(r);
     if (c === "曲ID") return songId(r) ? "#" + songId(r) : "ID未設定";
     if (c === "発売日") return releaseYear(r);
     if (c === "公開") return isPrivate(r) ? "非公式" : "公開対象";
@@ -540,21 +593,6 @@ function trackInfo(r, q, playSelected) {
   const title = el("strong");
   if (linked(main) && value(main)) title.append(relatedLinks(r, main));
   else title.textContent = value(main) || "未設定";
-  if (q) {
-    const playButton = btn("", (event) => {
-      event.stopPropagation();
-      playSelected();
-    });
-    playButton.setAttribute("aria-label", r.曲名 + " を再生");
-    playButton.className = "playTitle";
-    if (!title.childElementCount) {
-      playButton.textContent = title.textContent;
-      title.replaceChildren(playButton);
-    } else {
-      playButton.append(icon("play"));
-      title.prepend(playButton);
-    }
-  }
   if (main === "曲ID") title.className = "songId";
   const d = div("trackInfo", div("songTitle", title));
   const meta = div("meta");
@@ -579,21 +617,32 @@ function trackInfo(r, q, playSelected) {
   if (meta.childElementCount) d.append(meta);
   return d;
 }
-function songRow(r) {
-  const live = current?.r === r && sequence?.source === tab;
-  const b = ib(live && isPlaying() ? "pause" : "play", r.曲名 + " を再生／一時停止", () =>
-    live && active ? togglePlay() : startList(tabSongs, r, tab),
-  );
-  b.className = "coverBtn";
-  const info = trackInfo(r, false);
+function songRow(r, entry = null) {
+  const live = entry
+    ? !sequence && queue[queueCursor] === entry && !current?.detached
+    : current?.r === r && sequence?.source === tab;
+  const playButton = ib(live && isPlaying() ? "pause" : "play", r.曲名 + " を再生／一時停止", () => {
+    if (live && active) togglePlay();
+    else if (entry) playQueue(queue.indexOf(entry));
+    else startList(tabSongs, r, tab);
+  });
+  playButton.className = "coverBtn";
+  const info = trackInfo(r);
+  if (entry?.error) info.append(el("small", "再生不可 ・ " + entry.error));
   info.firstChild.title = "曲の詳細・次に再生";
   info.firstChild.onclick = () => details(r);
   const row = div(
     "song" + (live ? " live" : ""),
-    b,
+    playButton,
     info,
     favoriteStar(r),
-    ib("plus", "「選択した曲」の末尾に追加", () => enqueue([r])),
+    entry
+      ? ib("close", "「選択した曲」から削除", () => {
+          queueSelection.clear();
+          queueSelection.add(entry);
+          $("deleteSelectedQueue").onclick();
+        })
+      : ib("plus", "「選択した曲」の末尾に追加", () => enqueue([r])),
     management
       ? ib("more", r.曲名 + " を編集", () => edit(r))
       : isPersonal(r) || (publicSongs.includes(r) && originals.has(songId(r)))
@@ -601,6 +650,7 @@ function songRow(r) {
         : ib("more", "曲の詳細・次に再生", () => details(r)),
   );
   if (management) row.lastElementChild.className = "editSong";
+  if (entry || tab !== "all") attachPositionControls(row, entry || r, !!entry);
   return row;
 }
 const collapsedGroups = new Set();
@@ -624,13 +674,33 @@ function songGroup(column, id, rows, index) {
   toggle.append(icon("chevron"), heading, el("small", rows.length + "曲"));
   const play = ib("play", label + " を全曲再生", () => startList(rows));
   const add = ib("listPlus", label + " をまとめて「選択した曲」に追加", () => enqueue(rows));
-  section.append(div("groupHead", toggle, play, add));
+  const head = div("groupHead", toggle);
+  if (moving && !inQueue()) {
+    const up = ib("up", label + " を上へ", () => moveGroup(id, "up"));
+    const down = ib("down", label + " を下へ", () => moveGroup(id, "down"));
+    up.disabled = index === 0;
+    down.disabled = index === activeGroups.size - 1;
+    head.append(up, down);
+  } else head.append(play, add);
+  section.append(head);
   return section;
+}
+let activeGroups = null;
+function updateTools(count, list) {
+  const selected = inQueue();
+  const filtered = hasFilters(selected ? queueFilters : filters);
+  $("count").textContent = count;
+  $("filter").setAttribute("aria-pressed", filtered);
+  $("reset").hidden = !filtered && !$("query").value;
+  $("selectionMenu").hidden = !selected && tab === "all";
+  $("selectionMenu").disabled = !moving && !list.length && (selected || !activeGroups?.size);
+  updatePositionTools(list);
 }
 function render() {
   const matches = visible();
   const column = tab === "works" ? "ゲーム名" : tab === "brands" ? "ブランド名" : null;
   const groups = column && groupBy(matches, column);
+  activeGroups = groups;
   results = groups ? [...groups.values()].flat() : matches;
   tabSongs =
     groups && collapsedGroups.size
@@ -640,12 +710,11 @@ function render() {
   syncTabOrder();
   updateDeck();
   if (management) updateAdminControls();
-  $("count").textContent = groups
-    ? groups.size + (tab === "works" ? "作品" : "ブランド")
-    : results.length + "曲";
-  const filtered = Object.keys(defaults).some((k) => filters[k] !== defaults[k]);
-  $("filter").setAttribute("aria-pressed", filtered);
-  $("reset").hidden = !filtered && !$("query").value;
+  if (!inQueue())
+    updateTools(
+      groups ? groups.size + (tab === "works" ? "作品" : "ブランド") : results.length + "曲",
+      tabSongs,
+    );
   $("addall").disabled = !tabSongs.length;
   $("notice").textContent =
     filters.source === "demo" || (demoMode() && filters.source === "all")
@@ -686,7 +755,15 @@ function refresh() {
   collapsedGroups.clear();
   render();
 }
+function refreshActive() {
+  if (inQueue()) {
+    queueLimit = 60;
+    if (management) updateAdminControls();
+    renderQueue();
+  } else refresh();
+}
 function setTab(t) {
+  if (tab !== t) stopMoving();
   tab = t;
   syncOrder();
   showQueue(false);
@@ -694,8 +771,18 @@ function setTab(t) {
 }
 const mobile = matchMedia("(max-width:980px)");
 function showQueue(open) {
+  if (open !== inQueue()) {
+    stopMoving();
+    if (open) libraryQuery = $("query").value;
+    else queueQuery = $("query").value;
+    $("query").value = open ? queueQuery : libraryQuery;
+  }
   $("queueBox").hidden = !open;
-  if (initialized) updateDeck();
+  if (initialized) {
+    if (management) updateAdminControls();
+    if (open) renderQueue();
+    else updateDeck();
+  }
   $("library").classList.toggle("showQueue", open);
   $("queueTab").setAttribute("aria-pressed", open);
   for (const id of libraryTabs) $(id).setAttribute("aria-pressed", !open && tab === id);
@@ -715,6 +802,10 @@ $("upNext").onclick = () => {
   $("queueTab").scrollIntoView({ block: "nearest" });
 };
 for (const id of libraryTabs) $(id).onclick = () => setTab(id);
+$("queueMore").onclick = () => {
+  queueLimit += 60;
+  renderQueue();
+};
 $("more").onclick = () => {
   limit += 60;
   render();
@@ -722,11 +813,12 @@ $("more").onclick = () => {
 let delay;
 $("query").oninput = () => {
   clearTimeout(delay);
-  showQueue(false);
-  delay = setTimeout(refresh, 110);
+  delay = setTimeout(refreshActive, 110);
 };
 function syncOrder() {
   const { column, direction } = orders[tab];
+  $("sort").querySelector('[value="manual"]').hidden =
+    tab === "all" || !Array.isArray(manualOrders[tab]);
   $("sort").value = column;
   showDirection($("direction"), direction);
 }
@@ -744,14 +836,29 @@ $("sort").onchange = () => setOrder($("sort").value, initialDirection($("sort").
 $("direction").onclick = () => setOrder(orders[tab].column, -orders[tab].direction);
 syncOrder();
 function fill(f) {
+  const kind = $("kind");
+  const options = new Set([...kind.options].map((o) => o.value));
+  for (const value of [...songs.map(category), f.kind]) {
+    if (!value || options.has(value)) continue;
+    options.add(value);
+    kind.append(el("option", value));
+  }
   for (const i of inputs) i.value = f[i.id] ?? defaults[i.id];
   $("filterError").textContent = "";
 }
 $("filter").onclick = () => {
-  showQueue(false);
+  for (const [id, col] of [
+    ["distributions", "流通"],
+    ["ages", "年齢"],
+    ["mediaTypes", "媒体"],
+  ]) {
+    const values = [...new Set(songs.map((r) => String(r[col] ?? "").trim()).filter(Boolean))];
+    $(id).replaceChildren(...values.sort(collator.compare).map((v) => el("option", v)));
+  }
   $("tags").replaceChildren(...[...new Set(songs.flatMap(tags))].map((t) => el("option", t)));
-  fill(filters);
+  fill(inQueue() ? queueFilters : filters);
   $("filters").showModal();
+  $("filterFields").scrollTop = 0;
 };
 $("apply").onclick = () => {
   if (!inputs.every((i) => i.reportValidity())) return;
@@ -759,14 +866,33 @@ $("apply").onclick = () => {
     $("filterError").textContent = "開始年は終了年以前にしてください";
     return;
   }
-  filters = Object.fromEntries(inputs.map((i) => [i.id, i.value.trim()]));
+  const next = Object.fromEntries(inputs.map((i) => [i.id, i.value.trim()]));
+  if (next.release) {
+    try {
+      if (next.release.length < 4) throw Error();
+      next.release = normalizeDate(next.release);
+    } catch {
+      $("filterError").textContent = "発売日は年または年月日で入力してください（例 2025、2025/07/25）";
+      $("release").focus();
+      return;
+    }
+  }
+  if (inQueue()) queueFilters = next;
+  else filters = next;
   $("filters").close();
-  refresh();
+  refreshActive();
 };
-$("reset").onclick = () => {
-  filters = { ...defaults };
+function resetLibrary() {
+  showQueue(false);
   $("query").value = "";
+  filters = { ...defaults };
   setTab("all");
+}
+$("reset").onclick = () => {
+  if (!inQueue()) return resetLibrary();
+  $("query").value = "";
+  queueFilters = { ...defaults };
+  refreshActive();
 };
 $("filterClear").onclick = () => fill(defaults);
 $("addall").onclick = () => {
@@ -786,6 +912,7 @@ $("smart").onclick = () => {
         div(
           "row detail",
           btn(s.name, () => {
+            showQueue(false);
             fill(s.filters);
             $("apply").click();
             $("query").value = s.query;
@@ -810,9 +937,9 @@ $("smart").onclick = () => {
       if (smart.some((s) => s.name === name)) return alert("同じ名前が存在します");
       smart.push({
         name,
-        filters: { ...filters },
+        filters: { ...(inQueue() ? queueFilters : filters) },
         query: $("query").value,
-        fav: tab === "favoriteFilter",
+        fav: !inQueue() && tab === "favoriteFilter",
       });
       write(management ? "smart.admin" : "smart", smart);
       paint();
@@ -878,36 +1005,35 @@ $("settings").onclick = () => {
   }
   function draw() {
     panel.replaceChildren();
-    columns.forEach(({ order, shown }, i) => {
-      const section = el("section");
-      section.append(el("h3", i === 0 ? "選択した曲" : "ライブラリ"));
-      panel.append(section);
-      order.forEach((col, j) => {
-        const l = el("label", col),
-          box = el("input");
-        box.type = "checkbox";
-        box.checked = shown.includes(col);
-        l.prepend(box);
-        box.onchange = () => {
-          if (!box.checked && shown.length === 1) {
-            box.checked = true;
-            return;
-          }
-          if (box.checked) shown.push(col);
-          else shown.splice(shown.indexOf(col), 1);
-          update();
-        };
-        const line = div("row", l);
-        for (const delta of [-1, 1]) {
-          const b = ib(delta === 1 ? "down" : "up", col + (delta === 1 ? "を下へ" : "を上へ"), () => {
-            [order[j], order[j + delta]] = [order[j + delta], order[j]];
-            update();
-          });
-          b.disabled = !order[j + delta];
-          line.append(b);
+    const { order, shown } = columns;
+    const section = el("section");
+    section.append(el("h3", "表示項目（全タブ共通）"));
+    panel.append(section);
+    order.forEach((col, j) => {
+      const l = el("label", col),
+        box = el("input");
+      box.type = "checkbox";
+      box.checked = shown.includes(col);
+      l.prepend(box);
+      box.onchange = () => {
+        if (!box.checked && shown.length === 1) {
+          box.checked = true;
+          return;
         }
-        section.append(line);
-      });
+        if (box.checked) shown.push(col);
+        else shown.splice(shown.indexOf(col), 1);
+        update();
+      };
+      const line = div("row", l);
+      for (const delta of [-1, 1]) {
+        const b = ib(delta === 1 ? "down" : "up", col + (delta === 1 ? "を下へ" : "を上へ"), () => {
+          [order[j], order[j + delta]] = [order[j + delta], order[j]];
+          update();
+        });
+        b.disabled = !order[j + delta];
+        line.append(b);
+      }
+      section.append(line);
     });
   }
   draw();
@@ -943,7 +1069,7 @@ $("history").onclick = () => {
         action(
           r.曲名 +
             " ／ " +
-            (r.歌手名 || "") +
+            singerText(r) +
             "　" +
             h.count +
             "回　" +
@@ -997,7 +1123,9 @@ $("stats").onclick = () => {
             : ""
           : c === "今月の曲"
             ? r.曲名
-            : r[c];
+            : c === "歌手名"
+              ? singerText(r)
+              : r[c];
       const n = c === "今月の曲" ? (h.month === monthKey() ? h.monthCount : 0) : h.count;
       if (name && n) map.set(name, (map.get(name) || 0) + n);
     }
