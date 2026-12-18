@@ -330,6 +330,64 @@ with sync_playwright() as pw:
         assert p.evaluate('results[0].曲名==="編集済"')
         p.close()
     print("shared edits, filters and singer fallback passed")
+    # Related lists use the same displayed values, labels and ordering as the library.
+    samples = [
+        dict(曲ID="3", 曲名="曲A", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手A / 歌手B",
+             楽曲区分="OP", 流通="商業", 年齢="非18禁", 媒体="PC", タグ="春, 夜", 発売日="2008/01/01"),
+        dict(曲ID="2", 曲名="曲B", ゲーム名="作品B", ブランド名="ブランドB", 関連ブランド="ブランドA", 歌手名="歌手A",
+             使用="OP", 流通="同人", 年齢="18禁", 媒体="PC", タグ="夜、夏", 発売日="2009", 公開="非公式"),
+        dict(曲ID="1", 曲名="曲C", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手C",
+             楽曲区分="ED", 流通="商業", 年齢="非18禁", 媒体="CD", タグ="夜空", 発売日="2008"),
+    ]
+    for page in ['', 'admin.html']:
+        p = create(1280, samples)
+        if page:
+            p.goto(url + page)
+            p.wait_for_function('initialized')
+        p.click('#settings')
+        options = p.locator('.settings section')
+        for label in ['流通','年齢','媒体','関連ブランド','タグ','曲ID'] + (['公開'] if page else []):
+            options.get_by_label(label, exact=True).check()
+        options.get_by_label('歌手名', exact=True).uncheck()
+        options.get_by_title('年齢を上へ', exact=True).click()
+        p.click('dialog[open] .close')
+        table = p.locator('#rows .trackInfo')
+        lists = p.locator('dialog[open] .detail .trackInfo')
+        expected = table.all_text_contents()
+        assert '歌手' not in expected[0] and expected[0].index("非18禁")<expected[0].index("商業")
+        assert p.evaluate("""() => {
+            const props = ['fontSize','color','fontFamily','fontWeight','backgroundColor','padding'];
+            const style = sel => getComputedStyle(document.querySelector('#rows .meta '+sel));
+            return props.every(k=>style('.category button')[k]===style('.creditLink:not(.category button)')[k])
+                && style('.category').backgroundColor==='rgba(0, 0, 0, 0)';
+        }""")
+        cases = [('OP',[0,1]), ('商業',[0,2]), ('非18禁',[0,2]), ('PC',[0,1]), ('夜',[0,1]),
+                 ('2008',[0,2]), ('ブランドA',[0,1,2]), ('作品A',[0,2]), ('#3',[0])]
+        if page:
+            cases += [('公開対象',[0,2]), ('非公式',[1])]
+        for value, indices in cases:
+            p.locator('#rows').get_by_role('button',name=value,exact=True).first.click()
+            assert lists.all_text_contents()==[expected[i] for i in indices], value
+            assert p.evaluate('!current')
+            p.click('dialog[open] .close')
+        p.set_viewport_size({'width':320,'height':680})
+        p.locator('#credits').get_by_role('button',name='歌手A',exact=True).click()
+        assert lists.all_text_contents()==expected[:2]
+        lists.first.get_by_role('button',name='商業',exact=True).click()
+        assert lists.all_text_contents()==expected[::2]
+        assert p.locator('dialog[open]').count()==1
+        assert p.evaluate("""[...document.querySelectorAll('dialog[open],dialog[open] .trackResults,dialog[open] .detail')].every(el=>el.scrollWidth<=el.clientWidth+1)""")
+        p.click('dialog[open] .close')
+        p.click('#settings')
+        options.get_by_label('楽曲区分',exact=True).uncheck()
+        options.get_by_label('曲名',exact=True).uncheck()
+        p.click('dialog[open] .close')
+        p.locator('#rows').get_by_role('button',name='作品A',exact=True).first.click()
+        assert lists.all_text_contents()==table.all_text_contents()[::2]
+        assert not lists.locator('.category').count() and '曲A' not in lists.first.text_content()
+        p.click('dialog[open] .close')
+        p.close()
+    print('related values, tag boundaries, displayed fields, publication status and mobile dialog passed')
     tracks = [
         dict(曲ID=str(i), 曲名=name, ゲーム名=game, ブランド名=brand, 関連ブランド=other, 歌手名=singer,
              発売日=date, 流通="一般", 年齢="全年齢", 媒体="PC", 動画URL="https://youtu.be/abcdefghijk")

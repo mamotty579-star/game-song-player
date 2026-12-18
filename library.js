@@ -329,6 +329,10 @@ function relatedValues(r, c) {
   if (c === "発売日") return [releaseYear(r)].filter(Boolean);
   if (c === "歌手名") return names(singerText(r), c);
   if (c === "関連ブランド") return names(r[c], c);
+  if (c === "楽曲区分") return [String(category(r)).trim()].filter(Boolean);
+  if (c === "タグ") return tags(r);
+  if (c === "曲ID") return [songId(r) ? "#" + songId(r) : "ID未設定"];
+  if (c === "公開") return [isPrivate(r) ? "非公式" : "公開対象"];
   return [String(r[c] ?? "").trim()].filter(Boolean);
 }
 function related(r, c, value) {
@@ -342,43 +346,45 @@ function related(r, c, value) {
     if (c === "ゲーム名" && norm(r.ブランド名) !== norm(s.ブランド名)) return false;
     return relatedValues(s, c).some((v) => norm(v) === target);
   });
-  showTracks(
-    c === "発売日" ? value + "年発売の曲" : value,
-    rows,
-    c === "ゲーム名" ? [r.ブランド名, r.発売日].filter(Boolean).join(" ・ ") : "",
-  );
+  showTracks(c === "発売日" ? value + "年発売の曲" : value, rows);
 }
-function showTracks(title, rows, subtitle = "", playIndex = (i) => startList(rows, rows[i], null, i)) {
+function showTracks(title, rows, playIndex = (i) => startList(rows, rows[i], null, i)) {
   const d = modal(title);
-  if (subtitle) d.append(el("p", subtitle));
+  d.className = "trackList";
+  d.querySelector("h2").append(el("small", rows.length + "曲"));
+  const play = (index) => {
+    d.close();
+    playIndex(index);
+  };
+  const list = div("trackResults");
   d.append(
     div(
       "row",
-      btn("全曲再生", () => {
-        d.close();
-        playIndex(0);
-      }),
+      btn("全曲再生", () => play(0)),
       btn("タブに一括追加", () => {
         d.close();
         chooseTabs(rows);
       }),
     ),
+    list,
   );
-  for (const [index, s] of rows.entries())
-    d.append(
+  for (const [index, s] of rows.entries()) {
+    const info = trackInfo(s);
+    info.onclick = (event) => {
+      if (!event.target.closest("button")) play(index);
+    };
+    list.append(
       div(
         "row detail",
-        ib("play", s.曲名 + " を再生", () => {
-          d.close();
-          playIndex(index);
-        }),
-        el("span", [category(s), s.曲名, singerText(s)].filter(Boolean).join(" ・ ")),
+        ib("play", s.曲名 + " を再生", () => play(index)),
+        info,
         ib("plus", "タブに追加", () => {
           d.close();
           chooseTabs([s]);
         }),
       ),
     );
+  }
 }
 function addPublicActions(d, r) {
   const id = songId(r);
@@ -483,7 +489,20 @@ function managePublicChanges() {
 }
 function details(r) {
   const d = modal(r.曲名);
-  d.append(el("p", [r.発売日, category(r), ...tags(r)].filter(Boolean).join(" ・ ")));
+  const summary = div("meta");
+  if (r.発売日) summary.append(el("span", r.発売日));
+  for (const c of [
+    "楽曲区分",
+    "タグ",
+    "流通",
+    "年齢",
+    "媒体",
+    ...(management ? ["公開"] : []),
+    "曲ID",
+  ]) {
+    if (relatedValues(r, c).length) summary.append(relatedLinks(r, c));
+  }
+  d.append(summary);
   for (const c of ["ゲーム名", "歌手名", "ブランド名", "関連ブランド", "発売日"])
     for (const value of relatedValues(r, c))
       d.append(
@@ -516,56 +535,49 @@ function details(r) {
       }),
     );
 }
-function relatedLinks(r, c) {
+function relatedLinks(r, c, values = relatedValues(r, c)) {
   const container = el("span");
-  relatedValues(r, c).forEach((value, i) => {
-    if (i) container.append(" / ");
+  values.forEach((value, i) => {
+    if (i) container.append(c === "タグ" ? "、" : " / ");
     const button = btn(value, (event) => {
       event.stopPropagation();
+      button.closest("dialog")?.close();
       related(r, c, value);
     });
     button.className = "creditLink";
+    button.title = value + " の曲一覧";
     container.append(button);
   });
   return container;
 }
+// ライブラリと曲一覧の両方で、表示する値とクリック時に照合する値を揃える。
 function trackInfo(r) {
-  const conf = columns;
-  const visible = conf.order.filter((c) => conf.shown.includes(c));
-  const value = (c) => {
-    if (c === "歌手名") return singerText(r);
-    if (c === "曲ID") return songId(r) ? "#" + songId(r) : "ID未設定";
-    if (c === "発売日") return releaseYear(r);
-    if (c === "公開") return isPrivate(r) ? "非公式" : "公開対象";
-    if (c === "楽曲区分") return category(r);
-    if (c === "タグ") return tags(r).join("、");
-    return r[c];
-  };
-  const main = visible.includes("曲名") ? "曲名" : visible.find((c) => value(c)) || visible[0];
-  const linked = (c) => ["ブランド名", "ゲーム名", "歌手名", "発売日", "関連ブランド"].includes(c);
+  const fields = columns.order
+    .filter((c) => columns.shown.includes(c))
+    .map((c) => [c, relatedValues(r, c)])
+    .filter(([, values]) => values.length);
+  const main = fields.find(([c]) => c === "曲名") || fields[0];
   const title = el("strong");
-  if (linked(main) && value(main)) title.append(relatedLinks(r, main));
-  else title.textContent = value(main) || "未設定";
-  if (main === "曲ID") title.className = "songId";
   const d = div("trackInfo", div("songTitle", title));
+  if (!main) {
+    title.textContent = "未設定";
+    return d;
+  }
   const meta = div("meta");
-  for (const c of visible) {
-    if (c === main) continue;
-    const text = value(c);
-    if (!text) continue;
-    if (c === "楽曲区分") {
-      const badge = el("small", text);
-      badge.className = "category";
-      if (!meta.childElementCount) d.firstChild.append(badge);
-      else meta.append(badge);
+  for (const field of fields) {
+    const [c, values] = field;
+    if (c === "曲名") {
+      title.textContent = values[0];
       continue;
     }
-    const item = linked(c) ? relatedLinks(r, c) : el("span", text);
+    const item = relatedLinks(r, c, values);
+    if (c === "楽曲区分") item.className = "category";
     if (c === "ブランド名") item.className = "secondary";
     if (c === "発売日") item.className = "releaseYear";
     if (c === "曲ID") item.className = "songId";
     if (c === "タグ") item.className = "trackTags";
-    meta.append(item);
+    if (field === main) title.append(item);
+    else meta.append(item);
   }
   if (meta.childElementCount) d.append(meta);
   return d;
@@ -672,7 +684,7 @@ function setTab(id) {
 $("upNext").onclick = () => {
   const order = playbackOrder().entries.slice();
   const songs = order.map((e) => e.song);
-  showTracks("再生順", songs, "", (i) => {
+  showTracks("再生順", songs, (i) => {
     const index = sequence?.entries.indexOf(order[i]) ?? -1;
     if (index >= 0) playAt(index);
     else if (!sequence && tabEntries[i] === order[i]) startList(tabSongs, songs[i], tab, i);
