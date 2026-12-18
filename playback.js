@@ -137,24 +137,62 @@ function mix(a) {
 function playNext(song) {
   if (!sequence) return single(song);
   sequence.follow = false;
-  sequence.entries.splice(sequence.cursor + 1, 0, { song });
+  sequence.entries.splice(sequence.cursor + 1, 0, { song, temporary: true });
   updateDeck();
   notify("次に再生 ・ " + song.曲名);
 }
+// 手動順とタブの元の順番を残し、フィルターで隠れている行は動かさない。
+function saveShuffle(source, entries) {
+  const rows = entries.filter((e) => !e.temporary);
+  if (source === "all") {
+    const all = orderedSongs(management ? adminPool("all") : [...songs]);
+    const keys = replaceVisible(
+      all,
+      rows.map((e) => e.song),
+    ).map(key);
+    const order = { column: "shuffle", direction: 1, keys };
+    if (!write(orderKey, { ...orders, all: order })) return false;
+    orders.all = order;
+    syncOrder();
+    render();
+    return true;
+  }
+  const list = getTab(source);
+  if (!list) return false;
+  if (!list.order) list.entries.forEach((e, i) => (e.originalIndex = i));
+  return changeList(list, replaceVisible(list.entries, rows), { column: "shuffle", direction: 1 });
+}
 $("shuffle").onclick = () => {
+  if (!initialized) return;
+  clearTimeout(delay);
+  render();
   const { entries, cursor } = playbackOrder();
   const rest = entries.slice(cursor + 1);
-  if (rest.length < 2) return notify("未再生の曲が2曲以上必要です");
+  if (rest.length < 2) return notify("残りの曲が2曲以上必要です");
   mix(rest);
-  sequence = {
-    source: sequence ? sequence.source : tab,
-    follow: false,
-    entries: entries.slice(0, cursor + 1).concat(rest),
-    cursor,
-  };
-  if (!current) playAt(Math.max(0, cursor));
-  else updateDeck();
-  notify("未再生曲をシャッフルしました");
+  // 偶然同じ表示順になった場合は、異なる2曲を入れ替える。
+  if (rest.every((e, i) => e.song === entries[cursor + 1 + i].song)) {
+    const other = rest.findIndex((e) => e.song !== rest[0].song);
+    if (other < 0) return notify("残りはすべて同じ曲です");
+    [rest[0], rest[other]] = [rest[other], rest[0]];
+  }
+  const source = sequence ? sequence.source : tab;
+  const order = entries.slice(0, cursor + 1).concat(rest);
+  if (source && !saveShuffle(source, order)) return;
+
+  if (!sequence) {
+    // 再生開始前は並べ替え後の一覧から開始。再開位置があればその曲を保つ。
+    const index = Math.max(0, cursor);
+    startList(tabSongs, tabSongs[index], tab, index);
+  } else {
+    // 関連曲一覧や「次に再生」の一時的な行も含め、現在の曲は読み込み直さない。
+    if (!sequence.follow) sequence.entries = order;
+    sequence.cursor = cursor;
+    updateDeck();
+    savePlayback();
+  }
+  const name = source === "all" ? "すべて" : getTab(source)?.name || "再生順";
+  notify("「" + name + "」の残り" + rest.length + "曲をシャッフルしました");
 };
 let captionSong;
 function updateCredits(r) {

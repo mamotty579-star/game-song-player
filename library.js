@@ -170,7 +170,10 @@ function loadOrders() {
   return Object.fromEntries(
     ["all", "favoriteFilter"].map((id) => {
       const order = saved[id];
-      const valid = order?.column !== "manual" || Array.isArray(manualOrders[id]);
+      if (id === "all" && order?.column === "shuffle" && Array.isArray(order.keys))
+        return [id, { column: "shuffle", direction: 1, keys: order.keys }];
+      const valid =
+        order?.column !== "shuffle" && (order?.column !== "manual" || Array.isArray(manualOrders[id]));
       if (valid && allowed.has(order?.column) && [1, -1].includes(order.direction))
         return [id, { column: order.column, direction: order.direction }];
       const column = "";
@@ -305,8 +308,9 @@ function hasFilters(f) {
 function orderedSongs(rows, id = "all") {
   const { column: col, direction } = orders[id];
   if (!col) return direction === poolDirection ? rows : rows.reverse();
-  if (col === "manual") {
-    const rank = new Map((manualOrders[id] || []).map((k, i) => [k, i]));
+  if (col === "manual" || col === "shuffle") {
+    const keys = col === "shuffle" ? orders[id].keys : manualOrders[id];
+    const rank = new Map((keys || []).map((k, i) => [k, i]));
     return rows.sort(
       (a, b) => direction * ((rank.get(key(a)) ?? rank.size) - (rank.get(key(b)) ?? rank.size)),
     );
@@ -705,6 +709,8 @@ function syncOrder() {
   const { column, direction } = list ? list.order || { column: "", direction: 1 } : orders.all;
   $("sort").options[0].textContent = list ? "元の順番" : management ? "曲ID順" : "登録順";
   $("sort").querySelector('[value="manual"]').hidden = !!list || !Array.isArray(manualOrders.all);
+  $("sort").querySelector('[value="shuffle"]').hidden = column !== "shuffle";
+  $("direction").hidden = column === "shuffle";
   $("sort").value = column;
   showDirection($("direction"), direction);
 }

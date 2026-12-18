@@ -581,17 +581,107 @@ with sync_playwright() as pw:
         assert tab_titles()=='ABCB'
         p.locator('#rows .songTitle strong').first.click()
         p.wait_for_function('isPlaying()')
+        p.evaluate('Math.random=()=>0; window.before=current')
         p.click('#shuffle')
-        assert p.evaluate('sequence.cursor===0 && !sequence.follow && sequence.entries.length===4')
-        p.evaluate('window.removedEntry=tabEntries[1]')
-        p.locator('#rows button[title="このタブから外す"]').nth(1).click()
+        assert tab_titles()=='ACBB'
+        assert p.evaluate('sequence.cursor===0 && sequence.follow && current===before && starts===1')
+        assert p.evaluate('sequence.entries.every((e,i)=>e===tabEntries[i])')
+        p.click('#next')
+        assert p.evaluate('current.r.曲名==="C"')
+        p.evaluate('window.removedEntry=tabEntries[2]')
+        p.locator('#rows button[title="このタブから外す"]').nth(2).click()
         assert p.evaluate('!sequence.entries.includes(removedEntry) && sequence.entries.length===3')
         assert tab_titles()=='ACB'
+        p.reload()
+        p.wait_for_function("initialized")
+        assert tab_titles()=='ACB' and p.input_value('#sort')=='shuffle'
+        p.select_option('#sort','')
+        assert tab_titles()=='ABC'
+        assert p.evaluate('resumePoint.entry===tabEntries[2]')
+        p.locator('#rows .coverBtn').nth(1).click()
+        p.wait_for_function('isPlaying()')
         p.click('#upNext')
         p.locator('dialog[open] .detail button').first.click()
         assert p.evaluate('sequence.source===tab && sequence.cursor===0')
         p.close()
     print("independent sorting, duplicates, resume and fullscreen passed")
+    # Shuffle the remainder in place. The deck and subsequent autoplay must follow the shown order.
+    for page in ['', 'admin.html']:
+        sample = [dict(曲ID=str(8-i), 曲名=name, ゲーム名="作品", 歌手名="除外" if i in (2,5) else "対象",
+                       動画URL='https://youtu.be/abcdefghij'+str(i)) for i,name in enumerate('ABCDEFGH')]
+        p = create(390,sample)
+        if page:
+            p.goto(url+page)
+            p.wait_for_function('initialized')
+        p.route('**/iframe_api',lambda r:r.fulfill(content_type='text/javascript', body="""
+            window.YT={Player:class {
+              constructor(id,opts){this.events=opts.events; setTimeout(opts.events.onReady,1)}
+              loadVideoById(){window.starts=(window.starts||0)+1;this.events.onStateChange({data:1})}
+              stopVideo(){} getCurrentTime(){return 7}
+              pauseVideo(){this.events.onStateChange({data:2})}
+              playVideo(){this.events.onStateChange({data:1})}
+            }};window.onYouTubeIframeAPIReady()"""))
+
+        def titles():
+            return ''.join(p.locator('#rows .songTitle strong').all_text_contents())
+
+        def check_order():
+            shown = titles()
+            assert p.evaluate('sequence.entries.map(e=>e.song.曲名).join("")') == shown
+            cursor = p.evaluate('sequence.cursor')
+            assert p.inner_text('#rows .live .songTitle strong') == shown[cursor]
+            if cursor < len(shown)-1:
+                assert p.inner_text('#nextTitle') == shown[cursor+1]
+
+        assert titles()=='ABCDEFGH'
+        add_tab('保存')
+        p.click('#addall')
+        p.fill('#query','対象')
+        p.wait_for_function('results.length===6')
+        p.locator('#rows .coverBtn').nth(1).click()
+        p.wait_for_function('isPlaying()')
+        p.evaluate('window.before=current; Math.random=()=>0')
+        p.click('#shuffle')
+        assert titles()=='ABEGHD',titles()
+        assert p.evaluate('current===before && starts===1 && sequence.cursor===1 && isPlaying()')
+        assert p.input_value('#sort')=='shuffle'
+        check_order()
+        p.click('#upNext')
+        assert ''.join(p.locator('dialog[open] .songTitle strong').all_text_contents())==titles()
+        p.click('dialog[open] .close')
+        p.evaluate('player.events.onStateChange({data:0})')
+        assert p.evaluate('current.r.曲名==="E"')
+        check_order()
+        p.click('#start')
+        p.click('#shuffle')
+        assert titles()=='ABEHDG' and p.evaluate('!isPlaying() && starts===2')
+        check_order()
+        p.click('#reset')
+        assert titles()=='ABCEHFDG',titles()
+        check_order()
+        tab_button('保存').click()
+        assert titles()=='ABCDEFGH'
+        p.click('#shuffle')
+        assert titles()=='ABCDEFGH'
+        p.click('#all')
+        assert titles()=='ABCEFDGH'
+        check_order()
+        p.reload()
+        p.wait_for_function('initialized')
+        assert titles()=='ABCEFDGH' and p.input_value('#sort')=='shuffle'
+        p.select_option('#sort','')
+        assert titles()=='ABCDEFGH'
+        p.evaluate('Math.random=()=>0.99999')
+        p.click('#shuffle')
+        p.wait_for_function('isPlaying()')
+        assert titles()=='BACDEFGH'
+        check_order()
+        p.locator('#rows .coverBtn').nth(6).click()
+        p.click('#shuffle')
+        assert titles()=='BACDEFGH' and p.evaluate('sequence.cursor===6')
+        check_order()
+        p.close()
+    print("shuffle display, autoplay, filters, pause, tab independence, restore and boundary cases passed")
     catalog_rows = [
         {'曲ID': '123', '曲名': '元の曲', 'ゲーム名': '最初の作品', '歌手名': '原曲歌手', '動画URL': 'https://youtu.be/abcdefghijk'},
         {'曲ID': 'A9', '曲名': '次の曲名', 'ゲーム名': '別作品', '動画URL': 'https://youtu.be/lmnopqrstuv'},
