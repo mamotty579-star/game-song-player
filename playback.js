@@ -1,35 +1,45 @@
-const audio = new Audio(),
-  queueStore = document.body.hasAttribute("data-admin")
-    ? "gameSongPlayer.queue.admin.v1"
-    : "gameSongPlayer.queue.public.v1";
-let unresolvedQueue = false;
-// タブからの連続再生は、手動で選んだ曲やその保存順を変更しない。
+const audio = new Audio();
 let sequence = null;
 function startList(rows, song = rows[0], source = null, index = rows.indexOf(song)) {
   if (index < 0 || index >= rows.length) return notify("再生できる曲がありません");
   const entries = source && rows === tabSongs ? tabEntries.slice() : rows.map((song) => ({ song }));
   sequence = { source, follow: !!source, entries, cursor: index };
-  queueCursor = -1;
   playAt(index);
 }
+// タブを切り替えても再生元の順番を追跡する。同じ曲が複数あるときは行で区別する。
 function syncTabOrder() {
-  if (!sequence?.follow || sequence.source !== tabSource() || inQueue()) return;
-  const previous = sequence.entries;
-  if (
-    previous.length === tabEntries.length &&
-    previous.every((e, i) => e.song === tabEntries[i].song && e.slot === tabEntries[i].slot)
-  )
+  if (!sequence) return;
+  const source = sequence.source;
+  const list = getTab(source);
+  if (source !== "all" && !list) return;
+  if (!sequence.follow) {
+    if (!list) return;
+    const remaining = new Set(list.entries);
+    const keep = (e) => !e.ref || remaining.has(e);
+    if (current) current.detached = !keep(current.entry);
+    sequence.cursor = sequence.entries.slice(0, sequence.cursor + 1).filter(keep).length - 1;
+    sequence.entries = sequence.entries.filter(keep);
     return;
-  const identity = (e) => e.slot ?? e.song;
-  const bySong = new Map(previous.map((e) => [identity(e), e]));
-  if (current?.entry) bySong.set(identity(current.entry), current.entry);
-  sequence.entries = tabEntries.map((e) => bySong.get(identity(e)) || e);
+  }
+  const view = views.get(source);
+  const entries =
+    source === tab ? tabEntries : visibleEntries(list, view?.filters || defaults, view?.query || "");
+  const previous = sequence.entries;
+  if (list) sequence.entries = entries.slice();
+  else {
+    const bySong = new Map(previous.map((e) => [e.song, e]));
+    if (current?.entry) bySong.set(current.r, current.entry);
+    sequence.entries = entries.map((e) => bySong.get(e.song) || e);
+  }
+  if (previous.length === sequence.entries.length && previous.every((e, i) => e === sequence.entries[i]))
+    return;
   const index = sequence.entries.indexOf(current?.entry);
+  if (current) current.detached = index < 0;
   if (index >= 0) {
     sequence.cursor = index;
     return;
   }
-  // お気に入りを外した場合などは、消えた行のすぐ後から続ける。
+  // 再生中の行を外したときは、その直後の曲から続ける。
   const remaining = new Set(sequence.entries);
   const next = previous.slice(sequence.cursor + 1).find((e) => remaining.has(e));
   sequence.cursor = next
@@ -38,15 +48,9 @@ function syncTabOrder() {
 }
 function playbackOrder() {
   if (sequence) return sequence;
-  if (!current && $("queueBox").hidden) return { entries: tabEntries, cursor: -1 };
-  const entries = filteredQueue();
-  if (entries === queue) return { entries, cursor: queueCursor };
-  const visible = new Set(entries);
-  const cursor = queue.slice(0, queueCursor + 1).filter((e) => visible.has(e)).length - 1;
-  return { entries, cursor };
+  return { entries: tabEntries, cursor: resumePoint ? tabEntries.indexOf(resumePoint.entry) : -1 };
 }
-let visited = new Set(),
-  repeat = 0,
+let repeat = 0,
   attempt = 0,
   resumePoint = null,
   initialized = false;
@@ -68,149 +72,61 @@ function time(t) {
 function position() {
   return current?.demo ? audio.currentTime : ready ? player.getCurrentTime() || 0 : 0;
 }
-// 選択した曲の項目単位で元の位置を保持し、同じ曲が複数あっても区別する。
-let queueOrder = null;
-function restoreQueueOrder(order, entries) {
-  if (
-    !order ||
-    !Array.from($("queueSort").options).some((option) => option.value === order.column) ||
-    ![1, -1].includes(order.direction) ||
-    !Array.isArray(order.indices) ||
-    order.indices.length !== entries.length ||
-    !order.indices.every(Number.isSafeInteger) ||
-    new Set(order.indices).size !== entries.length
-  )
-    return;
-  entries.forEach((entry, i) => {
-    if (entry) entry.originalIndex = order.indices[i];
+function savePlayback() {
+  if (!initialized) return;
+  const list = getTab(sequence?.source || tab);
+  const entry = current?.entry || resumePoint?.entry;
+  const index = list?.entries.indexOf(entry) ?? -1;
+  write(sessionKey, {
+    tab: list?.id || tab,
+    repeat,
+    index,
+    ref: entry?.ref,
+    pos: index >= 0 ? (current?.started ? position() : resumePoint?.pos) : null,
   });
-  queueOrder = { column: order.column, direction: order.direction };
 }
-function sortQueue(column, direction) {
-  if (queue.length < 2) return;
-  const playingEntry = queue[queueCursor];
-  if (!queueOrder) queue.forEach((entry, i) => (entry.originalIndex = i));
-  queue.sort((a, b) => {
-    const original = a.originalIndex - b.originalIndex;
-    if (!column) return direction * original;
-    return compareSongs(a.song, b.song, column, direction) || original;
-  });
-  queueOrder = !column && direction === 1 ? null : { column, direction };
-  if (playingEntry) queueCursor = queue.indexOf(playingEntry);
-  unresolvedQueue = false;
-  renderQueue();
-}
-$("queueSort").onchange = () => {
-  const column = $("queueSort").value;
-  sortQueue(column, column ? initialDirection(column) : 1);
-};
-$("queueDirection").onclick = () => sortQueue(queueOrder?.column ?? "", -(queueOrder?.direction ?? 1));
-function saveQueueState() {
-  if (!initialized || unresolvedQueue) return;
-  try {
-    const pos =
-      current?.entry && current.entry === queue[queueCursor] && current.started
-        ? position()
-        : resumePoint?.entry && resumePoint.entry === queue[queueCursor]
-          ? resumePoint.pos
-          : null;
-    localStorage.setItem(
-      queueStore,
-      JSON.stringify({
-        keys: queue.map((e) => key(e.song)),
-        order: queueOrder && { ...queueOrder, indices: queue.map((entry) => entry.originalIndex) },
-        cursor: queueCursor,
-        pos,
-        repeat: repeat === 1,
-        one: repeat === 2,
-        visited: queue.flatMap((e, i) => (visited.has(e) ? [i] : [])),
-      }),
-    );
-  } catch {
-    notify("選択した曲の保存に失敗しました");
-  }
-}
-function restoreQueueState() {
-  try {
-    const a = JSON.parse(localStorage.getItem(queueStore));
-    if (a && Array.isArray(a.keys) && !queue.length) {
-      const entries = a.keys.map((k) => resolveKey(k)).map((song) => (song ? { song } : null));
-      queue = entries.filter(Boolean);
-      restoreQueueOrder(a.order, entries);
-      unresolvedQueue = queue.length < a.keys.length;
-      if (unresolvedQueue) notify("一部の曲が見つかりません。一覧を編集するまで元データを保持します");
-      queueCursor = entries[a.cursor] ? queue.indexOf(entries[a.cursor]) : -1;
-      if (queueCursor >= 0 && Number.isFinite(a.pos))
-        resumePoint = { entry: queue[queueCursor], pos: a.pos };
-      repeat = a.one ? 2 : a.repeat ? 1 : 0;
-      visited = new Set((a.visited || []).map((i) => entries[i]).filter(Boolean));
-    }
-  } catch {
-    notify("選択した曲を復元できませんでした");
-  }
+function restorePlayback() {
+  const saved = read(sessionKey, {}) || {};
+  repeat = [1, 2].includes(saved.repeat) ? saved.repeat : 0;
+  const list = getTab(saved.tab);
+  const entry = list?.entries[saved.index];
+  if (list) tab = list.id;
+  if (entry?.song && entry.ref === saved.ref && Number.isFinite(saved.pos))
+    resumePoint = { entry, pos: saved.pos };
 }
 function playbackChanged(a, b) {
   return ["動画URL", "開始秒", "終了秒"].some((c) => String(a[c] ?? "") !== String(b[c] ?? ""));
 }
-function syncQueueSongs() {
-  const oldEntry = queue[queueCursor];
-  const oldPosition = queueCursor;
-  const oldQueue = queue;
-  // 再生中の曲と選択した曲を更新後の楽曲データにつなぎ直す。
-  for (const item of sequence ? [...queue, ...sequence.entries] : queue) {
-    const nextSong = resolveKey(key(item.song));
-    if (nextSong) {
-      if (playbackChanged(item.song, nextSong)) {
-        item.error = null;
-        if (resumePoint?.entry === item) resumePoint = null;
-      }
-      item.song = nextSong;
+function syncSongs() {
+  let migrated = false;
+  const entries = new Set(sequence?.entries || []);
+  for (const list of customTabs) for (const e of list.entries) entries.add(e);
+  for (const e of entries) {
+    const next = resolveKey(e.ref || (e.song && key(e.song)));
+    if (!next || !e.song || playbackChanged(e.song, next)) {
+      e.error = null;
+      if (resumePoint?.entry === e) resumePoint = null;
+    }
+    e.song = next;
+    if (next && e.ref && e.ref !== key(next)) {
+      e.ref = key(next);
+      migrated = true;
     }
   }
-  if (sequence) {
-    const before = sequence.entries.slice(0, sequence.cursor + 1);
-    sequence.entries = sequence.entries.filter((e) => resolveKey(key(e.song)));
-    sequence.cursor = before.filter((e) => resolveKey(key(e.song))).length - 1;
-  }
-  queue = oldQueue.filter((item) => resolveKey(key(item.song)));
-  if (oldEntry) {
-    queueCursor = queue.indexOf(oldEntry);
-    if (queueCursor < 0) {
-      queueCursor = oldQueue.slice(0, oldPosition).filter((e) => queue.includes(e)).length - 1;
-      if (current && !sequence) current.detached = true;
-    }
-  }
+  if (migrated) commitTabs(customTabs);
   if (current) {
     const replacement = resolveKey(key(current.r));
     if (!replacement || playbackChanged(current.r, replacement)) {
       stop();
       current = null;
       sequence = null;
-      queueCursor = -1;
       resumePoint = null;
     } else current.r = replacement;
   }
-  if (resumePoint && !queue.includes(resumePoint.entry)) resumePoint = null;
-  visited = new Set([...visited].filter((e) => queue.includes(e)));
-}
-function rememberQueue() {
-  const copy = queue.slice(),
-    cursor = queueCursor,
-    oldOrder = queueOrder,
-    oldCurrent = current,
-    oldVisited = new Set(visited),
-    wasDetached = current?.detached;
-  notify("「選択した曲」から削除しました", () => {
-    const entry = queue[queueCursor];
-    queue = copy;
-    queueOrder = oldOrder;
-    visited = oldVisited;
-    if (current === oldCurrent) {
-      queueCursor = cursor;
-      if (current) current.detached = wasDetached;
-    } else queueCursor = queue.indexOf(entry);
-    renderQueue();
-  });
+  if (sequence && !sequence.follow) {
+    sequence.cursor = sequence.entries.slice(0, sequence.cursor + 1).filter((e) => e.song).length - 1;
+    sequence.entries = sequence.entries.filter((e) => e.song);
+  }
 }
 function mix(a) {
   for (let i = a.length - 1; i > 0; i--) {
@@ -218,93 +134,27 @@ function mix(a) {
     [a[i], a[j]] = [a[j], a[i]];
   }
 }
-function enqueue(rows, first = false) {
-  if (!rows.length) return;
-  if (first && sequence) {
-    sequence.follow = false;
-    sequence.entries.splice(sequence.cursor + 1, 0, ...rows.map((song) => ({ song })));
-    updateDeck();
-    return notify("次に再生 ・ " + rows[0].曲名);
-  }
-  unresolvedQueue = false;
-  queueOrder = null;
-  const insert = rows.map((song) => ({ song }));
-  if (queueCursor >= queue.length) queueCursor = queue.length - 1;
-  const i = first ? queueCursor + 1 : queue.length;
-  queue = queue.slice(0, i).concat(insert, queue.slice(i));
-  renderQueue();
-  notify(first ? "次に再生 ・ " + rows[0].曲名 : rows.length + "曲を「選択した曲」に追加しました");
-}
-function replaceQueue(rows) {
-  if (!rows.length) return false;
-  sequence = null;
-  unresolvedQueue = false;
-  $("toast").hidden = true;
-  stop();
-  current = null;
-  visited.clear();
-  resumePoint = null;
-  queueCursor = -1;
-  queueOrder = null;
-  queue = rows.map((song) => ({ song }));
-  renderQueue();
-  render();
-  return true;
+function playNext(song) {
+  if (!sequence) return single(song);
+  sequence.follow = false;
+  sequence.entries.splice(sequence.cursor + 1, 0, { song });
+  updateDeck();
+  notify("次に再生 ・ " + song.曲名);
 }
 $("shuffle").onclick = () => {
-  if (sequence || (!current && $("queueBox").hidden)) {
-    const { entries, cursor } = playbackOrder();
-    const rest = entries.slice(cursor + 1);
-    if (rest.length < 2) return notify("未再生の曲が2曲以上必要です");
-    mix(rest);
-    if (!sequence) startList(rest.map((e) => e.song));
-    else {
-      sequence.follow = false;
-      sequence.entries = entries.slice(0, cursor + 1).concat(rest);
-      updateDeck();
-    }
-    return notify("未再生曲をシャッフルしました");
-  }
-  const allowed = new Set(filteredQueue());
-  const slots = queue
-    .map((e, i) => (i > queueCursor && allowed.has(e) && !visited.has(e) ? i : -1))
-    .filter((i) => i >= 0);
-  if (slots.length < 2) return notify("未再生の曲が2曲以上必要です");
-  const entries = slots.map((i) => queue[i]);
-  queueOrder = null;
-  mix(entries);
-  slots.forEach((i, j) => (queue[i] = entries[j]));
-  renderQueue();
+  const { entries, cursor } = playbackOrder();
+  const rest = entries.slice(cursor + 1);
+  if (rest.length < 2) return notify("未再生の曲が2曲以上必要です");
+  mix(rest);
+  sequence = {
+    source: sequence ? sequence.source : tab,
+    follow: false,
+    entries: entries.slice(0, cursor + 1).concat(rest),
+    cursor,
+  };
+  if (!current) playAt(Math.max(0, cursor));
+  else updateDeck();
   notify("未再生曲をシャッフルしました");
-};
-$("clear").onclick = () => {
-  const items = filteredQueue();
-  if (!items.length || !confirm("表示中の " + items.length + "曲を「選択した曲」から外しますか？"))
-    return;
-  if (items.length !== queue.length) {
-    queueSelection.clear();
-    for (const entry of items) queueSelection.add(entry);
-    return $("deleteSelectedQueue").onclick();
-  }
-  unresolvedQueue = false;
-  rememberQueue();
-  queue = [];
-  queueCursor = -1;
-  if (current && !sequence) current.detached = true;
-  visited.clear();
-  renderQueue();
-};
-$("dedupe").onclick = () => {
-  const keep = new Map();
-  if (queue[queueCursor]) keep.set(key(queue[queueCursor].song), queue[queueCursor]);
-  queueSelection.clear();
-  for (const e of filteredQueue()) {
-    const k = key(e.song);
-    if (keep.has(k) && keep.get(k) !== e) queueSelection.add(e);
-    else keep.set(k, e);
-  }
-  if (!queueSelection.size) return notify("重複はありません");
-  $("deleteSelectedQueue").onclick();
 };
 let captionSong;
 function updateCredits(r) {
@@ -334,36 +184,12 @@ function updateDeck() {
   $("upNext").title = upcoming ? "再生順を開く ・ " + upcoming.曲名 : "";
   $("video").hidden = !(current && !current.demo && active);
   $("progress").hidden = !current?.demo;
-  const star = $("starNow");
-  star.hidden = !r;
-  star.className = "star";
-  star.setAttribute("aria-pressed", !!r && favorites.has(key(r)));
-  star.onclick = () => favoriteStar(r).click();
+  $("addNow").hidden = !r;
   mark($("start"), isPlaying() ? "pause" : "play", isPlaying() ? "一時停止" : "再生");
   $("repeat").setAttribute("aria-pressed", repeat > 0);
   $("repeat").dataset.mode = repeat;
   $("repeat").title = ["リピート オフ", "全曲リピート", "1曲リピート"][repeat];
   $("repeat").setAttribute("aria-label", $("repeat").title);
-}
-function renderQueue() {
-  if (queue.length < 2) queueOrder = null;
-  $("queueSort").disabled = $("queueDirection").disabled = queue.length < 2;
-  $("queueSort").value = queueOrder?.column ?? "";
-  showDirection($("queueDirection"), queueOrder?.direction ?? 1);
-  saveQueueState();
-  updateDeck();
-  const pane = $("queue");
-  pane.replaceChildren();
-  const entries = filteredQueue();
-  $("queueBadge").textContent = queue.length;
-  $("queueTab").setAttribute("aria-label", "選択した曲 " + queue.length + "曲");
-  if (inQueue()) updateTools(entries.length + "曲", entries);
-  if (!entries.length)
-    pane.append(div("empty", queue.length ? "該当する曲がありません" : "＋ で曲を追加できます"));
-  // 表示だけを区切り、再生・絞り込み・並べ替えには全件を使う。
-  const count = inQueue() ? queueLimit : 60;
-  $("queueMore").hidden = entries.length <= count;
-  for (const entry of entries.slice(0, count)) pane.append(songRow(entry.song, entry));
 }
 function stop() {
   ++attempt;
@@ -380,35 +206,18 @@ function stop() {
 function single(r) {
   startList([r]);
 }
-function playQueue(i) {
-  sequence = null;
-  playAt(i);
-}
 function playAt(i) {
-  const entries = sequence?.entries || queue;
+  const entries = sequence.entries;
   if (i < 0 || i >= entries.length) {
     stop();
     sequence = null;
     current = null;
-    queueCursor = -1;
-    visited.clear();
+    resumePoint = null;
     render();
-    renderQueue();
     return;
   }
-  if (sequence) {
-    sequence.cursor = i;
-    const entry = entries[i];
-    play(entry.song, entry);
-    return;
-  }
-  queueCursor = i;
-  const e = queue[i];
-  visited.add(e);
-  play(e.song, e);
-}
-function playInOrder(entries, i) {
-  playAt(sequence ? i : queue.indexOf(entries[i]));
+  sequence.cursor = i;
+  play(entries[i].song, entries[i]);
 }
 function next(auto = false) {
   if (auto && repeat === 2 && current?.started && !current.detached) {
@@ -418,10 +227,9 @@ function next(auto = false) {
   const { entries, cursor } = playbackOrder();
   let i = cursor + 1;
   if (i >= entries.length && repeat === 1 && entries.some((e) => !e.error)) {
-    visited.clear();
     i = 0;
   }
-  playInOrder(entries, i);
+  playAt(i);
 }
 function fail(reason) {
   if (!active || !current) return;
@@ -430,7 +238,6 @@ function fail(reason) {
   playing = false;
   if (current.entry) current.entry.error = reason;
   notify("再生不可 ・ " + reason);
-  renderQueue();
   render();
   const { entries, cursor } = playbackOrder();
   if (current.entry && (cursor + 1 < entries.length || repeat === 1) && entries.some((e) => !e.error))
@@ -450,13 +257,12 @@ function loaded() {
   playing = true;
   progressTime = performance.now();
   if (current.entry) current.entry.error = null;
-  renderQueue();
+  savePlayback();
   render();
 }
 function paused() {
   if (!active) return;
   playing = false;
-  renderQueue();
   render();
 }
 function youtube() {
@@ -516,15 +322,14 @@ function followPlayingRow(token, wasVisible) {
     document.body.classList.contains("theater")
   )
     return;
-  const queued = inQueue();
-  const pane = queued ? $("queue") : $("rows");
+  const pane = $("rows");
   const rows = pane.querySelectorAll(".song");
   const index = Array.from(rows).findIndex((row) => row.classList.contains("live"));
   if (index < 0) return;
   const rect = rows[index].getBoundingClientRect();
   if (rect.bottom <= 0 || (!wasVisible && rect.top >= innerHeight)) return;
-  if (index === rows.length - 1 && !$(queued ? "queueMore" : "more").hidden) {
-    $(queued ? "queueMore" : "more").click();
+  if (index === rows.length - 1 && !$("more").hidden) {
+    $("more").click();
   }
   const next = rows[index + 1] || pane.querySelectorAll(".song")[index + 1];
   const bottom = next?.getBoundingClientRect().bottom ?? rect.bottom;
@@ -549,12 +354,10 @@ async function play(r, entry) {
   resumePoint = null;
   current = { r, entry, demo, end };
   active = true;
-  const following = inQueue() ? !sequence : sequence?.source === tabSource();
-  const previousRow =
-    following && $(inQueue() ? "queue" : "rows").querySelectorAll(".song")[playbackOrder().cursor];
+  const following = sequence?.source === tab;
+  const previousRow = following && $("rows").querySelectorAll(".song")[playbackOrder().cursor];
   const before = previousRow && previousRow.getBoundingClientRect();
   const wasVisible = before && before.top < innerHeight && before.bottom > 0;
-  renderQueue();
   render();
   if (following) requestAnimationFrame(() => followPlayingRow(token, wasVisible));
   else if (!demo && mobile.matches) $("deck").scrollIntoView({ block: "start" });
@@ -586,18 +389,11 @@ async function play(r, entry) {
   }
 }
 function togglePlay() {
-  const changedTab = $("queueBox").hidden
-    ? !sequence || (sequence.source && sequence.source !== tabSource())
-    : !!sequence || (current && !filteredQueue().includes(current.entry));
+  const changedTab =
+    sequence?.source && (sequence.source !== tab || !sequence.entries.includes(current?.entry));
   if (!active || (!playing && changedTab)) {
-    if ($("queueBox").hidden) return startList(tabSongs, tabSongs[0], tabSource());
-    const entries = filteredQueue();
-    if (current && !sequence && entries.includes(current.entry) && !current.detached)
-      return play(current.r, current.entry);
-    if (resumePoint && entries.includes(resumePoint.entry))
-      return playQueue(queue.indexOf(resumePoint.entry));
-    if (entries.length) return playQueue(queue.indexOf(entries[0]));
-    return notify("曲を選んでください");
+    const index = resumePoint ? tabEntries.indexOf(resumePoint.entry) : -1;
+    return startList(tabSongs, tabSongs[Math.max(0, index)], tab, Math.max(0, index));
   }
   if (current.demo) {
     if (audio.paused) audio.play().catch((e) => fail(e.message));
@@ -611,18 +407,19 @@ $("start").onclick = togglePlay;
 function skipTrack(delta) {
   const { entries, cursor } = playbackOrder();
   if (!entries.length && !current) return notify("再生できる曲がありません");
-  if (!current && $("queueBox").hidden) {
-    return startList(tabSongs, tabSongs[delta > 0 && tabSongs.length > 1 ? 1 : 0], tabSource());
+  if (!sequence) {
+    const index = Math.max(0, Math.min(entries.length - 1, Math.max(0, cursor) + delta));
+    return startList(tabSongs, tabSongs[index], tab, index);
   }
-  if (!current && cursor < 0) return playInOrder(entries, delta > 0 && entries.length > 1 ? 1 : 0);
   if (delta > 0) next();
-  else playInOrder(entries, Math.max(0, cursor - 1));
+  else playAt(Math.max(0, cursor - 1));
 }
 $("next").onclick = () => skipTrack(1);
 $("prev").onclick = () => skipTrack(-1);
 $("repeat").onclick = () => {
   repeat = (repeat + 1) % 3;
-  renderQueue();
+  updateDeck();
+  savePlayback();
   notify($("repeat").title);
 };
 $("seek").oninput = () => {
@@ -708,7 +505,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.body.classList.contains("theater")) $("theaterToggle").click();
 });
 function flush() {
-  saveQueueState();
+  savePlayback();
   if (elapsedSeconds > 0) {
     const m = read("metrics", {});
     m.seconds = (m.seconds || 0) + elapsedSeconds;
@@ -754,11 +551,9 @@ async function init() {
   if (document.body.hasAttribute("data-admin")) await initAdmin();
   else await loadPublicLibrary();
   document.querySelector("main").inert = false;
-  migratePlaylists();
-  restoreQueueState();
+  readTabs();
+  restorePlayback();
   initialized = true;
-  render();
-  renderQueue();
-  showQueue(!!resumePoint);
+  setTab(tab);
 }
 init();

@@ -19,8 +19,6 @@ const $ = (x) => document.getElementById(x),
     ...extraColumns,
   ];
 let songs = [],
-  queue = [],
-  queueCursor = -1,
   current = null,
   player,
   ready = false,
@@ -42,11 +40,6 @@ function migrateKeys(keys) {
     let r = resolveKey(k);
     return r && songId(r) ? key(r) : k;
   });
-}
-function migratePlaylists() {
-  let a = playlists.map((p) => ({ ...p, keys: migrateKeys(p.keys) }));
-  if (JSON.stringify(a) !== JSON.stringify(playlists))
-    plCommit(a, plIndex(), "旧プレイリストを移行しました");
 }
 function vid(s) {
   try {
@@ -200,7 +193,6 @@ window.addEventListener("storage", (e) => {
   if (e.key === prefStore || e.key === null) {
     refreshPrefs();
     render();
-    renderQueue();
   }
 });
 function recordPlay() {
@@ -301,9 +293,8 @@ function applyPublicChanges(changes) {
   publicChanges = changes;
   rebuildPublicSongs();
   mergePersonal();
-  syncQueueSongs();
+  syncSongs();
   render();
-  renderQueue();
 }
 function updatePublicChange(id, fields, hidden = false) {
   checkChangesStorage();
@@ -392,7 +383,7 @@ function newPersonalId(extra = []) {
       );
   } while (
     [...songs, ...extra].some((r) => songId(r) === id) ||
-    playlists.some((p) => p.keys.includes("id:" + id))
+    customTabs.some((t) => t.entries.some((e) => e.ref === "id:" + id))
   );
   return id;
 }
@@ -409,9 +400,8 @@ function personalCommit(a) {
   }
   personalSongs = a;
   mergePersonal();
-  syncQueueSongs();
+  syncSongs();
   render();
-  renderQueue();
   return true;
 }
 function personalBrandSuggestions(c) {
@@ -546,12 +536,14 @@ function readBackupState() {
   if (personalBlocked) throw Error("個人データを読み込めません");
   let rows = validatePersonalList(JSON.parse(localStorage.getItem(personalStorage) || "[]")),
     lists = JSON.parse(localStorage.getItem(plStorage) || "[]");
-  if (!plValid(lists)) throw Error("既存プレイリストの形式が不正");
+  if (!plValid(lists) || tabsSnapshot === undefined) throw Error("既存タブの形式が不正");
+  if (localStorage.getItem(plStorage) !== tabsSnapshot)
+    throw Error("タブが別の画面で変更されました。再読み込みしてください。");
   return { rows, lists };
 }
 function mergeBackup(rows, lists, data) {
   let merged = [...rows],
-    out = lists.map((p) => ({ name: p.name, keys: [...p.keys] })),
+    out = lists.slice(),
     map = new Map(),
     reserved = new Set([...rows, ...data.songs, ...catalog].map(songId));
   for (let p of [...lists, ...data.playlists])
@@ -579,8 +571,14 @@ function mergeBackup(rows, lists, data) {
       name = p.name;
     if (out.some((q) => q.name === name && JSON.stringify(q.keys) === JSON.stringify(keys))) continue;
     let n = 2;
-    while (out.some((q) => q.name === name)) name = p.name + " (" + n++ + ")";
-    out.push({ name, keys });
+    while (name === "すべて" || out.some((q) => q.name === name)) name = p.name + " (" + n++ + ")";
+    const id =
+      typeof p.id === "string" &&
+      /^(selected|favorites|[a-f0-9-]{36})$/.test(p.id) &&
+      !out.some((q) => q.id === p.id)
+        ? p.id
+        : crypto.randomUUID();
+    out.push({ id, name, keys, order: p.order });
   }
   return { rows: merged, lists: out, map };
 }
@@ -597,7 +595,7 @@ if ($("personalBackup"))
                 songs: rows,
                 publicChanges: [...publicChanges.values()],
                 playlists: lists,
-                preferences: prefData(),
+                preferences: { ...prefData(), favorites: [] },
                 custom: customBackup(),
               },
               null,
@@ -617,7 +615,7 @@ if ($("personalBackup"))
           rows.length +
           "曲・公開曲の設定 " +
           publicChanges.size +
-          "件・プレイリスト " +
+          "件・タブ " +
           lists.length +
           "件",
       );
@@ -642,13 +640,17 @@ if ($("personalFile"))
       const changes = new Map([...incoming, ...publicChanges]);
       const added = changes.size - publicChanges.size;
       data.playlists = data.format === "gameSongPlayer.personal.v1" ? [] : data.playlists;
-      if (!plValid(data.playlists)) throw Error("プレイリスト形式が不正");
-      if (data.preferences) parsePrefs(data.preferences);
+      if (!plValid(data.playlists)) throw Error("タブの形式が不正");
+      if (data.preferences) {
+        parsePrefs(data.preferences);
+        if (data.preferences.favorites.length)
+          data.playlists.push({ name: "お気に入り", keys: data.preferences.favorites });
+      }
       if (
         !confirm(
           "個人追加曲 " +
             data.songs.length +
-            "曲・プレイリスト " +
+            "曲・タブ " +
             data.playlists.length +
             "件・公開曲の設定 " +
             added +
@@ -684,9 +686,8 @@ if ($("personalFile"))
         let prev = existing.get(songId(r));
         return prev && JSON.stringify(prev) === JSON.stringify(r) ? prev : r;
       });
-      playlists = result.lists;
+      readTabs();
       if (data.preferences) {
-        for (let k of data.preferences.favorites) favorites.add(result.map.get(k) ?? k);
         for (let [k, h] of data.preferences.history) {
           k = result.map.get(k) ?? k;
           let old = history.get(k);
@@ -699,11 +700,11 @@ if ($("personalFile"))
       }
       restoreCustom(data.custom);
       applyPublicChanges(changes);
-      plRefresh();
+      drawTabs();
       personalMessage(
         "復元しました：個人追加曲 " +
           (result.rows.length - rows.length) +
-          "曲・プレイリスト " +
+          "曲・タブ " +
           (result.lists.length - lists.length) +
           "件・公開曲の設定 " +
           added +
@@ -713,28 +714,9 @@ if ($("personalFile"))
       personalMessage("復元失敗：" + e.message);
     }
   };
-$("deleteSelectedQueue").onclick = () => {
-  if (!queueSelection.size) return;
-  unresolvedQueue = false;
-  rememberQueue();
-  let old = queue[queueCursor],
-    before = queue.slice(0, Math.max(0, queueCursor)).filter((e) => !queueSelection.has(e)).length;
-  for (let e of queueSelection) visited.delete(e);
-  queue = queue.filter((e) => !queueSelection.has(e));
-  if (old && queue.includes(old)) queueCursor = queue.indexOf(old);
-  else if (old) {
-    queueCursor = before - 1;
-    if (current && !sequence) current.detached = true;
-  } else if (queueCursor >= 0) queueCursor = queue.length;
-  queueSelection.clear();
-  selectionAnchor = null;
-  renderQueue();
-};
-const plStorage = "gameSongPlayer.playlists.v1";
-let playlists = [];
-function plMessage(t) {
-  $("plStatus").textContent = t;
-}
+const plStorage = document.body.hasAttribute("data-admin")
+  ? "gameSongPlayer.tabs.admin.v1"
+  : "gameSongPlayer.tabs.public.v1";
 function plValid(a) {
   return (
     Array.isArray(a) &&
@@ -748,152 +730,3 @@ function plValid(a) {
     )
   );
 }
-try {
-  let a = JSON.parse(localStorage.getItem(plStorage) || "[]");
-  if (plValid(a)) playlists = a;
-  else plMessage("保存データの形式が不正です");
-} catch (e) {
-  plMessage("保存データを読み込めません");
-}
-function plRefresh(i = 0) {
-  let select = $("plSelect");
-  select.replaceChildren();
-  if (!playlists.length) {
-    let o = el("option", "保存済みなし");
-    o.value = "";
-    select.append(o);
-  } else
-    playlists.forEach((p, j) => {
-      let o = el("option", p.name + "（" + p.keys.length + "曲）");
-      o.value = String(j);
-      select.append(o);
-    });
-  if (playlists.length) select.selectedIndex = Math.max(0, Math.min(i, playlists.length - 1));
-  const picker = $("playlistPicker");
-  picker.replaceChildren(...Array.from(select.options, (option) => option.cloneNode(true)));
-  picker.disabled = !playlists.length;
-  picker.selectedIndex = select.selectedIndex;
-  picker.onchange?.();
-  for (let id of ["plLoad", "plRename", "plDelete"]) $(id).disabled = !playlists.length;
-}
-function plCommit(a, i, msg) {
-  try {
-    localStorage.setItem(plStorage, JSON.stringify(a));
-    playlists = a;
-    plRefresh(i);
-    plMessage(msg);
-    return true;
-  } catch (e) {
-    plMessage("保存できません：ブラウザの保存設定・容量を確認してください");
-    return false;
-  }
-}
-function plIndex() {
-  return $("plSelect").selectedIndex;
-}
-function plName(old = "") {
-  let n = prompt("プレイリスト名", old);
-  return n === null ? null : n.trim() || null;
-}
-function plKeys() {
-  return queue.map((e) => key(e.song));
-}
-function plSaveNew() {
-  if (!queue.length) return plMessage("曲が選択されていません");
-  if (queue.some((e) => !songId(e.song))) return plMessage("曲ID未設定の曲があります");
-  let n = plName();
-  if (!n) return;
-  if (playlists.some((p) => p.name === n)) return plMessage("同じ名前が存在します");
-  plCommit([...playlists, { name: n, keys: plKeys() }], playlists.length, "保存しました");
-}
-function plSaveOverwrite() {
-  let i = plIndex();
-  if (!playlists[i] || !queue.length) return plMessage("曲が選択されていません");
-  if (queue.some((e) => !songId(e.song))) return plMessage("曲ID未設定の曲があります");
-  if (confirm("「" + playlists[i].name + "」を上書きしますか？"))
-    plCommit(
-      playlists.map((p, j) => (j === i ? { ...p, keys: plKeys() } : p)),
-      i,
-      "上書きしました",
-    );
-}
-$("plSave").onclick = () => {
-  if (!queue.length) return plMessage("曲が選択されていません");
-  if (queue.some((e) => !songId(e.song))) return plMessage("曲ID未設定の曲があります");
-  if (!playlists[plIndex()]) return plSaveNew();
-  let d = document.createElement("dialog");
-  d.style.cssText = "max-width:90vw;padding:20px;border:1px solid #aaa;border-radius:8px";
-  let t = document.createElement("p");
-  t.textContent = "「" + playlists[plIndex()].name + "」への上書き、または新規保存を選択してください。";
-  d.append(t);
-  for (const [label, action] of [
-    ["新規保存", plSaveNew],
-    ["上書き", plSaveOverwrite],
-    ["キャンセル", () => {}],
-  ]) {
-    let b = document.createElement("button");
-    b.textContent = label;
-    b.style.marginRight = "8px";
-    b.onclick = () => {
-      d.close();
-      action();
-    };
-    d.append(b);
-  }
-  d.addEventListener("close", () => d.remove(), { once: true });
-  document.body.append(d);
-  d.showModal();
-};
-$("plRename").onclick = () => {
-  let i = plIndex(),
-    p = playlists[i];
-  if (!p) return;
-  let n = plName(p.name);
-  if (!n) return;
-  if (playlists.some((p, j) => j !== i && p.name === n)) return plMessage("同じ名前が存在します");
-  plCommit(
-    playlists.map((p, j) => (j === i ? { ...p, name: n } : p)),
-    i,
-    "名前を変更しました",
-  );
-};
-$("plDelete").onclick = () => {
-  let i = plIndex(),
-    p = playlists[i];
-  if (p && confirm("「" + p.name + "」を削除しますか？"))
-    plCommit(
-      playlists.filter((_, j) => j !== i),
-      i,
-      "削除しました",
-    );
-};
-$("plLoad").onclick = () => {
-  let p = playlists[plIndex()];
-  if (!p) return;
-  if (!songs.length) return plMessage("曲データが読み込まれていません");
-  migratePlaylists();
-  p = playlists[plIndex()];
-  let found = p.keys.map(resolveKey).filter(Boolean);
-  if (!found.length) return plMessage("一致する曲がありません");
-  if (queue.length && !confirm("「選択した曲」の一覧を置き換えますか？")) return;
-  replaceQueue(found);
-  plMessage(
-    found.length +
-      "曲を読み込みました" +
-      (found.length < p.keys.length
-        ? "（未登録・変更された曲 " + (p.keys.length - found.length) + "曲）"
-        : ""),
-  );
-};
-window.addEventListener("storage", (e) => {
-  if (e.key === plStorage) {
-    try {
-      let a = JSON.parse(e.newValue || "[]");
-      if (plValid(a)) {
-        playlists = a;
-        plRefresh();
-      }
-    } catch {}
-  }
-});
-plRefresh();

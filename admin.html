@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソング管理画面</title>
-    <link rel="stylesheet" href="player.css?v=18" />
-    <link rel="stylesheet" href="admin.css?v=18" />
+    <link rel="stylesheet" href="player.css?v=20" />
+    <link rel="stylesheet" href="admin.css?v=20" />
     <script defer src="vendor/xlsx-0.20.3.min.js"></script>
   </head>
   <body data-admin>
@@ -49,7 +49,7 @@
           </div>
           <div class="caption">
             <div id="credits" aria-live="polite" aria-atomic="true">曲を選んでください</div>
-            <button id="starNow" title="お気に入り" data-icon="star"></button>
+            <button id="addNow" title="タブに追加（長押し・右クリックで複数選択）" data-icon="plus"></button>
           </div>
           <div id="progress" hidden>
             <span id="elapsed"></span
@@ -110,23 +110,15 @@
               placeholder="曲名・作品・歌手・タグで検索"
               aria-label="曲名・作品・歌手・ブランド・タグで検索" /></label
           ><button id="filter" title="絞り込み" data-icon="filter">絞り込み</button>
-          <button id="smart" data-icon="folder" title="スマートプレイリスト"></button>
+          <button id="smart" data-icon="folder" title="保存した検索条件"></button>
         </div>
-        <div class="row tabs">
-          <button id="queueTab" aria-pressed="false" aria-controls="queueBox">
-            <span>選択した曲</span><small id="queueBadge">0</small>
-          </button>
-          <button id="all" aria-pressed="true">すべて</button
-          ><button id="favoriteFilter">お気に入り</button><button id="brands">ブランド別</button
-          ><button id="works">作品別</button>
-          <button id="playlistTab" aria-pressed="false">プレイリスト</button>
+        <div class="tabBar">
+          <div id="tabStrip" class="tabs" role="group" aria-label="ライブラリのタブ"></div>
+          <button id="newTab" data-icon="plus" title="タブを追加"></button>
+          <button id="manageTabs" data-icon="more" title="タブの管理"></button>
         </div>
         <div id="notice" role="status"></div>
         <div class="row listTools">
-          <div id="playlistBar" class="row" hidden>
-            <select id="playlistPicker" aria-label="表示するプレイリスト"></select>
-            <button id="manageLists" data-icon="list">管理</button>
-          </div>
           <select id="sort" aria-label="並び順">
             <option value="">曲ID順</option>
             <option>発売日</option>
@@ -139,42 +131,26 @@
             <option>曲ID</option>
             <option value="manual" hidden>手動順</option></select
           ><button id="direction" title="並び順を反転" data-icon="up"></button>
-          <select id="queueSort" aria-label="選択した曲の並び順">
-            <option value="">元の順番</option>
-            <option>発売日</option>
-            <option>曲名</option>
-            <option>ゲーム名</option>
-            <option>歌手名</option>
-            <option>ブランド名</option>
-            <option>楽曲区分</option>
-            <option>タグ</option>
-            <option>曲ID</option>
-          </select>
-          <button id="queueDirection" title="選択した曲の並び順を反転" data-icon="down"></button>
-
           <button id="reset" hidden>条件解除</button>
-          <button id="playlistMenu" data-icon="list" title="プレイリスト"></button>
           <button id="selectionMenu" data-icon="edit" title="位置を変更" aria-label="位置を変更">
             <span>位置を変更</span>
           </button>
-          <button id="addall" data-icon="listPlus" title="表示中の曲を「選択した曲」に追加">
-            一括追加
-          </button>
+          <div class="addTools">
+            <label for="destination">追加先</label>
+            <select id="destination"></select>
+            <button id="addall" data-icon="listPlus" title="絞り込み結果を一括追加（長押し・右クリックで複数選択）">一括追加</button>
+          </div>
         </div>
         <div class="row" id="editQueue" hidden>
           <span id="selectionCount"></span><button id="moveTop">先頭</button
           ><button id="moveUp">↑</button><button id="moveDown">↓</button
-          ><button id="moveBottom">末尾</button><button id="deleteSelectedQueue">選択を削除</button
+          ><button id="moveBottom">末尾</button><button id="deleteSelectedQueue">選択を外す</button
           ><button id="clearQueueSelection">選択解除</button><button id="dedupe">重複を削除</button
-          ><button id="clear">空にする</button>
+          ><button id="clear">表示中をすべて外す</button>
           <small id="moveHint"></small>
         </div>
         <div id="rows"></div>
         <button id="more" hidden>続きを表示</button>
-        <section id="queueBox" hidden>
-          <div id="queue"></div>
-          <button id="queueMore" hidden>続きを表示</button>
-        </section>
       </section>
     </main>
     <footer>
@@ -192,7 +168,7 @@
         管理画面の下書き全曲をJSONで保存します。非公式曲も含まれるため、このファイルは公開しないでください。
       </p>
       <p>
-        復元すると、このブラウザの下書き全曲が置き換わります。お気に入りやプレイリスト、表示設定は対象外です。
+        復元すると、このブラウザの下書き全曲が置き換わります。作成したタブや表示設定は対象外です。
       </p>
       <div class="row">
         <button id="adminBackup">バックアップ</button>
@@ -349,22 +325,14 @@
         <button id="filterClear">リセット</button><button class="primary" id="apply">適用</button>
       </div>
     </dialog>
-    <dialog id="playlistDialog">
-      <h2>プレイリスト</h2>
-      <select id="plSelect" aria-label="保存済みプレイリスト"></select>
-      <div class="row">
-        <button id="plSave">選択した曲を保存</button><button id="plLoad">読込</button
-        ><button id="plRename">名前変更</button><button id="plDelete">削除</button>
-      </div>
-      <p id="plStatus" role="status"></p>
-    </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
-    <script src="library-data.js?v=18"></script>
-    <script src="library.js?v=18"></script>
+    <script src="library-data.js?v=20"></script>
+    <script src="library.js?v=20"></script>
     <script src="excel.js?v=19"></script>
-    <script src="admin.js?v=19"></script>
-    <script src="positions.js?v=17"></script>
-    <script src="playback.js?v=18"></script>
+    <script src="admin.js?v=20"></script>
+    <script src="tabs.js?v=20"></script>
+    <script src="positions.js?v=20"></script>
+    <script src="playback.js?v=20"></script>
   </body>
 </html>
