@@ -160,10 +160,6 @@
 #library .listTools {
   gap: 7px;
 }
-#visibility {
-  font-weight: 600;
-  color: var(--text);
-}
 .songTitle {
   flex-wrap: wrap;
   row-gap: 2px;
@@ -204,19 +200,8 @@
   color: var(--muted);
   background: var(--sub);
 }
-#fields details,
 #fields .full {
   grid-column: 1/-1;
-}
-#fields summary {
-  color: var(--accent);
-  font-weight: 600;
-  font-size: 13px;
-  padding: 8px 0;
-  cursor: pointer;
-}
-#fields label:has([name="曲ID"]) {
-  grid-area: 1/2;
 }
 .actions {
   justify-content: flex-end;
@@ -323,9 +308,6 @@
     justify-content: space-between;
     gap: 4px;
   }
-  #library .tabs #smart {
-    padding: 4px;
-  }
   #library .listTools select {
     font-size: 13px;
   }
@@ -396,21 +378,6 @@
   }
   #fields {
     gap: 10px;
-  }
-  #fields label:has([name="曲名"]),
-  #fields label:has([name="ゲーム名"]) {
-    grid-column: 1/-1;
-  }
-  #fields label:has([name="曲ID"]) {
-    grid-area: auto;
-  }
-  #fields label:has([name="曲ID"]),
-  #fields label:has([name="発売日"]) {
-    order: 1;
-  }
-  #fields details,
-  #fields label:has([name="公開"]) {
-    order: 2;
   }
   .actions {
     position: sticky;

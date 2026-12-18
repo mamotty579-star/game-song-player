@@ -5,20 +5,25 @@ const audio = new Audio(),
 let unresolvedQueue = false;
 // タブからの連続再生は、手動で選んだ曲やその保存順を変更しない。
 let sequence = null;
-function startList(rows, song = rows[0], source = null) {
-  const index = rows.indexOf(song);
-  if (index < 0) return notify("再生できる曲がありません");
-  sequence = { source, follow: !!source, entries: rows.map((song) => ({ song })), cursor: index };
+function startList(rows, song = rows[0], source = null, index = rows.indexOf(song)) {
+  if (index < 0 || index >= rows.length) return notify("再生できる曲がありません");
+  const entries = source && rows === tabSongs ? tabEntries.slice() : rows.map((song) => ({ song }));
+  sequence = { source, follow: !!source, entries, cursor: index };
   queueCursor = -1;
   playAt(index);
 }
 function syncTabOrder() {
-  if (!sequence?.follow || sequence.source !== tab || !$("queueBox").hidden) return;
+  if (!sequence?.follow || sequence.source !== tabSource() || inQueue()) return;
   const previous = sequence.entries;
-  if (previous.length === tabSongs.length && previous.every((e, i) => e.song === tabSongs[i])) return;
-  const bySong = new Map(previous.map((e) => [e.song, e]));
-  if (current?.entry) bySong.set(current.r, current.entry);
-  sequence.entries = tabSongs.map((song) => bySong.get(song) || { song });
+  if (
+    previous.length === tabEntries.length &&
+    previous.every((e, i) => e.song === tabEntries[i].song && e.slot === tabEntries[i].slot)
+  )
+    return;
+  const identity = (e) => e.slot ?? e.song;
+  const bySong = new Map(previous.map((e) => [identity(e), e]));
+  if (current?.entry) bySong.set(identity(current.entry), current.entry);
+  sequence.entries = tabEntries.map((e) => bySong.get(identity(e)) || e);
   const index = sequence.entries.indexOf(current?.entry);
   if (index >= 0) {
     sequence.cursor = index;
@@ -94,7 +99,6 @@ function sortQueue(column, direction) {
   if (playingEntry) queueCursor = queue.indexOf(playingEntry);
   unresolvedQueue = false;
   renderQueue();
-  $("queue").scrollTop = 0;
 }
 $("queueSort").onchange = () => {
   const column = $("queueSort").value;
@@ -348,8 +352,7 @@ function renderQueue() {
   showDirection($("queueDirection"), queueOrder?.direction ?? 1);
   saveQueueState();
   updateDeck();
-  const pane = $("queue"),
-    offset = pane.scrollTop;
+  const pane = $("queue");
   pane.replaceChildren();
   const entries = filteredQueue();
   $("queueBadge").textContent = queue.length;
@@ -361,7 +364,6 @@ function renderQueue() {
   const count = inQueue() ? queueLimit : 60;
   $("queueMore").hidden = entries.length <= count;
   for (const entry of entries.slice(0, count)) pane.append(songRow(entry.song, entry));
-  pane.scrollTop = offset;
 }
 function stop() {
   ++attempt;
@@ -404,9 +406,6 @@ function playAt(i) {
   const e = queue[i];
   visited.add(e);
   play(e.song, e);
-  const el = $("queue").querySelector(".live"),
-    pane = $("queue");
-  if (el) pane.scrollTop = Math.max(0, el.offsetTop - 6);
 }
 function playInOrder(entries, i) {
   playAt(sequence ? i : queue.indexOf(entries[i]));
@@ -507,6 +506,30 @@ function youtube() {
   });
   return apiPromise;
 }
+// 一覧を見ているときだけ次の1曲まで表示する。行の高さは折り返しや見出しで変わる。
+function followPlayingRow(token, wasVisible) {
+  if (
+    token !== attempt ||
+    moving ||
+    document.querySelector("dialog[open]") ||
+    deck.classList.contains("expanded") ||
+    document.body.classList.contains("theater")
+  )
+    return;
+  const queued = inQueue();
+  const pane = queued ? $("queue") : $("rows");
+  const rows = pane.querySelectorAll(".song");
+  const index = Array.from(rows).findIndex((row) => row.classList.contains("live"));
+  if (index < 0) return;
+  const rect = rows[index].getBoundingClientRect();
+  if (rect.bottom <= 0 || (!wasVisible && rect.top >= innerHeight)) return;
+  if (index === rows.length - 1 && !$(queued ? "queueMore" : "more").hidden) {
+    $(queued ? "queueMore" : "more").click();
+  }
+  const next = rows[index + 1] || pane.querySelectorAll(".song")[index + 1];
+  const bottom = next?.getBoundingClientRect().bottom ?? rect.bottom;
+  if (bottom > innerHeight) window.scrollBy(0, Math.ceil(Math.min(bottom - innerHeight, rect.top)));
+}
 async function play(r, entry) {
   stop();
   const token = attempt;
@@ -526,9 +549,15 @@ async function play(r, entry) {
   resumePoint = null;
   current = { r, entry, demo, end };
   active = true;
+  const following = inQueue() ? !sequence : sequence?.source === tabSource();
+  const previousRow =
+    following && $(inQueue() ? "queue" : "rows").querySelectorAll(".song")[playbackOrder().cursor];
+  const before = previousRow && previousRow.getBoundingClientRect();
+  const wasVisible = before && before.top < innerHeight && before.bottom > 0;
   renderQueue();
   render();
-  if (!demo && mobile.matches) $("deck").scrollIntoView({ block: "start" });
+  if (following) requestAnimationFrame(() => followPlayingRow(token, wasVisible));
+  else if (!demo && mobile.matches) $("deck").scrollIntoView({ block: "start" });
   try {
     if (demo) {
       audio.src = demoAudio(demoSongs.indexOf(r));
@@ -558,10 +587,10 @@ async function play(r, entry) {
 }
 function togglePlay() {
   const changedTab = $("queueBox").hidden
-    ? !sequence || (sequence.source && sequence.source !== tab)
+    ? !sequence || (sequence.source && sequence.source !== tabSource())
     : !!sequence || (current && !filteredQueue().includes(current.entry));
   if (!active || (!playing && changedTab)) {
-    if ($("queueBox").hidden) return startList(tabSongs, tabSongs[0], tab);
+    if ($("queueBox").hidden) return startList(tabSongs, tabSongs[0], tabSource());
     const entries = filteredQueue();
     if (current && !sequence && entries.includes(current.entry) && !current.detached)
       return play(current.r, current.entry);
@@ -583,7 +612,7 @@ function skipTrack(delta) {
   const { entries, cursor } = playbackOrder();
   if (!entries.length && !current) return notify("再生できる曲がありません");
   if (!current && $("queueBox").hidden) {
-    return startList(tabSongs, tabSongs[delta > 0 && tabSongs.length > 1 ? 1 : 0], tab);
+    return startList(tabSongs, tabSongs[delta > 0 && tabSongs.length > 1 ? 1 : 0], tabSource());
   }
   if (!current && cursor < 0) return playInOrder(entries, delta > 0 && entries.length > 1 ? 1 : 0);
   if (delta > 0) next();

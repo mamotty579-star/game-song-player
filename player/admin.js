@@ -87,20 +87,10 @@ function adminPool(source) {
   return idDescending(songs.filter((r) => source === "all" || (source === "private") === isPrivate(r)));
 }
 function updateAdminControls() {
-  const count = songs.filter(isPrivate).length;
-  const select = $("visibility");
-  select.options[0].textContent = "全区分 " + songs.length;
-  select.options[1].textContent = "公開対象 " + (songs.length - count);
-  select.options[2].textContent = "非公式 " + count;
-  select.value = (inQueue() ? queueFilters : filters).source;
   $("auditOpen").disabled = !songs.length;
   $("export").disabled = !songs.length;
   $("publish").disabled = !songs.length;
 }
-$("visibility").onchange = () => {
-  (inQueue() ? queueFilters : filters).source = $("visibility").value;
-  refreshActive();
-};
 function addAdminActions(dialog, r) {
   dialog.append(
     action(favorites.has(key(r)) ? "お気に入りから解除" : "お気に入りに追加", () => {
@@ -167,10 +157,14 @@ function edit(r = null) {
   form.replaceChildren();
   const order = [
     "曲名",
-    "曲ID",
+    "曲名カナ",
     "ゲーム名",
+    "ゲーム名カナ",
     "歌手名",
+    "歌手名カナ",
     "ブランド名",
+    "ブランド名カナ",
+    "曲ID",
     "発売日",
     "楽曲区分",
     "タグ",
@@ -180,11 +174,7 @@ function edit(r = null) {
     "終了秒",
     "公開",
   ];
-  const readings = el("details");
-  readings.append(el("summary", "読み仮名（カナ）"));
-  const kanaFields = div("fields");
-  readings.append(kanaFields);
-  for (const name of [...order, ...cols.filter((c) => c.endsWith("カナ"))]) {
+  for (const name of order) {
     const label = el("label", name === "公開" ? "公開区分" : name);
     const input = el(name === "公開" ? "select" : "input");
     input.name = name;
@@ -204,10 +194,8 @@ function edit(r = null) {
     if (hints[name]) input.placeholder = hints[name];
     if (name.endsWith("秒")) input.inputMode = "decimal";
     label.append(input);
-    if (name.endsWith("カナ")) kanaFields.append(label);
-    else form.append(label);
+    form.append(label);
   }
-  form.append(readings);
   $("editor").showModal();
   $("editor").scrollTop = 0;
   $("editform").elements.namedItem("曲名").focus({ preventScroll: true });
