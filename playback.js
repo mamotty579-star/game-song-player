@@ -1,10 +1,10 @@
 const audio = new Audio();
 let sequence = null;
-function startList(rows, song = rows[0], source = null, index = rows.indexOf(song)) {
+function startList(rows, song = rows[0], source = null, index = rows.indexOf(song), followRow = true) {
   if (index < 0 || index >= rows.length) return notify("再生できる曲がありません");
   const entries = source && rows === tabSongs ? tabEntries.slice() : rows.map((song) => ({ song }));
   sequence = { source, follow: !!source, entries, cursor: index };
-  playAt(index);
+  playAt(index, followRow);
 }
 // タブを切り替えても再生元の順番を追跡する。同じ曲が複数あるときは行で区別する。
 function syncTabOrder() {
@@ -210,18 +210,19 @@ $("shuffle").onclick = () => {
   const name = source === "all" ? "すべて" : getTab(source)?.name || "再生順";
   notify("「" + name + "」の残り" + rest.length + "曲をシャッフルしました");
 };
-let captionSong;
+let captionSong, captionLayout;
 function updateCredits(r) {
-  const credits = $("credits");
-  if (captionSong === r) return;
+  const fields = r ? displayedFields(r) : [];
+  const layout = fields.map(([c]) => c).join("|");
+  if (captionSong === r && captionLayout === layout) return;
   captionSong = r;
+  captionLayout = layout;
   const parts = [];
-  for (const c of ["発売日", "ブランド名", "ゲーム名", "曲名", "歌手名"]) {
-    if (!r || !relatedValues(r, c).length) continue;
+  for (const [c, values] of fields) {
     if (parts.length) parts.push("　");
-    parts.push(c === "曲名" ? el("span", String(r.曲名).trim()) : relatedLinks(r, c));
+    parts.push(c === "曲名" ? el("span", values[0]) : relatedLinks(r, c, values));
   }
-  credits.replaceChildren(...(parts.length ? parts : ["曲を選んでください"]));
+  $("credits").replaceChildren(...(parts.length ? parts : [r ? "未設定" : "曲を選んでください"]));
 }
 function updateDeck() {
   const { entries, cursor } = playbackOrder();
@@ -236,6 +237,7 @@ function updateDeck() {
   $("upNext").hidden = !upcoming;
   $("nextTitle").textContent = upcoming?.曲名 || "";
   $("upNext").title = upcoming ? "再生順を開く ・ " + upcoming.曲名 : "";
+  $("screen").hidden = isDemo(r);
   $("video").hidden = !(current && !current.demo && active);
   $("progress").hidden = !current?.demo;
   $("addNow").hidden = !r;
@@ -260,7 +262,7 @@ function stop() {
 function single(r) {
   startList([r]);
 }
-function playAt(i) {
+function playAt(i, followRow = true) {
   const entries = sequence.entries;
   if (i < 0 || i >= entries.length) {
     stop();
@@ -271,7 +273,7 @@ function playAt(i) {
     return;
   }
   sequence.cursor = i;
-  play(entries[i].song, entries[i]);
+  play(entries[i].song, entries[i], followRow);
 }
 function next(auto = false) {
   if (auto && repeat === 2 && current?.started && !current.detached) {
@@ -389,7 +391,7 @@ function followPlayingRow(token, wasVisible) {
   const bottom = next?.getBoundingClientRect().bottom ?? rect.bottom;
   if (bottom > innerHeight) window.scrollBy(0, Math.ceil(Math.min(bottom - innerHeight, rect.top)));
 }
-async function play(r, entry) {
+async function play(r, entry, followRow = true) {
   stop();
   const token = attempt;
   const demo = isDemo(r),
@@ -413,8 +415,9 @@ async function play(r, entry) {
   const before = previousRow && previousRow.getBoundingClientRect();
   const wasVisible = before && before.top < innerHeight && before.bottom > 0;
   render();
-  if (following) requestAnimationFrame(() => followPlayingRow(token, wasVisible));
-  else if (!demo && mobile.matches) $("deck").scrollIntoView({ block: "start" });
+  if (following) {
+    if (followRow) requestAnimationFrame(() => followPlayingRow(token, wasVisible));
+  } else if (!demo && mobile.matches) $("deck").scrollIntoView({ block: "start" });
   try {
     if (demo) {
       audio.src = demoAudio(demoSongs.indexOf(r));
@@ -447,7 +450,8 @@ function togglePlay() {
     sequence?.source && (sequence.source !== tab || !sequence.entries.includes(current?.entry));
   if (!active || (!playing && changedTab)) {
     const index = resumePoint ? tabEntries.indexOf(resumePoint.entry) : -1;
-    return startList(tabSongs, tabSongs[Math.max(0, index)], tab, Math.max(0, index));
+    // プレイヤーから再生したときは一覧へスクロールせず、操作位置を保つ。
+    return startList(tabSongs, tabSongs[Math.max(0, index)], tab, Math.max(0, index), false);
   }
   if (current.demo) {
     if (audio.paused) audio.play().catch((e) => fail(e.message));

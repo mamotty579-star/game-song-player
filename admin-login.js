@@ -14,12 +14,12 @@
     "vendor/xlsx-0.20.3.min.js",
     "demo.js",
     "library-data.js?v=26",
-    "library.js?v=26",
+    "library.js?v=27",
     "excel.js?v=26",
     "admin.js?v=26",
     "tabs.js?v=26",
     "positions.js?v=26",
-    "playback.js?v=26",
+    "playback.js?v=27",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;

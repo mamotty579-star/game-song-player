@@ -480,7 +480,7 @@ with sync_playwright() as pw:
         p = create(1280, sample)
         if admin:
             open_admin(p)
-        assert p.inner_text('#credits') == "2024　会社0　作品0　曲0　歌手不明", p.inner_text('#credits')
+        assert p.inner_text('#credits') == "曲0　作品0　歌手不明　2024　会社0", p.inner_text('#credits')
         add_tab("一覧")
         before=p.locator("#rows .trackInfo").all_text_contents()
         p.click('#addall')
@@ -558,6 +558,7 @@ with sync_playwright() as pw:
             section.get_by_label(c+'を選択',exact=True).check()
         assert section.locator('input:enabled:checked').count()==3
         up.click()
+        assert p.inner_text('#credits') == '曲　OP　歌手　2021　作品　会社'
         assert p.evaluate('columns.order.slice(0,7)')==['曲名','楽曲区分','歌手名','発売日','ゲーム名','タグ','ブランド名']
         assert p.locator('#rows .meta').first.inner_text().index('歌手')<p.locator('#rows .meta').first.inner_text().index('作品')
         down.click()
@@ -628,7 +629,9 @@ with sync_playwright() as pw:
             assert p.evaluate('!current')
             p.click('dialog[open] .close')
         p.set_viewport_size({'width':320,'height':680})
-        p.locator('#credits').get_by_role('button',name='歌手A',exact=True).click()
+        assert not p.locator('#credits').get_by_role('button',name='歌手A',exact=True).count()
+        assert '公式' in p.inner_text('#credits') and 'PV' in p.inner_text('#credits')
+        p.locator('#credits').get_by_role('button',name='PV',exact=True).click()
         assert lists.all_text_contents()==expected[:2]
         lists.first.get_by_role('button',name='商業',exact=True).click()
         assert lists.all_text_contents()==expected[::2]
@@ -670,7 +673,7 @@ with sync_playwright() as pw:
               playVideo(){this.events.onStateChange({data:1})}
             }};
             window.onYouTubeIframeAPIReady()"""))
-        assert p.inner_text('#credits') == '2024　Red　Y　A　山本美禰子 / 鈴湯'
+        assert p.inner_text('#credits') == 'A　Y　山本美禰子 / 鈴湯　2024　Red'
         for label,count in [('山本美禰子',3),('鈴湯',2),('2024',2),('Red',3),('A/B',1)]:
             p.locator('#rows').get_by_role('button',name=label,exact=True).first.click()
             assert p.locator('dialog[open] .detail').count() == count, label
@@ -705,11 +708,11 @@ with sync_playwright() as pw:
         p.close()
     print('tab playback, selected tracks, related brands, singers, years and optional columns passed')
     p = create(1280)
-    assert p.inner_text('#credits') == '2015　銀河工房　夜明けの航路　星の渡り舟　澪'
+    assert p.inner_text('#credits') == '星の渡り舟　OP　夜明けの航路　澪　2015　銀河工房'
     for track, caption in [
         ({'曲名':'曲だけ'}, '曲だけ　歌手不明'),
-        ({'ゲーム名':'作品','曲名':'曲','発売日':'2005'}, '2005　作品　曲　歌手不明'),
-        ({'ブランド名':'ブランド','曲名':'曲','歌手名':'歌手'}, 'ブランド　曲　歌手'),
+        ({'ゲーム名':'作品','曲名':'曲','発売日':'2005'}, '曲　作品　歌手不明　2005'),
+        ({'ブランド名':'ブランド','曲名':'曲','歌手名':'歌手'}, '曲　歌手　ブランド'),
         ({'曲名':'  ', '歌手名':'歌手', '発売日':'不明'}, '歌手'),
         (None, '曲を選んでください'),
     ]:
@@ -727,7 +730,7 @@ with sync_playwright() as pw:
         if page:
             p.evaluate('localStorage.setItem("erogeSongAdmin.v1", JSON.stringify([demoSongs[0]]))')
             open_admin(p)
-        assert p.is_hidden('#screen')
+        assert p.is_hidden('#video')
         assert p.locator('#scene, #rows .coverBtn img').count() == 0
         p.click('#settings')
         section = p.locator('.settings section')
@@ -739,6 +742,8 @@ with sync_playwright() as pw:
         section.get_by_label('曲ID', exact=True).check()
         section.get_by_label('楽曲区分', exact=True).uncheck()
         section.get_by_label('タグ', exact=True).check()
+        assert '#demo-0' in p.inner_text('#credits') and 'OP' not in p.inner_text('#credits')
+        assert '幻想的、夜' in p.inner_text('#credits')
         for target in ['#rows']:
             row = p.locator(target + ' .trackInfo').first
             assert row.locator('.songId').inner_text() == '#demo-0'
@@ -790,8 +795,17 @@ with sync_playwright() as pw:
         def tab_titles():
             return ''.join(p.locator('#rows .songTitle strong').all_text_contents())
         assert tab_titles() == 'ABCB'
+        assert p.is_visible('#screen') and p.is_hidden('#video')
+        def deck_geometry():
+            return p.evaluate("""['screen','start','playerFullscreen'].map(id=>{
+               const rect=$(id).getBoundingClientRect();
+               return [rect.x,rect.y,rect.width,rect.height]
+            })""")
+        idle = deck_geometry()
+        assert idle[0][3]>=200
         p.locator('#rows .coverBtn').last.click()
         p.wait_for_function("isPlaying()")
+        assert deck_geometry()==idle and p.is_visible('#video iframe')
         p.evaluate('window.activeEntry=current.entry; window.frameDoc=document.querySelector("#video iframe").contentDocument')
         assert p.evaluate('document.querySelector("#screen + .caption") !== null')
         p.select_option('#sort','曲名')
@@ -859,6 +873,14 @@ with sync_playwright() as pw:
         p.click('#upNext')
         p.locator('dialog[open] .detail button').first.click()
         assert p.evaluate('sequence.source===tab && sequence.cursor===0')
+        p.set_viewport_size({'width':390,'height':825})
+        p.reload()
+        wait_ready(p)
+        p.evaluate('window.scrollTo(0,0)')
+        idle = deck_geometry()
+        p.click('#start')
+        p.wait_for_function("isPlaying()")
+        assert deck_geometry()==idle and p.is_visible('#video iframe')
         p.close()
     print("independent sorting, duplicates, resume and fullscreen passed")
     # Shuffle the remainder in place. The deck and subsequent autoplay must follow the shown order.
@@ -1081,7 +1103,7 @@ with sync_playwright() as pw:
     rows[-1]['ブランド名'] = 'テストブランド'
     rows[-1]['タグ'] += ', 星空'
     rows[-1]['発売日'] = '2002/11/23'
-    expected = f"2002　テストブランド　{rows[-1]['ゲーム名']}　{rows[-1]['曲名']}　テスト"
+    expected = f"{rows[-1]['曲名']}　{rows[-1]['ゲーム名']}　テスト　2002　テストブランド"
     p = create(1366, rows)
     click = p.click
     assert p.locator('#rows .song').count() == 60
