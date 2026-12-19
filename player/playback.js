@@ -220,7 +220,7 @@ function updateCredits(r) {
   const parts = [];
   for (const [c, values] of fields) {
     if (parts.length) parts.push("　");
-    parts.push(c === "曲名" ? el("span", values[0]) : relatedLinks(r, c, values));
+    parts.push(c === "曲名" ? el("strong", values[0]) : relatedLinks(r, c, values));
   }
   $("credits").replaceChildren(...(parts.length ? parts : [r ? "未設定" : "曲を選んでください"]));
 }

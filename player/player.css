@@ -287,10 +287,14 @@ aside {
   min-height: 2lh;
   align-content: center;
 }
-#credits > span {
+#credits > span,
+#credits > strong {
   display: inline-block;
   max-width: 100%;
-  vertical-align: top;
+  vertical-align: baseline;
+}
+#credits > strong {
+  line-height: 1.4;
 }
 #transport {
   justify-content: space-evenly;
@@ -521,7 +525,8 @@ dialog .row > button,
   flex: 1;
   min-width: 0;
 }
-.trackInfo strong {
+.trackInfo strong,
+#credits > strong {
   font-size: 15px;
   color: var(--text);
   text-align: left;
@@ -995,7 +1000,8 @@ dialog:has(.settings) {
   .trackInfo {
     padding-left: 5px;
   }
-  .trackInfo strong {
+  .trackInfo strong,
+  #credits > strong {
     font-size: 14px;
   }
   .songTitle {

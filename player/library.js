@@ -186,7 +186,6 @@ const orders = loadOrders();
 const oldColKey = management ? "columns.admin.v2" : "columns.index.v2";
 const colKey = management ? "columns.admin.v3" : "columns.index.v3";
 const base = [
-  "曲名",
   "楽曲区分",
   "ゲーム名",
   "歌手名",
@@ -198,7 +197,7 @@ const base = [
 ];
 const initialCols = {
   order: base.slice(),
-  shown: ["曲名", "楽曲区分", "ゲーム名", "歌手名", "発売日", "ブランド名"],
+  shown: ["楽曲区分", "ゲーム名", "歌手名", "発売日", "ブランド名"],
 };
 function loadColumns() {
   // 旧設定の2番目がライブラリ。表示列と並び順をそのまま全タブで使う。
@@ -211,7 +210,7 @@ function loadColumns() {
     order.push(c);
     if (initialCols.shown.includes(c)) shown.push(c);
   }
-  return shown.length ? { order, shown } : structuredClone(initialCols);
+  return { order, shown };
 }
 let columns = loadColumns();
 function customBackup() {
@@ -548,14 +547,15 @@ function relatedLinks(r, c, values = relatedValues(r, c)) {
 }
 // ライブラリ・関連曲一覧・プレイヤーで同じ表示設定と値を使う。
 function displayedFields(r) {
-  return columns.order
-    .filter((c) => columns.shown.includes(c))
+  // 曲名は常に先頭に表示し、残りの項目だけ表示設定に従う。
+  const visible = columns.order.filter((c) => columns.shown.includes(c));
+  return ["曲名", ...visible]
     .map((c) => [c, relatedValues(r, c)])
     .filter(([, values]) => values.length);
 }
 function trackInfo(r) {
   const fields = displayedFields(r);
-  const main = fields.find(([c]) => c === "曲名") || fields[0];
+  const main = fields[0];
   const title = el("strong");
   const d = div("trackInfo", div("songTitle", title));
   if (!main) {
@@ -884,10 +884,6 @@ $("settings").onclick = () => {
       } else {
         label.htmlFor = box.id;
         box.onchange = () => {
-          if (!box.checked && shown.length === 1) {
-            box.checked = true;
-            return;
-          }
           if (box.checked) shown.push(col);
           else shown.splice(shown.indexOf(col), 1);
           save();

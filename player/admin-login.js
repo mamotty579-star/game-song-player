@@ -14,13 +14,13 @@
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
     "library-data.js?v=34",
-    "library.js?v=34",
+    "library.js?v=35",
     "excel.js?v=34",
     "admin-review.js?v=34",
-    "admin.js?v=34",
+    "admin.js?v=35",
     "tabs.js?v=33",
     "positions.js?v=26",
-    "playback.js?v=34",
+    "playback.js?v=35",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
@@ -77,14 +77,14 @@
     const page = document.createElement("template");
     page.innerHTML = markup;
     // 保存済みの管理画面テンプレートに残る旧ボタンを挿入前に除く。
-    page.content.querySelector("#addNow")?.remove();
     const root = page.content;
+    for (const node of root.querySelectorAll("#addNow, #help, #guide")) node.remove();
     root.querySelector("#filterId")?.closest("label")?.remove();
     for (const option of root.querySelectorAll("#sort option")) {
       if (!option.value) option.textContent = "登録順";
       else if (option.value === "曲ID") option.remove();
     }
-    for (const node of root.querySelectorAll("#importDialog p, #importDialog li, #guide p, #guide li")) {
+    for (const node of root.querySelectorAll("#importDialog p, #importDialog li")) {
       if (!node.textContent.includes("曲ID")) continue;
       node.textContent =
         node.tagName === "LI"
