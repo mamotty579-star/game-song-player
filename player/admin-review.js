@@ -189,8 +189,11 @@ const officialReview = (() => {
     if (video) fill(video.id, video.name, suggestedBrand);
     function change(value, next) {
       if (!saveChannel(value, next)) return;
-      fill("", "", "");
-      draw();
+      if (next) d.close();
+      else {
+        fill("", "", "");
+        draw();
+      }
       refresh();
     }
     function draw() {
@@ -230,17 +233,6 @@ const officialReview = (() => {
         return;
       }
       const next = { name: name.input.value.trim(), brand: scope.input.value.trim() };
-      if (
-        !confirm(
-          (next.name || value) +
-            " を「" +
-            (next.brand || "全ブランド") +
-            "」の公式チャンネルとして" +
-            (channels.has(value) ? "更新" : "登録") +
-            "しますか？",
-        )
-      )
-        return;
       change(value, next);
     };
     const reset = btn("新規入力", () => {
@@ -286,6 +278,85 @@ const officialReview = (() => {
     }
     return box;
   }
+  async function fetchVideos(ids, api, signal, part = "snippet") {
+    const u = new URL("https://www.googleapis.com/youtube/v3/videos");
+    u.search = new URLSearchParams({ part, id: ids.join(","), key: api });
+    const res = await fetch(u, { signal, cache: "no-store" });
+    if (!res.ok) throw Error("API HTTP " + res.status);
+    const data = await res.json();
+    if (!Array.isArray(data.items)) throw Error("API応答異常");
+    return data.items;
+  }
+
+  // 投稿元の取得とチャンネル登録は別の操作。登録は曲ごとのボタンからのみ行う。
+  function importChannels(d, entries, submit) {
+    const api = field("APIキー", "YouTube Data API");
+    api.input.type = "password";
+    api.input.autocomplete = "off";
+    const status = el("span");
+    status.setAttribute("role", "status");
+    const batch = btn("投稿元を一括取得", () => lookup(missing()));
+    const tools = div("reviewBar", api.label, batch, status);
+    let request;
+    function missing() {
+      const ids = entries.map(({ r }) => inspect(r)).filter((info) => info.id && !info.channel);
+      return [...new Set(ids.map((info) => info.id))];
+    }
+    function draw() {
+      const pending = missing().length;
+      tools.hidden = !pending;
+      batch.disabled = submit.disabled = !!request;
+      api.input.disabled = !!request;
+      for (const { r, target } of entries) {
+        const info = inspect(r);
+        const state = el("span", info.trusted ? "登録済み" : info.problem);
+        state.className = info.trusted ? "matched" : "reviewWarning";
+        target.replaceChildren(state, channelInfo(r, info, draw));
+        if (!info.channel && info.id) {
+          target.append(btn("投稿元を取得", () => lookup([info.id])));
+        }
+        for (const button of target.querySelectorAll("button")) button.disabled = !!request;
+      }
+    }
+    async function lookup(ids) {
+      if (request || !ids.length) return;
+      const key = api.input.value.trim();
+      if (!key) {
+        status.textContent = "投稿元の取得にはAPIキーを入力してください。";
+        api.input.focus();
+        return;
+      }
+      request = new AbortController();
+      draw();
+      try {
+        for (let i = 0; i < ids.length; i += 50) {
+          status.textContent = "投稿元を取得中　" + i + " / " + ids.length;
+          const group = ids.slice(i, i + 50);
+          const items = await fetchVideos(group, key, request.signal);
+          if (!d.open) return;
+          const found = new Map(items.map((item) => [item.id, item.snippet]));
+          for (const id of group) record(id, found.get(id));
+        }
+        const unavailable = ids.filter((id) => !videos.get(id)?.id).length;
+        status.textContent = unavailable ? unavailable + "件の投稿元を取得できませんでした。" : "";
+      } catch (e) {
+        status.textContent = "取得に失敗しました。APIキーと通信状況を確認してください。";
+      } finally {
+        request = null;
+        if (d.open) draw();
+      }
+    }
+    d.addEventListener(
+      "close",
+      () => {
+        request?.abort();
+        api.input.value = "";
+      },
+      { once: true },
+    );
+    draw();
+    return tools;
+  }
   function changes(before, after) {
     const exact = new Map(before.map((r) => [key(r), r]));
     const byId = new Map();
@@ -294,6 +365,7 @@ const officialReview = (() => {
       byId.get(songId(r)).push(r);
     }
     const updated = [];
+    const entries = [];
     const kept = new Set(after.map(key));
     for (const r of after) {
       const old = exact.get(key(r));
@@ -311,6 +383,9 @@ const officialReview = (() => {
       if (others.length && isOfficial(r)) reasons.push("同じ曲IDの別動画あり");
       const box = div("reviewSong", el("strong", reasons.join(" ・ ")));
       if (isOfficial(r)) {
+        const target = div("reviewSong");
+        entries.push({ r, target });
+        box.append(target);
         for (const other of others) {
           const id = vid(other.動画URL);
           if (id)
@@ -329,17 +404,19 @@ const officialReview = (() => {
       const d = panel("Excel入力 ｜ 公式区分の変更", "officialChanges");
       const list = div("reviewList");
       list.replaceChildren(...updated);
+      const submit = primary("確認して取り込む", () => d.close("ok"));
       d.append(
         el(
           "p",
           updated.length +
-            "曲を確認してください。同じ曲IDでも動画IDが異なると別の曲として扱います。ここでは公開されません。",
+            "曲の変更があります。同じ曲IDでも動画IDが異なると別の曲になります。チャンネル登録は即時保存され、曲の取り込みを中止しても残ります。",
         ),
+        importChannels(d, entries, submit),
         list,
         div(
           "reviewFooter",
           btn("戻る", () => d.close()),
-          primary("確認して取り込む", () => d.close("ok")),
+          submit,
         ),
       );
       d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true });
@@ -462,5 +539,5 @@ const officialReview = (() => {
     );
     draw();
   }
-  return { inspect, record, sync, manageButton, channelInfo, changes, review };
+  return { inspect, record, sync, manageButton, channelInfo, changes, review, fetchVideos };
 })();
