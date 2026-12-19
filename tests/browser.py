@@ -897,7 +897,7 @@ with sync_playwright() as pw:
             transfer(p,'#openImport')
         p.set_input_files('#file', dict(name='songs.csv', mimeType='text/csv', buffer=csv.encode(encoding)))
         p.wait_for_function('!!$("importError").textContent || $("importPreview").textContent.includes("スキップ")')
-    header = "曲ID,曲名,動画URL,発売日,歌手名,関連ブランド,流通,年齢,媒体,再生\n"
+    header = "曲ID,曲名,動画URL,発売日,歌手名,関係ブランド,流通,年齢,媒体,再生\n"
     link = 'https://youtu.be/ZZZZZZZZZZZ'
     data = header + f"123,上書き不可,https://youtu.be/abcdefghijk\n124,上書き不可,https://youtu.be/12345678901\n001,個人曲,{link},2024/7/8,歌手,関連,一般,全年齢,DVD,\n,追加曲,https://youtu.be/YYYYYYYYYYY,2020\n99,未登録,\n"
     import_csv(data,'cp932')
@@ -938,7 +938,7 @@ with sync_playwright() as pw:
     for admin in (False, True):
         sample = [dict(曲ID=str(100-i), 曲名="曲"+str(i), 歌手名="" if not i else "歌手",
                        ゲーム名="作品"+str(i//2), ブランド名="会社"+str(i//2),
-                       発売日="2024/01/02", 関連ブランド="系列", 流通="一般", 年齢="全年齢",
+                       発売日="2024/01/02", 関係ブランド="系列", 流通="一般", 年齢="全年齢",
                        媒体="DVD", 公式区分="公式", 映像種別="ムービー", 動画URL="https://youtu.be/abcdefghij"+str(i)) for i in range(4)]
         p = create(1280, sample)
         if admin:
@@ -977,6 +977,63 @@ with sync_playwright() as pw:
         assert p.evaluate('results[0].曲名==="編集済"')
         p.close()
     print("shared edits, filters and singer fallback passed")
+    # Brand field rename across stored rows, edits, display preferences and export formats.
+    for admin in (False, True):
+        track=dict(曲名='曲A',ゲーム名='作品A',ブランド名='会社A',動画URL='https://youtu.be/abcdefghijk',関連ブランド='旧値',公式区分='公式')
+        p=create(1280,[track])
+        if admin: open_admin(p)
+        assert p.evaluate('results[0].関係ブランド==="旧値" && !("関連ブランド" in results[0])')
+        p.evaluate("""row=>{
+            write(colKey,{order:["関連ブランド","ブランド名"],shown:["関連ブランド"]});
+            if (management) localStorage.setItem(storage,JSON.stringify([{...row,関連ブランド:"別会社 / 系列"}]));
+            else {
+                localStorage.setItem(changesStorage,JSON.stringify([{id:key(row),hidden:false,fields:{関連ブランド:"別会社 / 系列"}}]));
+                localStorage.setItem(personalStorage,JSON.stringify([{...row,曲名:"曲B",動画URL:"https://youtu.be/12345678901"}]));
+            }
+        }""",track)
+        p.reload()
+        wait_ready(p)
+        assert p.evaluate('''columns.order[0]==="関係ブランド" && columns.shown.includes("関係ブランド")
+            && resolveKey("abcdefghijk").関係ブランド==="別会社 / 系列"
+            && !localStorage.getItem(management?storage:personalStorage).includes("関連ブランド")
+            && (management || (personalSongs[0].関係ブランド==="旧値" && !localStorage.getItem(changesStorage).includes("関連ブランド")))''')
+        assert p.locator('#relatedBrand').evaluate('el=>el.labels[0].textContent.trim()')=='関係ブランド'
+        assert '関連ブランド' not in p.locator('body').text_content()
+        p.click('#settings')
+        assert p.locator('.settings').get_by_label('関係ブランド',exact=True).is_checked()
+        p.click('dialog[open] .close')
+        p.click('#stats')
+        p.get_by_text('登録曲統計').click()
+        p.select_option('.statControls select','関係ブランド')
+        assert '別会社' in p.inner_text('.statResults') and '系列' in p.inner_text('.statResults')
+        p.click('dialog[open] .close')
+        with p.expect_download() as book: transfer(p,'#export')
+        sheet=p.evaluate("""buf=>{
+           const wb=XLSX.read(new Uint8Array(buf),{type:'array'});
+           return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
+        }""",list(book.value.path().read_bytes()))
+        assert all('関連ブランド' not in row for row in sheet)
+        assert sheet[0]['関係ブランド']=='別会社 / 系列'
+        assert p.evaluate("""async () => {
+            const wb=XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["動画URL","関連ブランド"],["https://youtu.be/abcdefghijk","旧Excel"]]),"楽曲");
+            const file=new File([XLSX.write(wb,{bookType:"xlsx",type:"array"})],"旧.xlsx");
+            const sheet=await readSongSheet(file);
+            return sheet.fieldsAt(sheet.rows[0]).関係ブランド==="旧Excel";
+        }""")
+        p.click('#dataMenu')
+        with p.expect_download() as backup: p.click('#adminBackup' if admin else '#personalBackup')
+        saved=backup.value.path().read_text()
+        assert '関係ブランド' in saved and '関連ブランド' not in saved
+        p.click('#data .close')
+        if admin:
+            transfer(p,'#publish')
+            p.check('#officialExport input')
+            with p.expect_download() as out:p.click('#confirmPublish')
+            published=json.loads(out.value.path().read_bytes())
+            assert published[0]['関係ブランド']=='別会社 / 系列' and '関連ブランド' not in published[0]
+        p.close()
+    print('brand migration, preferences, stats, old Excel headers and new exports passed')
     # Fixed title. Existing settings can have it hidden, moved to the end, or selected alone.
     for admin in (False, True):
         tracks=[dict(曲名="Moon light", ゲーム名="長い作品名の折り返しを確認する", 歌手名="歌手",
@@ -1094,7 +1151,7 @@ with sync_playwright() as pw:
     samples = [
         dict(動画URL="https://youtu.be/00000000000", 曲名="曲A", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手A / 歌手B",
              楽曲区分="OP", 流通="商業", 年齢="非18禁", 媒体="PC", 公式区分="公式", 映像種別="PV", タグ="春, 夜", 発売日="2008/01/01"),
-        dict(動画URL="https://youtu.be/11111111111", 曲名="曲B", ゲーム名="作品B", ブランド名="ブランドB", 関連ブランド="ブランドA", 歌手名="歌手A",
+        dict(動画URL="https://youtu.be/11111111111", 曲名="曲B", ゲーム名="作品B", ブランド名="ブランドB", 関係ブランド="ブランドA", 歌手名="歌手A",
              使用="OP", 流通="同人", 年齢="18禁", 媒体="PC", 映像種別="PV", タグ="夜、夏", 発売日="2009", 公開="非公式"),
         dict(動画URL="https://youtu.be/22222222222", 曲名="曲C", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手C",
              楽曲区分="ED", 流通="商業", 年齢="非18禁", 媒体="CD", 公式区分="公式", 映像種別="静止画", タグ="夜空", 発売日="2008"),
@@ -1105,7 +1162,7 @@ with sync_playwright() as pw:
             open_admin(p)
         p.click('#settings')
         options = p.locator('.settings section')
-        for label in ['流通','年齢','媒体','関連ブランド','公式区分','映像種別','タグ'] + (['公開'] if page else []):
+        for label in ['流通','年齢','媒体','関係ブランド','公式区分','映像種別','タグ'] + (['公開'] if page else []):
             options.get_by_label(label, exact=True).check()
         options.get_by_label('歌手名', exact=True).uncheck()
         options.get_by_role('button',name='位置を変更',exact=True).click()
@@ -1154,7 +1211,7 @@ with sync_playwright() as pw:
         p.close()
     print('related values, tag boundaries, displayed fields, publication status and mobile dialog passed')
     tracks = [
-        dict(曲ID=str(i), 曲名=name, ゲーム名=game, ブランド名=brand, 関連ブランド=other, 歌手名=singer,
+        dict(曲ID=str(i), 曲名=name, ゲーム名=game, ブランド名=brand, 関係ブランド=other, 歌手名=singer,
              発売日=date, 公式区分="公式", 流通="一般", 年齢="全年齢", 媒体="PC", 動画URL="https://youtu.be/"+str(i)*11)
         for i,name,game,brand,other,singer,date in [
             (5,"A","Y","Red","","山本美禰子 / 鈴湯","2024/05/01"),
@@ -1189,7 +1246,7 @@ with sync_playwright() as pw:
         p.click('#settings')
         cols = p.locator('.settings section')
         assert cols.count() == 1
-        for label in ['流通','年齢','媒体','関連ブランド'] + (['公開'] if page else []):
+        for label in ['流通','年齢','媒体','関係ブランド'] + (['公開'] if page else []):
             cb = cols.get_by_label(label,exact=True)
             assert not cb.is_checked()
             cb.check()

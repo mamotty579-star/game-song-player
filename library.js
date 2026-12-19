@@ -147,7 +147,7 @@ const fields = {
   medium: "媒体",
   officialClass: "公式区分",
   videoType: "映像種別",
-  relatedBrand: "関連ブランド",
+  relatedBrand: "関係ブランド",
 };
 const inputs = [...$("filterFields").querySelectorAll("input,select")];
 const defaults = Object.fromEntries(inputs.map((i) => [i.id, i.value]));
@@ -203,13 +203,16 @@ function loadColumns() {
   // 旧設定の2番目がライブラリ。表示列と並び順をそのまま全タブで使う。
   const config = read(colKey, null) ?? read(oldColKey, null)?.[1];
   if (!Array.isArray(config?.order) || !Array.isArray(config.shown)) return structuredClone(initialCols);
-  const order = [...new Set(config.order.filter((c) => base.includes(c)))];
-  const shown = order.filter((c) => config.shown.includes(c));
+  const order = [...new Set(config.order.map(currentColumn).filter((c) => base.includes(c)))];
+  const visible = new Set(config.shown.map(currentColumn));
+  const shown = order.filter((c) => visible.has(c));
   for (const c of base) {
     if (order.includes(c)) continue;
     order.push(c);
     if (initialCols.shown.includes(c)) shown.push(c);
   }
+  if (config.order.includes(oldBrandColumn) || config.shown.includes(oldBrandColumn))
+    write(colKey, { order, shown });
   return { order, shown };
 }
 let columns = loadColumns();
@@ -310,7 +313,7 @@ function compareSongs(r, s, col, direction) {
   return !x || !y ? Number(!x) - Number(!y) : direction * collator.compare(x, y);
 }
 function names(value, column) {
-  const separator = column === "関連ブランド" ? /\s+[/／]\s+|[,、，;；]/ : /\s+[/／]\s+/;
+  const separator = column === "関係ブランド" ? /\s+[/／]\s+|[,、，;；]/ : /\s+[/／]\s+/;
   return String(value ?? "")
     .split(separator)
     .map((v) => v.trim())
@@ -319,7 +322,7 @@ function names(value, column) {
 function relatedValues(r, c) {
   if (c === "発売日") return [releaseYear(r)].filter(Boolean);
   if (c === "歌手名") return names(singerText(r), c);
-  if (c === "関連ブランド") return names(r[c], c);
+  if (c === "関係ブランド") return names(r[c], c);
   if (c === "楽曲区分") return [String(category(r)).trim()].filter(Boolean);
   if (c === "タグ") return tags(r);
   if (c === "公開") return [isOfficial(r) ? "公開対象" : "対象外"];
@@ -329,9 +332,9 @@ function related(r, c, value) {
   const target = norm(value);
   const rows = songs.filter((s) => {
     if (isDemo(r) !== isDemo(s)) return false;
-    if (c === "ブランド名" || c === "関連ブランド")
+    if (c === "ブランド名" || c === "関係ブランド")
       return (
-        norm(s.ブランド名) === target || relatedValues(s, "関連ブランド").some((v) => norm(v) === target)
+        norm(s.ブランド名) === target || relatedValues(s, "関係ブランド").some((v) => norm(v) === target)
       );
     if (c === "ゲーム名" && norm(r.ブランド名) !== norm(s.ブランド名)) return false;
     return relatedValues(s, c).some((v) => norm(v) === target);
@@ -498,7 +501,7 @@ function details(r) {
     if (relatedValues(r, c).length) summary.append(relatedLinks(r, c));
   }
   d.append(summary);
-  for (const c of ["ゲーム名", "歌手名", "ブランド名", "関連ブランド", "発売日"])
+  for (const c of ["ゲーム名", "歌手名", "ブランド名", "関係ブランド", "発売日"])
     for (const value of relatedValues(r, c))
       d.append(
         action((c === "発売日" ? "発売年" : c) + "　" + value + "　›", () => {
