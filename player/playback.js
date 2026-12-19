@@ -586,7 +586,6 @@ setInterval(() => {
   } else if (current.end !== null && position() >= current.end) next(true);
 }, 250);
 async function loadPublicLibrary() {
-  initPersonal();
   try {
     if (location.protocol === "file:") throw Error("ローカル表示");
     const res = await fetch("songs.json", {
@@ -596,11 +595,13 @@ async function loadPublicLibrary() {
     if (!res.ok && res.status !== 404) throw Error("HTTP " + res.status);
     const data = res.status === 404 ? [] : await res.json();
     if (!Array.isArray(data) || data.some((r) => !r?.曲名)) throw Error("データ形式が不正です");
-    catalog = normalizeRows(data);
+    catalog = checkVideos(normalizeRows(data));
+    rememberRefs(data);
   } catch (e) {
     $("status").textContent = "公開曲を読み込めません（" + e.message + "）";
   }
   initPublicChanges();
+  initPersonal();
   mergePersonal();
 }
 async function init() {

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=33" />
+    <link rel="stylesheet" href="player.css?v=34" />
   </head>
   <body>
     <header>
@@ -105,7 +105,6 @@
             <option>ブランド名</option>
             <option>楽曲区分</option>
             <option>タグ</option>
-            <option>曲ID</option>
             <option value="shuffle" hidden disabled>シャッフル順</option>
             <option value="manual" hidden>手動順</option></select
           ><button id="direction" title="並び順を反転" data-icon="down"></button>
@@ -178,7 +177,6 @@
         ><label>曲名<input id="titleFilter" /></label
         ><label>タグ<input id="tag" list="tags" placeholder="泣き曲など" /></label
         ><datalist id="tags"></datalist>
-        <label>曲ID<input id="filterId" /></label>
         <label>発売日<input id="release" placeholder="2025/07/25" /></label>
         <label>流通<input id="distribution" list="distributions" /></label>
         <label>年齢<input id="age" list="ages" /></label>
@@ -201,18 +199,18 @@
       <h2>Excel入力</h2>
       <p>このブラウザの個人追加曲に保存します。公開曲と管理画面の下書きは変わりません。</p>
       <p>「再生」列が空欄の行だけを取り込みます。値がある行は既存曲を残して読み飛ばします。</p>
-      <p>曲IDと動画が一致する個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
+      <p>動画が一致する個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
       <label>Excel・CSVファイル<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
       <details>
-        <summary>入力形式と曲IDの扱い</summary>
+        <summary>入力形式と重複の扱い</summary>
         <p>
           先頭シートの1行目に「曲名」「動画URL」などの列名を入れてください。Excel出力のファイルをひな形にできます。
         </p>
         <p>
-          新しい曲は曲IDが空欄でも登録できます。曲IDで1曲に絞れる場合は、曲IDと変更したい列だけでも更新できます。
+          動画URLは必須です。短縮URLも同じ動画として照合します。ファイル内で動画が重複すると取り込みを中止します。
         </p>
         <p>「再生」列がない場合は旧「公開」列を同じ条件で扱います。どちらもなければ全行を対象にします。</p>
-        <p>公開曲と曲ID・動画が同じ行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
+        <p>公開曲と動画が同じ行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
       </details>
       <div id="importPreview" role="status"></div>
       <p id="importError" role="alert"></p>
@@ -240,13 +238,13 @@
       <a href="https://x.com/mamo_jap" target="_blank" rel="noopener">@mamo_jap</a>
     </dialog>
     <div id="toast" role="status" hidden></div>
-    <script src="demo.js"></script>
-    <script src="library-data.js?v=26"></script>
-    <script src="library.js?v=33"></script>
-    <script src="excel.js?v=26"></script>
-    <script src="public-excel.js?v=26"></script>
+    <script src="demo.js?v=34"></script>
+    <script src="library-data.js?v=34"></script>
+    <script src="library.js?v=34"></script>
+    <script src="excel.js?v=34"></script>
+    <script src="public-excel.js?v=34"></script>
     <script src="tabs.js?v=33"></script>
     <script src="positions.js?v=26"></script>
-    <script src="playback.js?v=28"></script>
+    <script src="playback.js?v=34"></script>
   </body>
 </html>

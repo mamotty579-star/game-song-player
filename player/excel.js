@@ -55,24 +55,19 @@ async function readSongSheet(file) {
   }
   const playColumn = headers.indexOf("再生");
   const skipRow = (row) => playColumn >= 0 && String(row[playColumn] ?? "").trim() !== "";
-  return { headers, rows, fieldsAt, dateAt, skipRow, playHeader, firstRow: first.r + 2 };
-}
-
-// 動画URLを省いた差分ファイルは、曲IDだけで一意に決まる場合に限って受け付ける。
-function sheetLookup(rows) {
-  const exact = new Map(),
-    byId = new Map();
-  for (const r of rows) {
-    uniqueEntry(exact, key(r), r);
-    uniqueEntry(byId, songId(r), r);
+  if (!headers.includes("動画URL")) throw Error("「動画URL」の見出しが必要です。");
+  const firstRow = first.r + 2;
+  const seen = new Map();
+  for (const [index, row] of rows.entries()) {
+    const id = vid(String(row[headers.indexOf("動画URL")] ?? "").trim());
+    if (!id) continue;
+    if (seen.has(id))
+      throw Error(
+        seen.get(id) + "行目と" + (firstRow + index) + "行目で動画が重複しています（" + id + "）。",
+      );
+    seen.set(id, firstRow + index);
   }
-  return (fields) => {
-    const id = songId(fields);
-    if (!id) return;
-    const old = fields.動画URL ? exact.get(key(fields)) : byId.get(id);
-    if (old === null) throw Error("曲ID " + id + " に複数の曲があります。動画URLを確認してください");
-    return old;
-  };
+  return { headers, rows, fieldsAt, dateAt, skipRow, playHeader, firstRow };
 }
 
 // 「再生」は入力時の判定専用。出力時は空欄にして、同じファイルを再入力できるようにする。
@@ -90,7 +85,6 @@ function writeSongSheet(songs, filename) {
     歌手名: 24,
     ブランド名: 22,
     動画URL: 44,
-    曲ID: 28,
     発売日: 15,
   };
   sheet["!cols"] = headers.map((name) => ({ wch: widths[name] || 16 }));

@@ -14,7 +14,6 @@ const $ = (x) => document.getElementById(x),
     "動画URL",
     "開始秒",
     "終了秒",
-    "曲ID",
     "楽曲区分",
     "タグ",
     ...extraColumns,
@@ -30,13 +29,82 @@ const norm = (x) =>
       .trim()
       .toLowerCase(),
   legacyKey = (r) => ["ブランド名", "ゲーム名", "曲名", "歌手名"].map((c) => norm(r[c])).join("\u001f");
-// 曲IDは入出力用の値のまま保ち、動画IDの大文字・小文字を区別する。
-const songId = (r) => String(r.曲ID ?? "").trim();
+// 通常URL・短縮URL・開始位置の違いを吸収する。動画IDの大文字小文字は区別する。
 function key(r) {
-  const id = songId(r);
-  if (!id) return legacyKey(r);
-  const video = vid(r.動画URL);
-  return video ? id + "-" + video : "id:" + id;
+  const demo = demoSongs.indexOf(r);
+  return demo >= 0 ? "id:demo-" + demo : vid(r.動画URL);
+}
+const duplicateVideo = "同じYouTube動画がすでに登録されています。";
+// 旧版の「任意の接頭辞-動画ID」を末尾から読む。動画ID内のハイフンも保持する。
+function videoRef(ref) {
+  if (typeof ref !== "string" || ref.includes("\u001f")) return ref;
+  return ref.match(/^.+-([\w-]{11})$/)?.[1] ?? ref;
+}
+const oldRefs = new Map();
+function rememberRefs(rows, map = oldRefs) {
+  for (const r of rows) {
+    const old = String(r?.曲ID ?? "").trim();
+    const id = vid(r?.動画URL);
+    if (old && id && (!map.has(old) || map.get(old) !== id)) uniqueEntry(map, old, id);
+  }
+}
+function checkVideos(rows, reserved = new Set()) {
+  const seen = new Set(reserved);
+  for (const [i, r] of rows.entries()) {
+    const id = key(r);
+    if (!id) throw Error(i + 1 + "曲目のYouTube動画URLを確認してください。");
+    if (seen.has(id)) throw Error(i + 1 + "曲目の動画が重複しています（" + id + "）。");
+    seen.add(id);
+  }
+  return rows;
+}
+// 保存済みデータの移行時だけ、重複やURL不明の行を別に保管する。
+function migrateStored(name, raw, rows, reserved = new Set()) {
+  const archive = name + ".videoConflicts";
+  const seen = new Set(reserved);
+  const kept = [],
+    skipped = [];
+  for (const row of rows) {
+    const id = key(row);
+    if (!id || seen.has(id)) skipped.push(row);
+    else {
+      seen.add(id);
+      kept.push(row);
+    }
+  }
+  const previous = localStorage.getItem(archive);
+  const conflicts = JSON.parse(previous || "[]").concat(skipped);
+  const next = JSON.stringify(kept);
+  if (raw !== null && next !== raw) {
+    if (localStorage.getItem(name) !== raw) throw Error("別の画面でデータが変更されました。");
+    if (skipped.length) localStorage.setItem(archive, JSON.stringify(conflicts));
+    try {
+      localStorage.setItem(name, next);
+    } catch (error) {
+      if (skipped.length) {
+        if (previous === null) localStorage.removeItem(archive);
+        else localStorage.setItem(archive, previous);
+      }
+      throw error;
+    }
+  }
+  if (conflicts.length) {
+    const label = "動画の重複・URL不明で保留した曲 " + conflicts.length + "件";
+    const exportRows = btn("保留した曲をExcel出力", async () => {
+      try {
+        if (!management) await loadExcel();
+        writeSongSheet(conflicts, "video-conflicts.xlsx");
+      } catch (error) {
+        alert(error.message);
+      }
+    });
+    $("data").append(
+      el("p", label + "。URLを確認し、必要な曲を修正して取り込んでください。"),
+      exportRows,
+    );
+    if (skipped.length) notify(label + "。「バックアップ・復元」から保存できます。");
+  }
+  return kept;
 }
 const lookup = new Map();
 const aliasesByKey = new Map();
@@ -44,7 +112,10 @@ function uniqueEntry(map, name, value) {
   map.set(name, map.has(name) ? null : value);
 }
 function migrateKey(k) {
-  return lookup.has(k) ? k : (aliasesByKey.get(k) ?? k);
+  const ref = videoRef(k);
+  if (lookup.has(ref)) return ref;
+  if (typeof ref === "string" && ref.startsWith("id:")) return oldRefs.get(ref.slice(3)) ?? ref;
+  return aliasesByKey.get(ref) ?? ref;
 }
 function resolveKey(k) {
   return lookup.get(migrateKey(k));
@@ -62,7 +133,7 @@ function vid(s) {
           : ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(h)
             ? u.searchParams.get("v") || u.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]
             : null;
-    return /^[\w-]{11}$/.test(v || "") ? v : null;
+    return ["http:", "https:"].includes(u.protocol) && /^[\w-]{11}$/.test(v || "") ? v : null;
   } catch {
     return null;
   }
@@ -127,6 +198,7 @@ function normalizeRows(a) {
     if (!Object.hasOwn(copy, "公式区分") && String(copy.公開 ?? "").trim() === "非公式")
       copy.公式区分 = "非公式";
     delete copy.公開;
+    delete copy.曲ID;
     return copy;
   });
 }
@@ -197,7 +269,18 @@ function refreshPrefs(remap = migrateKey, persist = false) {
     for (const [ref, value] of a.history) {
       const id = remap(ref);
       const old = history.get(id);
-      if (!old || value.last >= old.last) history.set(id, value);
+      if (!old) history.set(id, value);
+      else {
+        const latest = value.last >= old.last ? value : old;
+        history.set(id, {
+          ...latest,
+          count: old.count + value.count,
+          monthCount:
+            old.month === value.month
+              ? (old.monthCount || 0) + (value.monthCount || 0)
+              : latest.monthCount,
+        });
+      }
     }
     if (persist && (a.favorites.some((k) => remap(k) !== k) || a.history.some(([k]) => remap(k) !== k)))
       savePrefs();
@@ -236,7 +319,6 @@ function isPersonal(r) {
 const changesStorage = "gameSongPlayer.publicChanges.v1";
 let catalog = [];
 const originals = new Map();
-const originalById = new Map();
 const originalKeys = new WeakMap();
 // 自分用に動画を差し替えても、編集設定は公開元の動画に紐づける。
 const originalKey = (r) => originalKeys.get(r) ?? key(r);
@@ -260,7 +342,7 @@ function parseChanges(rows) {
       throw Error("公開曲の設定が不正です");
     const fields = {};
     for (const [c, value] of Object.entries(row.fields)) {
-      if (c === "曲ID" || !cols.includes(c) || typeof value !== "string" || value.length > 4096)
+      if (!cols.includes(c) || typeof value !== "string" || value.length > 4096)
         throw Error("公開曲の項目が不正です");
       fields[c] = value.trim();
     }
@@ -275,35 +357,45 @@ function parseChanges(rows) {
       end = seconds(fields.終了秒);
     if (Number.isNaN(start) || Number.isNaN(end) || (end !== null && end <= (start ?? 0)))
       throw Error("再生区間が不正です");
-    const id = originals.has(row.id) ? row.id : (originalById.get(row.id) ?? row.id);
+    const id = originals.has(row.id) ? row.id : (oldRefs.get(row.id) ?? videoRef(row.id));
     if (changes.has(id)) throw Error("公開曲の設定が重複しています");
     if (row.hidden || Object.keys(fields).length) changes.set(id, { id, hidden: row.hidden, fields });
   }
   return changes;
 }
 function initPublicChanges() {
-  for (const r of catalog) {
-    if (!songId(r)) continue;
-    uniqueEntry(originals, key(r), r);
-    uniqueEntry(originalById, songId(r), key(r));
-  }
+  for (const r of catalog) originals.set(key(r), r);
   try {
     changesSnapshot = localStorage.getItem(changesStorage);
     const saved = JSON.parse(changesSnapshot ?? "[]");
     publicChanges = parseChanges(saved);
-    if (saved.some((row) => originalById.get(row.id) && !originals.has(row.id))) {
+    publicVideoIds(publicChanges);
+    if (saved.some((row) => !publicChanges.has(row.id))) {
       const migrated = JSON.stringify([...publicChanges.values()]);
       checkChangesStorage();
       localStorage.setItem(changesStorage, migrated);
       changesSnapshot = migrated;
     }
   } catch (e) {
+    publicChanges.clear();
     changesBlocked = true;
     personalMessage("公開曲の設定を読み込めません。元の設定は保持されています。");
   }
   rebuildPublicSongs();
   $("dataMenu").disabled = false;
   $("openImport").disabled = $("export").disabled = false;
+}
+// 非表示中・個人用に差し替えた公開曲も再登録させない。
+function publicVideoIds(changes = publicChanges) {
+  const ids = new Set(originals.keys());
+  for (const [id, change] of changes) {
+    if (!originals.has(id) || !change.fields.動画URL) continue;
+    const video = vid(change.fields.動画URL);
+    if (video === id) continue;
+    if (ids.has(video)) throw Error(duplicateVideo);
+    ids.add(video);
+  }
+  return ids;
 }
 function rebuildPublicSongs() {
   publicSongs = [];
@@ -341,6 +433,7 @@ function updatePublicChange(id, fields, hidden = false) {
   const entry = parseChanges([{ id, fields, hidden }]).get(id);
   if (entry) changes.set(id, entry);
   else changes.delete(id);
+  checkVideos(personalSongs, publicVideoIds(changes));
   const json = JSON.stringify([...changes.values()]);
   try {
     localStorage.setItem(changesStorage, json);
@@ -353,7 +446,7 @@ function updatePublicChange(id, fields, hidden = false) {
 function editPublicSong(old, values) {
   const id = originalKey(old);
   const original = originals.get(id);
-  if (!original) throw Error("曲IDを確認してください");
+  if (!original) throw Error("元の公開曲を確認してください");
   const fields = {};
   for (const [c, v] of Object.entries(values)) {
     const value = v.trim();
@@ -363,18 +456,10 @@ function editPublicSong(old, values) {
     end = seconds(values.終了秒);
   if (Number.isNaN(start) || Number.isNaN(end) || (end !== null && end <= (start ?? 0)))
     throw Error("再生区間が不正です");
-  const next = key({ ...original, ...fields });
-  if (
-    (next !== id && originals.has(next)) ||
-    personalSongs.some((r) => key(r) === next) ||
-    publicSongs.some((r) => r !== old && key(r) === next)
-  )
-    throw Error("同じ曲IDと動画の組み合わせが登録されています");
   updatePublicChange(id, fields);
 }
 function mergePersonal() {
-  const ids = new Set([...catalog, ...publicSongs].map(key));
-  songs = [...publicSongs, ...personalSongs.filter((r) => !ids.has(key(r))), ...demoSongs];
+  songs = [...publicSongs, ...personalSongs, ...demoSongs];
   indexSongs();
 }
 function indexSongs() {
@@ -384,13 +469,6 @@ function indexSongs() {
     const ref = key(r);
     uniqueEntry(lookup, ref, r);
     uniqueEntry(aliasesByKey, legacyKey(r), ref);
-    if (songId(r)) uniqueEntry(aliasesByKey, "id:" + songId(r), ref);
-  }
-  // 非表示の曲も旧IDの照合対象に含め、別の動画に結びつけない。
-  for (const [id, change] of publicChanges) {
-    const r = originals.get(id);
-    if (r && change.hidden)
-      uniqueEntry(aliasesByKey, "id:" + songId(r), key({ ...r, ...change.fields }));
   }
 }
 function validatePersonal(r) {
@@ -402,9 +480,6 @@ function validatePersonal(r) {
     a[c] = String(v).trim();
     if (a[c].length > 4096) throw Error(c + "が長すぎます");
   }
-  // Excel からの曲IDは数字だけのものや独自の文字列も保持する。
-  if (!a.曲ID || /^demo-/i.test(a.曲ID) || /[\x00-\x1f]/.test(a.曲ID))
-    throw Error("曲IDが空か、予約された形式です");
   if (!a["曲名"]) throw Error("曲名を入力してください");
   if (!/^https:\/\//i.test(a["動画URL"]) || !vid(a["動画URL"]))
     throw Error("有効なYouTube HTTPS URLを入力してください");
@@ -417,42 +492,39 @@ function validatePersonal(r) {
 }
 function validatePersonalList(a) {
   if (!Array.isArray(a)) throw Error("曲一覧が不正");
-  let rows = a.map(validatePersonal);
-  if (new Set(rows.map(key)).size !== rows.length) throw Error("曲IDと動画の組み合わせが重複しています");
-  return rows;
+  return checkVideos(a.map(validatePersonal));
 }
 function initPersonal() {
   try {
-    personalSongs = validatePersonalList(JSON.parse(localStorage.getItem(personalStorage) || "[]"));
+    const raw = localStorage.getItem(personalStorage);
+    const saved = JSON.parse(raw || "[]");
+    rememberRefs(saved);
+    personalSongs = migrateStored(personalStorage, raw, saved.map(validatePersonal), publicVideoIds());
   } catch (e) {
     personalBlocked = true;
     personalMessage("個人データ読込失敗：" + e.message + "（元データは保持）");
   }
-  mergePersonal();
 }
-function newPersonalId(extra = []) {
-  let id;
-  do {
-    id =
-      "K" +
-      Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => String(n).padStart(10, "0")).join(
-        "",
-      );
-  } while (
-    [...songs, ...extra].some((r) => songId(r) === id) ||
-    customTabs.some((t) => t.entries.some((e) => e.ref === "id:" + id || e.ref.startsWith(id + "-")))
-  );
-  return id;
+function ensurePersonalData() {
+  if (personalBlocked || changesBlocked)
+    throw Error("個人データを読み込めません。保存設定を確認してください。");
+  checkChangesStorage();
+  const saved = validatePersonalList(JSON.parse(localStorage.getItem(personalStorage) || "[]"));
+  if (JSON.stringify(saved) !== JSON.stringify(personalSongs))
+    throw Error("別の画面で個人曲が更新されました。再読み込みしてください。");
 }
+
 function personalCommit(a, replacements) {
   if (personalBlocked) {
     personalMessage("保存できません。既存データの確認が必要です");
     return false;
   }
   try {
+    ensurePersonalData();
+    checkVideos(a, publicVideoIds());
     localStorage.setItem(personalStorage, JSON.stringify(a));
   } catch (e) {
-    personalMessage("保存失敗：容量・保存設定を確認してください");
+    personalMessage(e.name === "Error" ? e.message : "保存失敗：容量・保存設定を確認してください");
     return false;
   }
   personalSongs = a;
@@ -487,7 +559,7 @@ function personalEdit(old = null) {
   if (editingPublic)
     d.append(el("small", "変更はこのブラウザだけに保存されます。公開曲の元データは変わりません。"));
   let fields = {};
-  for (let c of cols.filter((c) => c !== "曲ID")) {
+  for (const c of cols) {
     let l = el("label", c),
       i = el("input");
     i.value = old?.[c] ?? "";
@@ -564,12 +636,9 @@ function personalEdit(old = null) {
           personalMessage("このブラウザに保存しました");
           return;
         }
-        let r = validatePersonal({
-          ...values,
-          曲ID: old ? songId(old) : newPersonalId(),
-        });
-        if (originals.has(key(r)) || songs.some((p) => p !== old && key(p) === key(r)))
-          throw Error("同じ曲IDと動画の組み合わせが登録されています");
+        const r = validatePersonal(values);
+        if (publicVideoIds().has(key(r)) || personalSongs.some((p) => p !== old && key(p) === key(r)))
+          throw Error(duplicateVideo);
         if (
           personalCommit(
             old ? personalSongs.map((p) => (p === old ? r : p)) : [...personalSongs, r],
@@ -606,31 +675,17 @@ function readBackupState() {
     throw Error("タブが別の画面で変更されました。再読み込みしてください。");
   return { rows, lists };
 }
-function mergeBackup(rows, lists, data) {
-  let merged = [...rows],
+function mergeBackup(rows, lists, data, changes, legacy) {
+  const merged = [...rows],
     out = lists.slice(),
-    map = new Map(),
-    reserved = new Set([...rows, ...data.songs, ...catalog].map(songId));
-  for (let p of [...lists, ...data.playlists])
-    for (let k of p.keys) if (k.startsWith("id:")) reserved.add(k.slice(3));
-  const legacy = new Map();
-  for (let r of data.songs) {
-    const ref = key(r);
-    const old = merged.find((p) => key(p) === ref);
-    uniqueEntry(legacy, "id:" + songId(r), ref);
-    if (old && JSON.stringify(old) === JSON.stringify(r)) continue;
-    if (old || originals.has(ref) || lists.some((p) => p.keys.includes(ref))) {
-      let fresh;
-      do {
-        fresh = newPersonalId(merged);
-      } while (reserved.has(fresh));
-      reserved.add(fresh);
-      r = { ...r, 曲ID: fresh };
-    }
-    map.set(ref, key(r));
-    merged.push(r);
+    map = new Map();
+  const reserved = publicVideoIds(changes);
+  checkVideos(rows, reserved);
+  const known = new Set([...reserved, ...rows.map(key)]);
+  for (const r of data.songs) {
+    if (!known.has(key(r))) merged.push(r);
   }
-  for (const [alias, ref] of legacy) if (ref) map.set(alias, map.get(ref) ?? ref);
+  for (const [alias, ref] of legacy) if (ref) map.set("id:" + alias, ref);
   for (let p of data.playlists) {
     let keys = p.keys.map((k) => map.get(k) ?? migrateKey(k)),
       name = p.name;
@@ -700,6 +755,8 @@ if ($("personalFile"))
       refreshPrefs();
       if (!["gameSongPlayer.personal.v1", "gameSongPlayer.backup.v2"].includes(data.format))
         throw Error("バックアップ形式が不正");
+      const legacy = new Map();
+      rememberRefs(data.songs, legacy);
       data.songs = validatePersonalList(data.songs);
       const incoming = parseChanges(data.publicChanges ?? []);
       const changes = new Map([...incoming, ...publicChanges]);
@@ -711,20 +768,21 @@ if ($("personalFile"))
         if (data.preferences.favorites.length)
           data.playlists.push({ name: "お気に入り", keys: data.preferences.favorites });
       }
+      const { rows, lists } = readBackupState();
+      const result = mergeBackup(rows, lists, data, changes, legacy);
+      const newCount = result.rows.length - rows.length;
       if (
         !confirm(
           "個人追加曲 " +
-            data.songs.length +
+            newCount +
             "曲・タブ " +
             data.playlists.length +
             "件・公開曲の設定 " +
             added +
-            "件を追加復元しますか？（既存データは保持）",
+            "件を追加復元しますか？（登録済みの動画は既存データを保持）",
         )
       )
         return;
-      let { rows, lists } = readBackupState(),
-        result = mergeBackup(rows, lists, data);
       const writes = [
         [personalStorage, JSON.stringify(result.rows)],
         [plStorage, JSON.stringify(result.lists)],
