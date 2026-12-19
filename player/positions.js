@@ -17,6 +17,41 @@ function reorderSelected(list, selected, mode) {
   return a;
 }
 
+// 表示項目とタブの移動には同じ選択・境界判定を使う。
+function moveControls(noun, selected, items, draw, move) {
+  const up = ib("up", "選択した" + noun + "を上へ", () => move("up"));
+  const down = ib("down", "選択した" + noun + "を下へ", () => move("down"));
+  const clear = btn("選択解除", () => {
+    selected.clear();
+    draw();
+  });
+  const tools = div("row columnMoves", up, down, clear);
+  function update() {
+    const order = items();
+    const canMove = (delta) =>
+      order.some(
+        (item, i) =>
+          selected.has(item) && order[i + delta] !== undefined && !selected.has(order[i + delta]),
+      );
+    up.disabled = !canMove(-1);
+    down.disabled = !canMove(1);
+    clear.disabled = !selected.size;
+  }
+  function checkbox(item, name) {
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = selected.has(item);
+    box.setAttribute("aria-label", name + "を選択");
+    box.onchange = () => {
+      if (box.checked) selected.add(item);
+      else selected.delete(item);
+      update();
+    };
+    return box;
+  }
+  return { tools, update, checkbox };
+}
+
 let moving = false;
 let dragged = null;
 function stopMoving() {

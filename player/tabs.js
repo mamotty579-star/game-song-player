@@ -1,4 +1,4 @@
-// タブは曲そのものを複製せず、曲IDの並びを保存する。重複する行は別々の項目として扱う。
+// タブは曲そのものを複製せず、内部IDの並びを保存する。重複する行は別々の項目として扱う。
 let customTabs = [];
 let tabsSnapshot;
 const mode = management ? "admin" : "public";
@@ -296,24 +296,28 @@ $("newTab").onclick = () => nameDialog();
 $("manageTabs").onclick = () => {
   const d = modal("タブの管理");
   const rows = div("manageRows");
+  const selected = new Set();
+  const controls = moveControls("タブ", selected, () => customTabs, draw, move);
   d.append(
     el(
       "p",
-      "矢印やタブ名のドラッグで並べ替えられます。曲の＋を長押し、または右クリックすると複数の追加先を選べます。",
+      "移動したいタブを選んで矢印で並べ替えます。ライブラリではタブ名をドラッグしても移動できます。",
     ),
+    div("row columnToolbar", controls.tools),
     rows,
   );
+  function move(direction) {
+    if (!commitTabs(reorderSelected(customTabs, selected, direction))) return;
+    drawTabs();
+    draw();
+    const active = customTabs.filter((t) => selected.has(t));
+    const edge = direction === "up" ? active[0] : active.at(-1);
+    revealTab(edge.id);
+    rows.children[customTabs.indexOf(edge)].scrollIntoView({ block: "nearest" });
+  }
   function draw() {
     rows.replaceChildren();
-    customTabs.forEach((t, i) => {
-      const move = (delta) => {
-        reorderTabs(t.id, i + delta);
-        draw();
-      };
-      const up = ib("up", t.name + "を前へ", () => move(-1)),
-        down = ib("down", t.name + "を後ろへ", () => move(1));
-      up.disabled = !i;
-      down.disabled = i === customTabs.length - 1;
+    customTabs.forEach((t) => {
       const rename = ib("edit", t.name + "の名前を変更", () => {
         d.close();
         nameDialog(t);
@@ -330,6 +334,7 @@ $("manageTabs").onclick = () => {
         )
           return;
         if (!commitTabs(customTabs.filter((v) => v !== t))) return;
+        selected.delete(t);
         if (sequence?.source === t.id) {
           sequence.follow = false;
           sequence.source = null;
@@ -342,8 +347,11 @@ $("manageTabs").onclick = () => {
         else draw();
       });
       const name = el("span", t.name + "（" + t.entries.length + "）");
-      rows.append(div("tabLine", name, up, down, rename, remove));
+      const label = el("label");
+      label.append(controls.checkbox(t, t.name), name);
+      rows.append(div("tabLine", label, rename, remove));
     });
+    controls.update();
   }
   draw();
 };
