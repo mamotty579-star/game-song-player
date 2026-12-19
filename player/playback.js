@@ -240,7 +240,6 @@ function updateDeck() {
   $("screen").hidden = isDemo(r);
   $("video").hidden = !(current && !current.demo && active);
   $("progress").hidden = !current?.demo;
-  $("addNow").hidden = !r;
   mark($("start"), isPlaying() ? "pause" : "play", isPlaying() ? "一時停止" : "再生");
   $("repeat").setAttribute("aria-pressed", repeat > 0);
   $("repeat").dataset.mode = repeat;

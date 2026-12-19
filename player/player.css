@@ -292,10 +292,6 @@ aside {
   max-width: 100%;
   vertical-align: top;
 }
-#addNow svg {
-  width: 23px;
-  height: 23px;
-}
 #transport {
   justify-content: space-evenly;
   margin: 10px 0 14px;
@@ -956,9 +952,6 @@ dialog:has(.settings) {
   #credits {
     font-size: 12px;
   }
-  #addNow {
-    padding: 5px;
-  }
   #library {
     padding: 10px 12px;
   }
@@ -1452,15 +1445,11 @@ body:not([data-admin]) #importDialog .row {
   color: var(--accent);
   white-space: nowrap;
 }
-#addNow,
 .addTrack,
 #addall {
   -webkit-touch-callout: none;
   user-select: none;
   touch-action: manipulation;
-}
-#addNow {
-  color: var(--accent);
 }
 .tabDialog input:not([type="checkbox"]) {
   width: 100%;
