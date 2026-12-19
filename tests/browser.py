@@ -267,6 +267,8 @@ with sync_playwright() as pw:
                                動画URL='https://youtu.be/abcdefghijk') for i in range(4,0,-1)])
         if page:
             open_admin(p)
+        assert p.is_visible('#credits') and not p.locator('#addNow, .caption > button').count()
+        assert p.locator('#rows .addTrack').count()==4 and p.is_visible('#addall')
         assert names()==["すべて"] and not p.locator(".star, #favoriteFilter, #brands, #works, #queueTab, #playlistTab").count()
         p.evaluate("""() => {
           localStorage.removeItem(plStorage);

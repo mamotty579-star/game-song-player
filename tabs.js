@@ -491,8 +491,3 @@ bindAdd($("addall"), () => {
   render();
   return tabSongs;
 });
-bindAdd($("addNow"), () => {
-  const { entries, cursor } = playbackOrder();
-  const song = current?.r || entries[Math.max(0, cursor)]?.song;
-  return song ? [song] : [];
-});

@@ -17,9 +17,9 @@
     "library.js?v=27",
     "excel.js?v=26",
     "admin.js?v=26",
-    "tabs.js?v=26",
+    "tabs.js?v=28",
     "positions.js?v=26",
-    "playback.js?v=27",
+    "playback.js?v=28",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
@@ -75,6 +75,8 @@
   async function mount(markup) {
     const page = document.createElement("template");
     page.innerHTML = markup;
+    // 保存済みの管理画面テンプレートに残る旧ボタンを挿入前に除く。
+    page.content.querySelector("#addNow")?.remove();
     document.body.replaceChildren(page.content);
     document.body.dataset.admin = "";
     document.title = "ゲームソング管理画面";
