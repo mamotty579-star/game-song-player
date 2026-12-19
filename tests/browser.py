@@ -144,13 +144,20 @@ with sync_playwright() as pw:
     p.fill('#auditKey','test-key-123')
     p.click('#auditRun')
     p.wait_for_function('!$("auditRun").disabled && $("auditStatus").textContent.includes("完了")')
-    p.locator('#auditRows tr').filter(has_text='曲1').get_by_text('公式チャンネルに登録',exact=True).click()
+    assert p.locator('#auditList th').all_text_contents()==['ブランド名','ゲーム名','曲名','判定','理由']
+    row=p.locator('#auditRows tr').filter(has_text='曲1')
+    assert row.locator('td').count()==5
+    assert row.locator('td').all_text_contents()[:3]==['会社A','ゲーム','曲1']
+    assert not p.locator('#auditRows td > button').count()
     cm=p.locator('#channelManager')
-    assert cm.locator('input').first.input_value()==channel
-    cm.locator('input').nth(2).fill('会社A')
-    cm.get_by_text('登録・更新',exact=True).click()
-    assert cm.locator('.reviewCard').count()==1
-    cm.locator('.close').click()
+    p.evaluate('() => {window.realConfirm=window.confirm; window.confirm=()=>{throw Error("unexpected confirmation")}}')
+    row.get_by_text('公式チャンネルに登録',exact=True).click()
+    assert not cm.count()
+    assert p.evaluate('JSON.parse(localStorage.getItem("gameSongPlayer.officialReview.v1")).channels')==[[channel,{"name":"同じ投稿者名","brand":"会社A"}]]
+    p.evaluate('() => {window.confirm=window.realConfirm}')
+    for width in [320,390,1280]:
+        p.set_viewport_size(dict(width=width,height=730))
+        assert p.locator('#auditList').evaluate('d=>d.scrollWidth<=d.clientWidth')
     assert '登録ブランドと不一致' in p.inner_text('#auditRows')
     assert '投稿元を取得できません' in p.inner_text('#auditRows')
     assert p.locator('#auditRows tr').filter(has_text='曲1').count()==0
@@ -196,6 +203,10 @@ with sync_playwright() as pw:
     p.click('#editform [type="submit"]')
     p.click('#publish')
     assert '曲3' not in review.inner_text()
+    p.evaluate('() => {window.realConfirm=window.confirm; window.confirm=()=>{throw Error("unexpected confirmation")}}')
+    review.locator('.reviewCard').filter(has_text='曲1').get_by_text('公式チャンネルに登録',exact=True).click()
+    assert not cm.count() and '曲1' not in review.inner_text()
+    p.evaluate('() => {window.confirm=window.realConfirm}')
     review.locator('.close').click()
     p.unroute('https://www.googleapis.com/youtube/v3/videos*')
     p.route('https://www.googleapis.com/youtube/v3/videos*',lambda route:route.fulfill(status=403,json={}))
