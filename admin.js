@@ -40,7 +40,7 @@ async function initAdmin() {
       localStorage.getItem(storage + ".videoConflicts") ||
       localStorage.getItem(storage + ".empty") === "true"
     ) {
-      statusMessage("このブラウザに保存した下書きを表示中");
+      statusMessage("");
     } else {
       try {
         songs = await loadCatalog();
@@ -166,7 +166,6 @@ function addAdminActions(dialog, r) {
     }),
   );
 }
-$("help").onclick = () => $("guide").showModal();
 $("loadpublic").onclick = async () => {
   const b = $("loadpublic");
   b.disabled = true;

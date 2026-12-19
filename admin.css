@@ -178,13 +178,8 @@
   border-radius: 50%;
   margin: 0 4px 0 3px;
 }
-.draftLine #help {
-  min-height: 34px;
-  padding: 6px;
-}
-#help svg {
-  height: 16px;
-  width: 16px;
+.draftLine:has(#status:empty) {
+  display: none;
 }
 #library .search {
   margin: 3px 0 7px;
@@ -275,10 +270,6 @@
   font: inherit;
   margin-right: 9px;
   cursor: pointer;
-}
-#guide code {
-  overflow-wrap: anywhere;
-  color: var(--accent);
 }
 #auditDialog {
   width: min(960px, 94vw);

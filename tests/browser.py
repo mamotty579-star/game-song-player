@@ -79,6 +79,7 @@ with sync_playwright() as pw:
     p.press('#adminPassword','Enter')
     p.wait_for_selector('#rows .song')
     assert '保存した曲' in p.inner_text('#rows')
+    assert not p.locator('#help').count() and not p.is_visible('.draftLine')
     assert p.evaluate('draftRead')
     assert admin_password not in p.evaluate('JSON.stringify([sessionStorage,localStorage])')
     p.reload()
@@ -976,6 +977,47 @@ with sync_playwright() as pw:
         assert p.evaluate('results[0].曲名==="編集済"')
         p.close()
     print("shared edits, filters and singer fallback passed")
+    # Fixed title. Existing settings can have it hidden, moved to the end, or selected alone.
+    for admin in (False, True):
+        tracks=[dict(曲名="Moon light", ゲーム名="長い作品名の折り返しを確認する", 歌手名="歌手",
+                     ブランド名="ブランド", 発売日="2025", 動画URL="https://youtu.be/dlS3qYYqcqw")]
+        p=create(1280,tracks)
+        if admin:
+            open_admin(p)
+            p.evaluate('localStorage.setItem(storage,JSON.stringify(songs))')
+        p.evaluate('''write(colKey, {order:[...base.filter(c=>c!=="歌手名"),"歌手名","曲名"],
+                  shown:["ブランド名","歌手名","ゲーム名","発売日"]})''')
+        p.reload()
+        wait_ready(p)
+        if admin:
+            assert not p.is_visible('.draftLine') and not p.locator('#help').count()
+            assert not p.inner_text('#status')
+            p.evaluate('statusMessage("テスト警告",true)')
+            assert p.is_visible('#status.error')
+            p.evaluate('statusMessage("")')
+        for width in [1280,768,390,320]:
+            p.set_viewport_size(dict(width=width,height=810))
+            assert p.evaluate('''()=>{
+                const title=$("credits").firstElementChild, row=document.querySelector("#rows .songTitle strong");
+                const font=e=>getComputedStyle(e);
+                return title.textContent==="Moon light" && title.textContent===row.textContent &&
+                  ["fontWeight","fontFamily","fontSize","color"].every(field=>font(title)[field]===font(row)[field]) &&
+                  parseFloat(font(title).fontSize)>parseFloat(font($("credits")).fontSize) &&
+                  Math.abs(title.getBoundingClientRect().left-$("credits").getBoundingClientRect().left)<1 &&
+                  $("credits").scrollWidth<=$("credits").clientWidth+1;
+            }''')
+        p.click('#settings')
+        assert not p.locator('.settings').get_by_label('曲名',exact=True).count()
+        p.get_by_text('画面の上',exact=True).click()
+        assert p.locator('.caption + #screen').count()==1
+        for box in p.locator('.columnList input:checked').all()[::-1]:
+            box.uncheck()
+        p.click('dialog[open] .close')
+        p.reload()
+        wait_ready(p)
+        assert p.inner_text('#credits')=='Moon light' and not p.locator('#rows .meta').count()
+        p.close()
+    print('fixed title, mobile styles, saved display choices and draft notice passed')
     # Shared column controls must never modify the visibility of the selected fields.
     for page in ['', 'admin.html']:
         p = create(320, [dict(曲ID="1", ゲーム名="作品", 曲名="曲", 楽曲区分="OP", 歌手名="歌手",
@@ -1006,7 +1048,8 @@ with sync_playwright() as pw:
         assert section.locator('input:enabled + input:disabled').count()==len(order)
         assert up.count()==down.count()==1 and up.is_disabled() and down.is_disabled()
         assert section.locator('input:enabled:checked').count()==0
-        section.get_by_label('曲名を選択', exact=True).check()
+        assert not section.get_by_label('曲名を選択', exact=True).count()
+        section.get_by_label(order[0]+'を選択', exact=True).check()
         assert up.is_disabled() and down.is_enabled()
         clear.click()
         section.get_by_label(order[-1]+'を選択', exact=True).check()
@@ -1021,13 +1064,13 @@ with sync_playwright() as pw:
         assert section.locator('input:enabled:checked').count()==3
         up.click()
         assert p.inner_text('#credits') == '曲　OP　歌手　2021　作品　会社'
-        assert p.evaluate('columns.order.slice(0,7)')==['曲名','楽曲区分','歌手名','発売日','ゲーム名','タグ','ブランド名']
+        assert p.evaluate('columns.order.slice(0,6)')==['楽曲区分','歌手名','発売日','ゲーム名','タグ','ブランド名']
         assert p.locator('#rows .meta').first.inner_text().index('歌手')<p.locator('#rows .meta').first.inner_text().index('作品')
         down.click()
         assert p.evaluate('columns')==initial
         up.click()
         up.click()
-        assert p.evaluate('columns.order.slice(0,7)')==['曲名','歌手名','発売日','楽曲区分','タグ','ゲーム名','ブランド名']
+        assert p.evaluate('columns.order.slice(0,6)')==['歌手名','発売日','楽曲区分','タグ','ゲーム名','ブランド名']
         assert section.locator('input:enabled:checked').count()==3
         settings_button('完了').click()
         assert not section.get_by_label('タグ',exact=True).is_checked()
@@ -1102,11 +1145,11 @@ with sync_playwright() as pw:
         p.click('dialog[open] .close')
         p.click('#settings')
         options.get_by_label('楽曲区分',exact=True).uncheck()
-        options.get_by_label('曲名',exact=True).uncheck()
+        assert not options.get_by_label('曲名',exact=True).count()
         p.click('dialog[open] .close')
         p.locator('#rows').get_by_role('button',name='作品A',exact=True).first.click()
         assert lists.all_text_contents()==table.all_text_contents()[::2]
-        assert not lists.locator('.category').count() and '曲A' not in lists.first.text_content()
+        assert not lists.locator('.category').count() and '曲A' in lists.first.text_content()
         p.click('dialog[open] .close')
         p.close()
     print('related values, tag boundaries, displayed fields, publication status and mobile dialog passed')
