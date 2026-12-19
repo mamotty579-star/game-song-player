@@ -26,7 +26,7 @@ async function readSongSheet(file) {
   const first = XLSX.utils.decode_range(sheet["!ref"]).s;
   const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
   const headers = (rows.shift() || []).map((value) => {
-    const name = String(value).trim();
+    const name = currentColumn(String(value).trim());
     return Object.hasOwn(aliases, name) ? aliases[name] : name;
   });
   // 新しい見出しを優先する。旧ファイルだけ「公開」を「再生」として扱う。

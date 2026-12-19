@@ -13,11 +13,11 @@
   const scripts = [
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
-    "library-data.js?v=34",
-    "library.js?v=35",
-    "excel.js?v=34",
+    "library-data.js?v=36",
+    "library.js?v=36",
+    "excel.js?v=36",
     "admin-review.js?v=34",
-    "admin.js?v=35",
+    "admin.js?v=36",
     "tabs.js?v=33",
     "positions.js?v=26",
     "playback.js?v=35",
@@ -75,7 +75,7 @@
   }
   async function mount(markup) {
     const page = document.createElement("template");
-    page.innerHTML = markup;
+    page.innerHTML = markup.replaceAll("関連ブランド", "関係ブランド");
     // 保存済みの管理画面テンプレートに残る旧ボタンを挿入前に除く。
     const root = page.content;
     for (const node of root.querySelectorAll("#addNow, #help, #guide")) node.remove();

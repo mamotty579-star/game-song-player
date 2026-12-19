@@ -1,5 +1,14 @@
 const videoColumns = ["公式区分", "映像種別"];
-const extraColumns = ["流通", "年齢", "媒体", "関連ブランド", ...videoColumns];
+const extraColumns = ["流通", "年齢", "媒体", "関係ブランド", ...videoColumns];
+// 旧ファイルと保存済みの編集内容を読み込む際に列名だけを移行する。
+const oldBrandColumn = "関連ブランド";
+const currentColumn = (name) => (name === oldBrandColumn ? "関係ブランド" : name);
+function migrateBrandColumn(row) {
+  if (!Object.hasOwn(row, oldBrandColumn)) return row;
+  const { [oldBrandColumn]: value, ...fields } = row;
+  if (!Object.hasOwn(fields, "関係ブランド")) fields.関係ブランド = value;
+  return fields;
+}
 const $ = (x) => document.getElementById(x),
   cols = [
     "発売日",
@@ -73,7 +82,9 @@ function migrateStored(name, raw, rows, reserved = new Set()) {
     }
   }
   const previous = localStorage.getItem(archive);
-  const conflicts = JSON.parse(previous || "[]").concat(skipped);
+  const conflicts = JSON.parse(previous || "[]")
+    .map(migrateBrandColumn)
+    .concat(skipped);
   const next = JSON.stringify(kept);
   if (raw !== null && next !== raw) {
     if (localStorage.getItem(name) !== raw) throw Error("別の画面でデータが変更されました。");
@@ -189,7 +200,7 @@ function normalizeDate(v, date1904 = false) {
 }
 function normalizeRows(a) {
   return a.map((r) => {
-    let copy = { ...r, 発売日: normalizeDate(r["発売日"]) };
+    let copy = { ...migrateBrandColumn(r), 発売日: normalizeDate(r["発売日"]) };
     if (!copy["楽曲区分"]) copy["楽曲区分"] = r["使用"] ?? "";
     if (!copy["ブランド名カナ"]) copy["ブランド名カナ"] = copy["ブランドカナ"] ?? "";
     delete copy["ブランドカナ"];
@@ -220,7 +231,7 @@ function searchKana(v) {
 }
 function matchesFilter(r, c, q) {
   if (!norm(q)) return true;
-  if (c === "ブランド名" && searchKana(r.関連ブランド).includes(searchKana(q))) return true;
+  if (c === "ブランド名" && searchKana(r.関係ブランド).includes(searchKana(q))) return true;
   if (kanaCols[c]) return [r[c], r[kanaCols[c]]].some((v) => searchKana(v).includes(searchKana(q)));
   return norm(r[c]).includes(norm(q)) || (c === "発売日" && norm(displayDate(r[c])).includes(norm(q)));
 }
@@ -341,7 +352,7 @@ function parseChanges(rows) {
     )
       throw Error("公開曲の設定が不正です");
     const fields = {};
-    for (const [c, value] of Object.entries(row.fields)) {
+    for (const [c, value] of Object.entries(migrateBrandColumn(row.fields))) {
       if (!cols.includes(c) || typeof value !== "string" || value.length > 4096)
         throw Error("公開曲の項目が不正です");
       fields[c] = value.trim();
@@ -370,7 +381,7 @@ function initPublicChanges() {
     const saved = JSON.parse(changesSnapshot ?? "[]");
     publicChanges = parseChanges(saved);
     publicVideoIds(publicChanges);
-    if (saved.some((row) => !publicChanges.has(row.id))) {
+    if (saved.some((row) => !publicChanges.has(row.id) || Object.hasOwn(row.fields, oldBrandColumn))) {
       const migrated = JSON.stringify([...publicChanges.values()]);
       checkChangesStorage();
       localStorage.setItem(changesStorage, migrated);
@@ -473,6 +484,7 @@ function indexSongs() {
 }
 function validatePersonal(r) {
   if (!r || typeof r !== "object" || Array.isArray(r)) throw Error("曲データ形式が不正");
+  r = migrateBrandColumn(r);
   let a = {};
   for (let c of cols) {
     let v = r[c] ?? (c === "ブランド名カナ" ? r["ブランドカナ"] : "") ?? "";
@@ -570,7 +582,7 @@ function personalEdit(old = null) {
     i.placeholder =
       {
         歌手名: "複数の場合は「 / 」で区切る",
-        関連ブランド: "複数の場合は「 / 」で区切る",
+        関係ブランド: "複数の場合は「 / 」で区切る",
         発売日: "yyyy/mm/dd、yyyy、空欄",
         楽曲区分: "OP、ED、挿入歌など",
         タグ: "泣き曲, フル など",
