@@ -304,6 +304,118 @@ with sync_playwright() as pw:
     assert p.is_enabled('#confirmPublish')
     p.close()
     print('Excel uploader lookup, per-row registration and manager save without confirmation passed')
+    # Full and legacy backups, and the dedicated channel workbook.
+    source=[dict(曲ID=str(i),曲名='曲'+str(i),ゲーム名='作品',ブランド名='会社A',
+                 動画URL='https://youtu.be/'+str(i)*11,公式区分='公式' if i<3 else '非公式') for i in [1,2,3]]
+    p=create(1280,source)
+    open_admin(p)
+    cid='UC'+'a'*22
+    cid2='UC'+'A'*22
+    def current_review():
+        return p.evaluate('JSON.parse(localStorage.getItem("gameSongPlayer.officialReview.v1"))')
+    p.evaluate("""id=>{
+        officialReview.record('11111111111',{channelId:id,channelTitle:'テスト公式'});
+        officialReview.record('22222222222',null);
+        officialReview.sync(songs);
+        $("auditKey").value="secret-key-fixture";
+    }""",cid)
+    p.click('#publish')
+    p.locator('#officialExport').get_by_text('公式チャンネルに登録',exact=True).click()
+    p.locator('#officialExport input').check()
+    p.locator('#officialExport').get_by_text('確認を保存').click()
+    p.click('#officialExport .close')
+    p.click('#dataMenu')
+    with p.expect_download() as backup:p.click('#adminBackup')
+    contents=backup.value.path().read_bytes()
+    saved=json.loads(contents)
+    assert saved['format']=='gameSongPlayer.admin.v2' and len(saved['songs'])==3
+    saved_review=saved['officialReview']
+    assert saved_review==current_review()
+    assert len(saved_review['channels'])==1 and len(saved_review['approvals'])==1 and len(saved_review['videos'])==2
+    assert b'secret-key-fixture' not in contents and admin_password.encode() not in contents
+    def manage_channels():
+        p.locator('#data').get_by_text('公式チャンネル管理',exact=True).click()
+        return p.locator('#channelManager')
+    cm=manage_channels()
+    with p.expect_download() as xl:cm.get_by_text('Excel出力',exact=True).click()
+    xlsx=xl.value.path().read_bytes()
+    sheet=p.evaluate("""buf=>{
+        const wb=XLSX.read(new Uint8Array(buf), {type:"array"});
+        return XLSX.utils.sheet_to_json(wb.Sheets["公式チャンネル"],{header:1,defval:""});
+    }""",list(xlsx))
+    assert sheet==[['チャンネルID','チャンネル名','ブランド名'],[cid,'テスト公式','会社A']]
+    p.close()
+    p=create(1280,[])
+    open_admin(p)
+    p.click('#dataMenu')
+    cm=manage_channels()
+    def input_channels(buf):
+        cm.locator('#channelFile').set_input_files(dict(name='公式チャンネル.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=buf))
+    def import_table(data):
+        buf=p.evaluate("""table=>{
+            const book=XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(table),'公式チャンネル');
+            return Array.from(new Uint8Array(XLSX.write(book,{bookType:'xlsx',type:'array'})));
+        }""",data)
+        input_channels(bytes(buf))
+    preview=p.locator('#channelPreview')
+    input_channels(xlsx)
+    preview.get_by_text('追加・更新',exact=True).click()
+    assert current_review()['channels']==saved_review['channels']
+    input_channels(xlsx)
+    cm.get_by_text('全1件が登録済み',exact=False).wait_for()
+    import_table(sheet+[sheet[1]])
+    cm.get_by_text('重複しています',exact=False).wait_for()
+    import_table(sheet+[['invalid','不正','']])
+    cm.get_by_text('不正です',exact=False).wait_for()
+    assert current_review()['channels']==saved_review['channels']
+    changes=[sheet[0],[cid,'改名',''],[cid2,'別チャンネル','会社B']]
+    import_table(changes)
+    preview.wait_for()
+    assert '全ブランド' in preview.inner_text() and '追加 1件' in preview.inner_text() and '更新 1件' in preview.inner_text()
+    preview.get_by_text('キャンセル').click()
+    assert current_review()['channels']==saved_review['channels']
+    import_table(changes)
+    preview.get_by_text('追加・更新').click()
+    assert current_review()['channels']==[[cid,dict(name='改名',brand='')],[cid2,dict(name='別チャンネル',brand='会社B')]]
+    input_channels(xlsx)
+    preview.get_by_text('追加・更新').click()
+    assert len(current_review()['channels'])==2
+    for width in [320,390,1280]:
+        p.set_viewport_size(dict(width=width,height=790))
+        assert cm.evaluate('d=>[d,d.querySelector(".reviewList")].every(e=>e.scrollWidth<=e.clientWidth)')
+    cm.locator('.close').click()
+    with p.expect_download() as no_tracks:p.click('#adminBackup')
+    assert len(json.loads(no_tracks.value.path().read_bytes())['officialReview']['channels'])==2
+    def restore_data(data,message):
+        p.evaluate('$("adminStatus").textContent=""')
+        p.set_input_files('#adminFile',dict(name='backup.json',mimeType='application/json',buffer=json.dumps(data).encode()))
+        p.wait_for_function('s=>$("adminStatus").textContent.includes(s)',arg=message)
+    restore_data(dict(format='gameSongPlayer.admin.v1',songs=source[:1]),"保持しました")
+    assert len(current_review()['channels'])==2 and p.evaluate('songs.length===1')
+    bad=dict(saved_review,channels=[saved_review['channels'][0]]*2)
+    restore_data(dict(saved,officialReview=bad),'不正')
+    assert len(current_review()['channels'])==2 and p.evaluate('songs.length===1')
+    p.evaluate("""()=>{window.writeStorage=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v){
+            if(k==="gameSongPlayer.officialReview.v1")throw new DOMException("full","QuotaExceededError");
+            return writeStorage.call(this,k,v);
+        }}""")
+    restore_data(saved,'保存に失敗')
+    p.evaluate("()=>{Storage.prototype.setItem=window.writeStorage}")
+    assert len(current_review()['channels'])==2 and p.evaluate('songs.length===1 && JSON.parse(localStorage.getItem(storage)).length===1')
+    restore_data(saved,'復元しました')
+    assert current_review()==saved_review
+    p.reload()
+    wait_ready(p)
+    assert current_review()==saved_review and p.evaluate('songs.length===3')
+    p.click('#publish')
+    assert p.is_enabled('#confirmPublish')
+    with p.expect_download() as published:p.click('#confirmPublish')
+    public_data=published.value.path().read_bytes()
+    assert len(json.loads(public_data))==2 and cid.encode() not in public_data and b'officialReview' not in public_data
+    p.close()
+    print('channel workbook, v2 recovery, v1 compatibility, rollback and public JSON isolation passed')
     # End official review
     # Real XLSX rows can omit the last cell. Only columns with a header may clear a stored value.
     for admin in (False, True):

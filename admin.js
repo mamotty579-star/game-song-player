@@ -61,22 +61,34 @@ async function initAdmin() {
   $("loadpublic").disabled = false;
   $("openImport").disabled = false;
 }
-function applyDraft(rows, message, replacements) {
+function applyDraft(rows, message, replacements, reviewState) {
   if (storageBlocked) throw Error("下書きを保存できません。ブラウザの保存設定を確認してください");
   const data = JSON.stringify(rows);
   if (localStorage.getItem(storage) !== lastSaved)
     throw Error("別の画面で下書きが更新されました。再読み込みしてください。");
   try {
     localStorage.setItem(storage, data);
-    lastSaved = data;
   } catch {
     throw Error("保存に失敗しました。ブラウザの空き容量をご確認ください");
   }
+  if (reviewState) {
+    try {
+      officialReview.restore(rows, reviewState);
+    } catch (error) {
+      // 照合結果を保存できなかったときは楽曲だけが置き換わるのを防ぐ。
+      if (lastSaved === null) localStorage.removeItem(storage);
+      else localStorage.setItem(storage, lastSaved);
+      throw error.name === "Error"
+        ? error
+        : Error("公式確認の保存に失敗しました。ブラウザの空き容量をご確認ください。");
+    }
+  }
+  lastSaved = data;
   try {
     localStorage.setItem(storage + ".empty", String(!rows.length));
   } catch {}
   songs = rows;
-  officialReview.sync(rows);
+  if (!reviewState) officialReview.sync(rows);
   indexSongs();
   syncSongs(replacements);
   render();
@@ -362,14 +374,32 @@ function downloadJson(data, name) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const adminFormat = "gameSongPlayer.admin.v1";
+const adminFormat = "gameSongPlayer.admin.v2";
+const legacyAdminFormat = "gameSongPlayer.admin.v1";
+const backupHelp = el(
+  "p",
+  "バックアップには下書き全曲、公式チャンネル、動画の照合結果と個別確認を含みます。APIキーは保存しません。",
+);
+$("data").append(backupHelp, div("reviewLinks", officialReview.manageButton()));
 $("adminBackup").onclick = () => {
-  if (!songs.length) {
-    $("adminStatus").textContent = "バックアップする曲がありません。";
-    return;
+  try {
+    if (storageBlocked || localStorage.getItem(storage) !== lastSaved)
+      throw Error("下書きを確認できません。再読み込みしてください。");
+    const review = officialReview.backup(songs);
+    if (!songs.length && !review.channels.length) throw Error("バックアップするデータがありません。");
+    downloadJson(
+      { format: adminFormat, songs, officialReview: review },
+      "game-song-player-admin-backup.json",
+    );
+    $("adminStatus").textContent =
+      "下書き " +
+      songs.length +
+      "曲、公式チャンネル " +
+      review.channels.length +
+      "件と動画の確認結果を出力しました。";
+  } catch (error) {
+    $("adminStatus").textContent = error.message;
   }
-  downloadJson({ format: adminFormat, songs }, "game-song-player-admin-backup.json");
-  $("adminStatus").textContent = songs.length + "曲の下書きを出力しました。";
 };
 $("adminRestore").onclick = () => $("adminFile").click();
 $("adminFile").onchange = async () => {
@@ -379,9 +409,12 @@ $("adminFile").onchange = async () => {
   $("adminStatus").textContent = "";
   try {
     const data = JSON.parse(await file.text());
-    if (data?.format !== adminFormat) throw Error("管理画面で保存したバックアップを選んでください。");
+    const legacy = data?.format === legacyAdminFormat;
+    if (!legacy && data?.format !== adminFormat)
+      throw Error("管理画面で保存したバックアップを選んでください。");
     const rows = auditDraft(data.songs);
-    if (!rows.length) throw Error("復元する曲がありません。");
+    const reviewState = legacy ? null : officialReview.readBackup(data.officialReview);
+    if (!rows.length && !reviewState?.channels.size) throw Error("復元するデータがありません。");
     if (
       rows.some(
         (r) =>
@@ -401,13 +434,24 @@ $("adminFile").onchange = async () => {
           rows.length +
           "曲（JSON出力対象外 " +
           rows.filter((r) => !isOfficial(r)).length +
-          "曲を含む）で置き換えますか？ この操作は元に戻せません。",
+          "曲を含む）で置き換えますか？\n" +
+          (legacy
+            ? "旧形式のため、現在の公式チャンネル登録は保持します。"
+            : "公式チャンネルも " +
+              reviewState.channels.size +
+              "件に置き換え、動画の照合結果と個別確認を復元します。") +
+          "\nこの操作は元に戻せません。",
       )
     )
       return;
-    applyDraft(rows, rows.length + "曲を復元しました");
+    applyDraft(rows, rows.length + "曲を復元しました", undefined, reviewState);
     resetLibrary();
-    $("adminStatus").textContent = rows.length + "曲を復元しました。";
+    $("adminStatus").textContent =
+      rows.length +
+      "曲を復元しました。" +
+      (legacy
+        ? "公式チャンネル登録は保持しました。"
+        : "公式チャンネル " + reviewState.channels.size + "件と動画の確認結果を復元しました。");
   } catch (error) {
     $("adminStatus").textContent =
       error instanceof SyntaxError ? "JSONファイルを読み込めません。" : error.message;

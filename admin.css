@@ -724,3 +724,41 @@ dialog.reviewPanel[open] {
 #officialChanges .reviewSong > .reviewChannel {
   max-width: 100%;
 }
+#channelManager .channelToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+#channelManager .channelToolbar h3 {
+  margin: 0;
+}
+.channelToolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--soft);
+  white-space: nowrap;
+}
+.channelToolbar svg {
+  width: 16px;
+  height: 16px;
+}
+#channelManager [role="status"]:empty {
+  display: none;
+}
+#channelManager [role="status"] {
+  color: var(--text);
+}
+#channelPreview a {
+  overflow-wrap: anywhere;
+}
+#channelPreview .reviewCard {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+@media (max-width: 620px) {
+  #channelPreview .reviewCard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

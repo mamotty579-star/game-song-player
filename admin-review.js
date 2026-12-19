@@ -18,14 +18,75 @@ const officialReview = (() => {
     videos.clear();
     approvals.clear();
   }
+  function snapshot() {
+    return { channels: [...channels], videos: [...videos], approvals: [...approvals] };
+  }
+  function backup(rows) {
+    if (localStorage.getItem(store) !== saved)
+      throw Error("公式確認が更新されました。再読み込みしてください。");
+    const ids = new Set(rows.map((r) => vid(r.動画URL)));
+    const checked = new Set(rows.filter((r) => inspect(r).checked).map(key));
+    return {
+      channels: [...channels],
+      videos: [...videos].filter(([id]) => ids.has(id)),
+      approvals: [...approvals].filter(([ref]) => checked.has(ref)),
+    };
+  }
+  // 外部ファイルの値をそのまま保存しない。重複や不正な照合データは復元前に検出する。
+  function readBackup(data) {
+    function entries(values, validate) {
+      const result = new Map();
+      const invalid = () => Error("公式チャンネルまたは動画の確認データが不正です。");
+      if (!Array.isArray(values)) throw invalid();
+      for (const pair of values) {
+        if (!Array.isArray(pair) || pair.length !== 2) throw invalid();
+        const [id, value] = pair;
+        if (typeof id !== "string" || !id || result.has(id) || !validate(id, value)) throw invalid();
+        result.set(id, value);
+      }
+      return result;
+    }
+    const text = (v) => typeof v === "string";
+    const fields = (v, names) =>
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      Object.keys(v).length === names.length &&
+      names.every((k) => text(v[k]));
+    return {
+      channels: entries(data?.channels, (id, v) => validChannel(id) && fields(v, ["name", "brand"])),
+      videos: entries(
+        data?.videos,
+        (id, v) =>
+          /^[\w-]{11}$/.test(id) &&
+          ((fields(v, ["id"]) && v.id === "") || (fields(v, ["id", "name"]) && validChannel(v.id))),
+      ),
+      approvals: entries(data?.approvals, (_, v) => {
+        if (!text(v)) return false;
+        try {
+          const a = JSON.parse(v);
+          return Array.isArray(a) && a.length === 4 && a.every(text);
+        } catch {
+          return false;
+        }
+      }),
+    };
+  }
+  function restore(rows, state) {
+    const previous = { channels, videos, approvals };
+    try {
+      ({ channels, videos, approvals } = state);
+      prune(rows);
+      persist();
+    } catch (error) {
+      ({ channels, videos, approvals } = previous);
+      throw error;
+    }
+  }
   function persist() {
     if (localStorage.getItem(store) !== saved)
       throw Error("別の画面で公式確認が更新されました。再読み込みしてください。");
-    const next = JSON.stringify({
-      channels: [...channels],
-      videos: [...videos],
-      approvals: [...approvals],
-    });
+    const next = JSON.stringify(snapshot());
     localStorage.setItem(store, next);
     saved = next;
   }
@@ -135,13 +196,20 @@ const officialReview = (() => {
     return { label, input };
   }
   function saveChannel(value, next) {
+    return saveChannels(new Map([[value, next]]));
+  }
+  function saveChannels(updates) {
     const previous = channels;
     channels = new Map(channels);
-    if (next) channels.set(value, next);
-    else channels.delete(value);
+    const changed = new Set();
+    for (const [id, next] of updates) {
+      if (next?.brand !== previous.get(id)?.brand) changed.add(id);
+      if (next) channels.set(id, next);
+      else channels.delete(id);
+    }
     const oldApprovals = approvals;
     approvals = new Map(approvals);
-    for (const r of songs) if (videos.get(vid(r.動画URL))?.id === value) approvals.delete(key(r));
+    for (const r of songs) if (changed.has(videos.get(vid(r.動画URL))?.id)) approvals.delete(key(r));
     try {
       persist();
     } catch (e) {
@@ -151,6 +219,140 @@ const officialReview = (() => {
       return false;
     }
     return true;
+  }
+  const channelHeaders = ["チャンネルID", "チャンネル名", "ブランド名"];
+  function exportChannels() {
+    if (!window.XLSX) return alert("Excelライブラリを読み込めませんでした。");
+    const book = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([
+      channelHeaders,
+      ...Array.from(channels, ([id, info]) => [id, info.name, info.brand]),
+    ]);
+    sheet["!cols"] = [{ wch: 32 }, { wch: 40 }, { wch: 30 }];
+    sheet["!autofilter"] = { ref: sheet["!ref"] };
+    XLSX.utils.book_append_sheet(book, sheet, "公式チャンネル");
+    XLSX.writeFile(book, "official_channels.xlsx");
+  }
+  async function readChannels(file) {
+    if (!window.XLSX) throw Error("Excelライブラリを読み込めませんでした。");
+    const book = await readWorkbook(file);
+    const sheet = book.Sheets["公式チャンネル"] ?? book.Sheets[book.SheetNames[0]];
+    if (!sheet?.["!ref"]) throw Error("チャンネル一覧がありません。");
+    const start = XLSX.utils.decode_range(sheet["!ref"]).s;
+    const data = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false, blankrows: true });
+    const headers = (data.shift() || [])
+      .map((x) => String(x).trim())
+      .map((h) => (h === "表示名" ? "チャンネル名" : h));
+    const indexes = channelHeaders.map((h) => {
+      const i = headers.indexOf(h);
+      if (i < 0 || i !== headers.lastIndexOf(h))
+        throw Error(
+          "「" + h + "」列が未設定または重複しています。専用のExcel出力で見出しを確認してください。",
+        );
+      return i;
+    });
+    const records = new Map();
+    for (const [i, row] of data.entries()) {
+      const rowNumber = start.r + i + 2;
+      const [id, name, brand] = indexes.map((j) => {
+        const cell = sheet[XLSX.utils.encode_cell({ r: rowNumber - 1, c: start.c + j })];
+        if (cell?.f || cell?.t === "e")
+          throw Error(rowNumber + "行目に数式またはエラーがあります。値で入力してください。");
+        return String(row[j] ?? "").trim();
+      });
+      if (!id && !name && !brand) continue;
+      if (!validChannel(id))
+        throw Error(rowNumber + "行目のチャンネルIDが不正です。UCから始まる24文字で入力してください。");
+      if (records.has(id)) throw Error(rowNumber + "行目のチャンネルIDが重複しています。");
+      records.set(id, { name, brand });
+    }
+    if (!records.size) throw Error("取り込めるチャンネルがありません。");
+    return records;
+  }
+  function channelExcel(manager, refresh) {
+    const file = el("input");
+    file.type = "file";
+    file.id = "channelFile";
+    file.accept = ".xlsx,.xls,.csv";
+    file.hidden = true;
+    const input = btn("Excel入力", () => file.click());
+    const output = btn("Excel出力", exportChannels);
+    input.prepend(icon("download"));
+    output.prepend(icon("upload"));
+    const status = el("small");
+    status.setAttribute("role", "status");
+    file.onchange = async () => {
+      const source = file.files[0];
+      if (!source) return;
+      file.value = "";
+      input.disabled = true;
+      status.textContent = "読み込み中…";
+      try {
+        const records = await readChannels(source);
+        if (!manager.open) return;
+        const updates = new Map();
+        const list = div("reviewList");
+        let added = 0;
+        for (const [id, next] of records) {
+          const old = channels.get(id);
+          if (old && old.name === next.name && old.brand === next.brand) continue;
+          updates.set(id, next);
+          if (!old) added++;
+          const scope = next.brand || "全ブランド";
+          const change = old ? (old.brand || "全ブランド") + " → " + scope : scope;
+          const name =
+            old && old.name !== next.name
+              ? (old.name || "表示名なし") + " → " + (next.name || "表示名なし")
+              : next.name || "表示名なし";
+          const label = el("strong", change);
+          if (!next.brand) label.className = "reviewWarning";
+          list.append(
+            div(
+              "reviewCard",
+              div("reviewSong", el("strong", name), channelLink({ id })),
+              div("reviewSong", el("small", old ? "更新" : "追加"), label),
+            ),
+          );
+        }
+        status.textContent = "";
+        if (!updates.size) {
+          status.textContent = "全" + records.size + "件が登録済みです。変更はありません。";
+          return;
+        }
+        const preview = panel("公式チャンネルのExcel入力", "channelPreview");
+        const summary =
+          "追加 " +
+          added +
+          "件　更新 " +
+          (updates.size - added) +
+          "件　変更なし " +
+          (records.size - updates.size) +
+          "件";
+        preview.append(
+          el("strong", summary),
+          el(
+            "p",
+            "チャンネルIDが同じ行は空欄も含めて更新します。ブランド名が空欄の場合は全ブランドが対象です。ファイルにない登録は残ります。",
+          ),
+          list,
+          div(
+            "reviewFooter",
+            btn("キャンセル", () => preview.close()),
+            primary("追加・更新", () => {
+              if (!saveChannels(updates)) return;
+              preview.close();
+              refresh();
+              status.textContent = summary + "　保存しました。";
+            }),
+          ),
+        );
+      } catch (e) {
+        status.textContent = e.message || "チャンネル一覧を読み込めませんでした。";
+      } finally {
+        input.disabled = false;
+      }
+    };
+    return { tools: div("reviewLinks", input, output, file), status };
   }
   function manage(refresh, video, suggestedBrand = "") {
     const d = panel("公式チャンネル管理", "channelManager");
@@ -162,6 +364,11 @@ const officialReview = (() => {
     error.setAttribute("role", "alert");
     const list = div("reviewList");
     const count = el("h3");
+    const excel = channelExcel(d, () => {
+      fill("", "", "");
+      draw();
+      refresh();
+    });
     const preview = div("reviewLinks");
     const form = el("form");
     function channelId() {
@@ -247,7 +454,8 @@ const officialReview = (() => {
         "公式サイト等で投稿元を確認してから登録してください。ブランド名を指定すると完全一致の曲だけを自動確認します。このブラウザに保存します。",
       ),
       form,
-      count,
+      div("channelToolbar", count, excel.tools),
+      excel.status,
       list,
       div(
         "reviewFooter",
@@ -256,7 +464,7 @@ const officialReview = (() => {
     );
     draw();
   }
-  function manageButton(refresh) {
+  function manageButton(refresh = () => {}) {
     const button = btn("公式チャンネル管理", () => manage(refresh));
     button.type = "button";
     return button;
@@ -539,5 +747,17 @@ const officialReview = (() => {
     );
     draw();
   }
-  return { inspect, record, sync, manageButton, channelInfo, changes, review, fetchVideos };
+  return {
+    inspect,
+    record,
+    sync,
+    manageButton,
+    channelInfo,
+    changes,
+    review,
+    fetchVideos,
+    backup,
+    readBackup,
+    restore,
+  };
 })();
