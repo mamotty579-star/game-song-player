@@ -134,6 +134,24 @@ const officialReview = (() => {
     label.append(input);
     return { label, input };
   }
+  function saveChannel(value, next) {
+    const previous = channels;
+    channels = new Map(channels);
+    if (next) channels.set(value, next);
+    else channels.delete(value);
+    const oldApprovals = approvals;
+    approvals = new Map(approvals);
+    for (const r of songs) if (videos.get(vid(r.動画URL))?.id === value) approvals.delete(key(r));
+    try {
+      persist();
+    } catch (e) {
+      channels = previous;
+      approvals = oldApprovals;
+      reportError(e);
+      return false;
+    }
+    return true;
+  }
   function manage(refresh, video, suggestedBrand = "") {
     const d = panel("公式チャンネル管理", "channelManager");
     const id = field("チャンネルID またはチャンネルURL", "UC… または youtube.com/channel/UC…");
@@ -170,21 +188,7 @@ const officialReview = (() => {
     }
     if (video) fill(video.id, video.name, suggestedBrand);
     function change(value, next) {
-      const previous = channels;
-      channels = new Map(channels);
-      if (next) channels.set(value, next);
-      else channels.delete(value);
-      const oldApprovals = approvals;
-      approvals = new Map(approvals);
-      for (const r of songs) if (videos.get(vid(r.動画URL))?.id === value) approvals.delete(key(r));
-      try {
-        persist();
-      } catch (e) {
-        channels = previous;
-        approvals = oldApprovals;
-        reportError(e);
-        return;
-      }
+      if (!saveChannel(value, next)) return;
       fill("", "", "");
       draw();
       refresh();
@@ -269,12 +273,16 @@ const officialReview = (() => {
     const box = div("reviewChannel");
     if (info.channel) {
       box.append(channelLink(info.video), el("small", info.channel));
-      if (isOfficial(r) && !info.trusted)
-        box.append(
-          btn(info.registration ? "登録内容を確認" : "公式チャンネルに登録", () =>
-            manage(refresh, info.video, info.registration?.brand ?? brand(r)),
-          ),
-        );
+      if (isOfficial(r) && !info.trusted) {
+        const button = info.registration
+          ? btn("登録内容を確認", () => manage(refresh, info.video, info.registration.brand))
+          : btn("公式チャンネルに登録", () => {
+              if (saveChannel(info.channel, { name: info.video.name, brand: brand(r) })) refresh();
+            });
+        button.type = "button";
+        if (!info.registration) button.title = (brand(r) || "全ブランド") + "の公式チャンネルとして登録";
+        box.append(button);
+      }
     }
     return box;
   }

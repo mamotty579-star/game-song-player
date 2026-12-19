@@ -478,6 +478,17 @@ $("publish").onclick = () => {
       reason: [...bad, ...warn].join(" / ") || "API上問題なし",
     };
   }
+  // 管理画面のテンプレートにある旧見出しも、結果と同じ列定義にそろえる。
+  const columns = [
+    ["ブランド名", (x) => x.r.ブランド名 ?? ""],
+    ["ゲーム名", (x) => x.r.ゲーム名],
+    ["曲名", (x) => x.r.曲名],
+    ["判定", (x) => x.state],
+    ["理由", (x) => x.reason],
+  ];
+  const labels = el("tr");
+  for (const [title] of columns) labels.append(el("th", title));
+  body.closest("table").createTHead().replaceChildren(labels);
   const manage = officialReview.manageButton(() => paint(total));
   const summary = el("span");
   const tools = div("reviewBar", manage, summary);
@@ -505,31 +516,13 @@ $("publish").onclick = () => {
     for (let x of report) {
       if (x.state === "問題なし" && !$("auditAll").checked) continue;
       let tr = el("tr");
-      for (let t of [songId(x.r), x.r["ゲーム名"], x.r["曲名"], x.state, x.reason])
-        tr.append(el("td", t));
+      for (const [, value] of columns) tr.append(el("td", value(x)));
       const reason = tr.lastElementChild;
       if (x.info.id) {
         const detail = officialReview.channelInfo(x.r, x.info, () => paint(total));
         if (controller) detail.querySelectorAll("button").forEach((b) => (b.disabled = true));
         reason.append(detail);
       }
-      let td = el("td");
-      let live = () => songs.find((r) => key(r) === key(x.r));
-      td.append(
-        btn("再生", () => {
-          let r = live();
-          if (!r) return alert("曲が見つかりません");
-          d.close();
-          single(r);
-        }),
-        btn("編集", () => {
-          let r = live();
-          if (!r) return alert("曲が見つかりません");
-          d.close();
-          edit(r);
-        }),
-      );
-      tr.append(td);
       body.append(tr);
     }
     $("auditExport").disabled = !results.length || !!controller;

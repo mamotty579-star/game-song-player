@@ -270,10 +270,10 @@
 #auditList :is(th, td) {
   padding: 8px;
   border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
 }
-#auditList td:last-child {
-  min-width: 128px;
-  color: var(--accent);
+#auditList :is(th, td):last-child {
+  width: 42%;
 }
 #auditList td:nth-child(4) {
   white-space: nowrap;
@@ -349,11 +349,9 @@
     width: 100%;
     font-weight: bold;
   }
-  #auditList td:nth-child(5) {
-    color: var(--muted);
-  }
   #auditList td:last-child {
     width: 100%;
+    color: var(--muted);
   }
 }
 @media (max-width: 510px) {
