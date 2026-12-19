@@ -91,25 +91,41 @@ function restorePlayback() {
   const list = getTab(saved.tab);
   const entry = list?.entries[saved.index];
   if (list) tab = list.id;
-  if (entry?.song && entry.ref === saved.ref && Number.isFinite(saved.pos))
+  if (entry?.song && entry.ref === migrateKey(saved.ref) && Number.isFinite(saved.pos))
     resumePoint = { entry, pos: saved.pos };
 }
 function playbackChanged(a, b) {
   return ["動画URL", "開始秒", "終了秒"].some((c) => String(a[c] ?? "") !== String(b[c] ?? ""));
 }
-function syncSongs() {
+// 旧形式の参照と、編集で差し替えた動画の参照を更新する。
+function syncSongs(replacements = new Map()) {
+  const remap = (k) => replacements.get(k) ?? migrateKey(k);
+  for (const [state, name, prop] of [
+    [manualOrders, manualKey, "all"],
+    [orders.all, orderKey, "keys"],
+  ]) {
+    const refs = state[prop];
+    if (!Array.isArray(refs)) continue;
+    const next = refs.map(remap);
+    if (next.some((k, i) => k !== refs[i])) {
+      state[prop] = next;
+      write(name, name === manualKey ? manualOrders : orders);
+    }
+  }
+  refreshPrefs(remap, true);
   let migrated = false;
   const entries = new Set(sequence?.entries || []);
   for (const list of customTabs) for (const e of list.entries) entries.add(e);
   for (const e of entries) {
-    const next = resolveKey(e.ref || (e.song && key(e.song)));
+    const ref = remap(e.ref || (e.song && key(e.song)));
+    const next = resolveKey(ref);
     if (!next || !e.song || playbackChanged(e.song, next)) {
       e.error = null;
       if (resumePoint?.entry === e) resumePoint = null;
     }
     e.song = next;
-    if (next && e.ref && e.ref !== key(next)) {
-      e.ref = key(next);
+    if (e.ref && e.ref !== ref) {
+      e.ref = ref;
       migrated = true;
     }
   }
@@ -590,6 +606,7 @@ async function init() {
   else await loadPublicLibrary();
   document.querySelector("main").inert = false;
   readTabs();
+  syncSongs();
   restorePlayback();
   initialized = true;
   setTab(tab);

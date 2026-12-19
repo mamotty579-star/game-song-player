@@ -61,7 +61,7 @@ async function initAdmin() {
   $("loadpublic").disabled = false;
   $("openImport").disabled = false;
 }
-function applyDraft(rows, message) {
+function applyDraft(rows, message, replacements) {
   if (storageBlocked) throw Error("下書きを保存できません。ブラウザの保存設定を確認してください");
   const data = JSON.stringify(rows);
   if (localStorage.getItem(storage) !== lastSaved)
@@ -77,7 +77,7 @@ function applyDraft(rows, message) {
   } catch {}
   songs = rows;
   indexSongs();
-  syncSongs();
+  syncSongs(replacements);
   render();
   statusMessage("下書きを保存しました ・ " + message);
 }
@@ -109,8 +109,8 @@ $("loadpublic").onclick = async () => {
     const published = await loadCatalog();
     if (!published.length) throw Error("読み込める公開曲がありません");
     const kept = songs.filter(isPrivate);
-    const ids = new Set(kept.map(songId));
-    const next = published.filter((r) => !ids.has(songId(r)));
+    const ids = new Set(kept.map(key));
+    const next = published.filter((r) => !ids.has(key(r)));
     if (
       songs.length &&
       !confirm(
@@ -139,7 +139,7 @@ const hints = {
   開始秒: "先頭から",
   終了秒: "最後まで",
   動画URL: "https://youtu.be/…",
-  曲ID: "重複しないID",
+  曲ID: "曲IDと動画の組み合わせは重複不可",
 };
 let editing = null;
 function edit(r = null) {
@@ -219,8 +219,8 @@ $("editform").onsubmit = (e) => {
     };
     if (!r.ゲーム名 || !r.曲名 || !songId(r)) throw Error("ゲーム名・曲名・曲IDを入力してください");
     if (editing && songId(editing) && songId(editing) !== songId(r)) throw Error("曲IDは変更できません");
-    if (songs.some((x) => x !== editing && songId(x) === songId(r)))
-      throw Error("同じ曲IDが登録されています");
+    if (songs.some((x) => x !== editing && key(x) === key(r)))
+      throw Error("同じ曲IDと動画の組み合わせが登録されています");
     r.発売日 = normalizeDate(r.発売日);
     if (r.動画URL && !vid(r.動画URL)) throw Error("YouTubeの動画URLを確認してください");
     const a = seconds(r.開始秒),
@@ -230,6 +230,7 @@ $("editform").onsubmit = (e) => {
     applyDraft(
       editing ? songs.map((s) => (s === editing ? r : s)) : [r, ...songs],
       editing ? "曲情報を更新しました" : "1曲を追加しました",
+      editing && key(editing) !== key(r) ? new Map([[key(editing), key(r)]]) : undefined,
     );
     $("editor").close();
   } catch (error) {
@@ -257,16 +258,20 @@ $("import").onclick = async () => {
       updated = 0,
       skipped = 0,
       deleted = 0;
+    const match = sheetLookup(draft);
+    const replacements = new Map();
     const excluded = new Set();
     for (const [j, row] of a.entries()) {
       const flag = String(row[headers.indexOf("公開")] ?? "").trim();
       if (!flag || flag === "非公式") continue;
       const id = String(row[headers.indexOf("曲ID")] ?? "").trim();
       if (!id) throw Error(`${j + 2}行目：公開除外には曲IDが必要です`);
-      excluded.add(id);
+      const fields = fieldsAt(row);
+      if (fields.動画URL && !vid(fields.動画URL)) throw Error(`${j + 2}行目：動画URLが不正です`);
+      excluded.add(key(match(fields) ?? fields));
     }
     draft = draft.filter((r) => {
-      if (excluded.has(songId(r))) {
+      if (excluded.has(key(r))) {
         deleted++;
         return false;
       }
@@ -276,7 +281,10 @@ $("import").onclick = async () => {
       if (!row.some((x) => String(x ?? "").trim())) continue;
       const r = fieldsAt(row);
       const id = songId(r);
-      if (excluded.has(id) || (!r.動画URL && !id)) {
+      if (r.動画URL && !vid(r.動画URL)) throw Error(`${j + 2}行目：動画URLが不正です`);
+      let old = match(r);
+      const ref = key(old ?? r);
+      if (excluded.has(ref) || (!r.動画URL && !id)) {
         skipped++;
         continue;
       }
@@ -288,11 +296,8 @@ $("import").onclick = async () => {
         }
       }
       if (!id) throw Error(`${j + 2}行目：曲IDが空欄です`);
-      if (seen.has(id)) throw Error(`${j + 2}行目：曲ID重複 ${id}`);
-      seen.add(id);
-      let matches = draft.filter((x) => songId(x) === id);
-      if (matches.length > 1) throw Error("既存曲ID重複 " + id);
-      let old = matches[0];
+      if (seen.has(ref)) throw Error(`${j + 2}行目：曲IDと動画の組み合わせが重複しています ${id}`);
+      seen.add(ref);
       if (!old && r["ゲーム名"] && r["曲名"]) {
         let legacy = draft.filter((x) => !songId(x) && legacyKey(x) === legacyKey(r));
         if (legacy.length > 1) throw Error("旧データの照合が曖昧です：" + id);
@@ -309,6 +314,7 @@ $("import").onclick = async () => {
         throw Error(`${j + 2}行目：曲情報またはURLが不正です`);
       if (old) {
         if (Object.keys(merged).every((c) => String(merged[c] ?? "") === String(old[c] ?? ""))) continue;
+        if (key(old) !== key(merged)) replacements.set(key(old), key(merged));
         Object.assign(old, merged);
         updated++;
       } else {
@@ -324,6 +330,7 @@ $("import").onclick = async () => {
     applyDraft(
       draft,
       "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + " ／ 削除 " + deleted,
+      replacements,
     );
     $("importDialog").close();
     resetLibrary();
@@ -377,8 +384,8 @@ $("adminFile").onchange = async () => {
       )
     )
       throw Error("楽曲データの形式が正しくありません。");
-    const ids = rows.map(songId).filter(Boolean);
-    if (new Set(ids).size !== ids.length) throw Error("曲IDが重複しています。");
+    const ids = rows.filter(songId).map(key);
+    if (new Set(ids).size !== ids.length) throw Error("曲IDと動画の組み合わせが重複しています。");
     if (
       !confirm(
         "現在の下書き " +
@@ -400,8 +407,8 @@ $("adminFile").onchange = async () => {
   }
 };
 $("publish").onclick = () => {
-  if (songs.some((r) => !songId(r)) || new Set(songs.map(songId)).size !== songs.length)
-    return alert("曲IDの空欄・重複を解消してください");
+  if (songs.some((r) => !songId(r)) || new Set(songs.map(key)).size !== songs.length)
+    return alert("曲IDの空欄、または曲IDと動画の組み合わせの重複を解消してください");
   const published = idDescending(songs.filter((r) => !isPrivate(r))).map((r) =>
     Object.fromEntries(cols.map((c) => [c, r[c] ?? ""])),
   );
@@ -473,8 +480,7 @@ $("publish").onclick = () => {
       for (let t of [songId(x.r), x.r["ゲーム名"], x.r["曲名"], x.state, x.reason])
         tr.append(el("td", t));
       let td = el("td");
-      let live = () =>
-        songs.find((r) => (songId(x.r) ? songId(r) === songId(x.r) : legacyKey(r) === legacyKey(x.r)));
+      let live = () => songs.find((r) => key(r) === key(x.r));
       td.append(
         btn("再生", () => {
           let r = live();

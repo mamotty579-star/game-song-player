@@ -13,13 +13,13 @@
   const scripts = [
     "vendor/xlsx-0.20.3.min.js",
     "demo.js",
-    "library-data.js?v=20",
-    "library.js?v=23",
-    "excel.js?v=19",
-    "admin.js?v=20",
-    "tabs.js?v=20",
-    "positions.js?v=20",
-    "playback.js?v=22",
+    "library-data.js?v=25",
+    "library.js?v=25",
+    "excel.js?v=25",
+    "admin.js?v=25",
+    "tabs.js?v=25",
+    "positions.js?v=25",
+    "playback.js?v=25",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;

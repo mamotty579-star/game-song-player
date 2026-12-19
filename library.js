@@ -28,7 +28,6 @@ const paths = {
   list: "M3 6h18M3 12h12M3 18h7m9-8v8a3 2 0 1 1-3-2h3",
   listPlus: "M3 5h16M3 11h10M3 17h7m8-4v8m-4-4h8",
   more: "M4 12h.3m7.7 0h.3m7.7 0h.3",
-  folder: "M2 5h8l2 3h10v12H2Z",
   chevron: "m6 9 6 6 6-6",
   down: "M12 4v16m-6-6 6 6 6-6",
   up: "M12 20V4m-6 6 6-6 6 6",
@@ -154,7 +153,6 @@ const defaults = Object.fromEntries(inputs.map((i) => [i.id, i.value]));
 let filters = { ...defaults },
   tab = "all",
   limit = 60,
-  smart = read(management ? "smart.admin" : "smart", []),
   results = [],
   tabSongs = [],
   tabEntries = [];
@@ -218,25 +216,15 @@ function loadColumns() {
 let columns = loadColumns();
 function customBackup() {
   flush();
-  return { smart, metrics: read("metrics", {}) };
+  return { metrics: read("metrics", {}) };
 }
 function restoreCustom(data) {
-  if (Array.isArray(data?.smart))
-    for (const s of data.smart)
-      if (
-        typeof s?.name === "string" &&
-        s.filters &&
-        typeof s.query === "string" &&
-        !smart.some((p) => p.name === s.name)
-      )
-        smart.push(s);
   if (data?.metrics && typeof data.metrics === "object") {
     let m = read("metrics", {});
     for (const [k, v] of Object.entries(data.metrics))
       if (/^(seconds|\d{4}-\d{2})$/.test(k) && Number.isFinite(v)) m[k] = Math.max(m[k] || 0, v);
     write("metrics", m);
   }
-  write(management ? "smart.admin" : "smart", smart);
 }
 function category(r) {
   return r.楽曲区分 || r.使用 || "";
@@ -391,7 +379,7 @@ function showTracks(title, rows, playIndex = (i) => startList(rows, rows[i], nul
   }
 }
 function addPublicActions(d, r) {
-  const id = songId(r);
+  const id = originalKey(r);
   if (!originals.get(id)) {
     d.append(el("p", "一意の曲IDがないため、この曲は自分用に変更できません。"));
     return;
@@ -614,7 +602,7 @@ function songRow(entry, index) {
       : ib("close", "このタブから外す", () => removeEntries(new Set([entry]))),
     management
       ? ib("more", r.曲名 + " を編集", () => edit(r))
-      : isPersonal(r) || (publicSongs.includes(r) && originals.has(songId(r)))
+      : isPersonal(r) || (publicSongs.includes(r) && originals.has(originalKey(r)))
         ? ib("more", isPersonal(r) ? "個人追加曲を編集" : "自分用に編集", () => personalEdit(r))
         : ib("more", "曲の詳細・次に再生", () => details(r)),
   );
@@ -785,52 +773,6 @@ $("reset").onclick = () => {
   refresh();
 };
 $("filterClear").onclick = () => fill(defaults);
-$("smart").onclick = () => {
-  const d = modal("保存した検索条件");
-  d.append(el("p", "タブごとに検索・絞り込みの条件を保存できます。"));
-  function paint() {
-    menu.replaceChildren();
-    for (const s of smart)
-      menu.append(
-        div(
-          "row detail",
-          btn(s.name, () => {
-            const target = s.tabId ?? (s.fav ? "favorites" : "all");
-            setTab(getTab(target) ? target : "all");
-            $("query").value = s.query;
-            fill(s.filters);
-            $("apply").click();
-            d.close();
-          }),
-          ib("close", "条件を削除", () => {
-            if (confirm("「" + s.name + "」を削除しますか？")) {
-              smart = smart.filter((t) => t !== s);
-              write(management ? "smart.admin" : "smart", smart);
-              paint();
-            }
-          }),
-        ),
-      );
-  }
-  const menu = div("saved");
-  d.append(
-    action("現在の条件を保存", () => {
-      let name = prompt("条件の名前")?.trim();
-      if (!name) return;
-      if (smart.some((s) => s.name === name)) return alert("同じ名前が存在します");
-      smart.push({
-        name,
-        filters: { ...filters },
-        query: $("query").value,
-        tabId: tab,
-      });
-      write(management ? "smart.admin" : "smart", smart);
-      paint();
-    }),
-    menu,
-  );
-  paint();
-};
 const collator = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
 const captionKey = management ? "captionAbove.admin" : "captionAbove.index";
 function placeCaption(above) {
@@ -874,16 +816,8 @@ $("settings").onclick = () => {
   const toggle = btn("", () => setArranging(!arranging));
   const heading = el("h3", "表示項目");
   heading.append(el("small", "全タブ共通"));
-  const up = ib("up", "選択した項目を上へ", () => move("up"));
-  const down = ib("down", "選択した項目を下へ", () => move("down"));
-  const clear = btn("選択解除", () => {
-    selected.clear();
-    draw();
-  });
-  const count = el("span");
-  count.setAttribute("role", "status");
-  const tools = div("row columnMoves", count, up, down, clear);
-  const toolbar = div("columnToolbar", div("row", heading, toggle), tools);
+  const controls = moveControls("項目", selected, () => columns.order, draw, move);
+  const toolbar = div("row columnToolbar", heading, controls.tools, toggle);
   section.append(toolbar, list);
   panel.append(section);
   d.append(
@@ -911,23 +845,14 @@ $("settings").onclick = () => {
     panel.classList.toggle("arranging", on);
     toggle.replaceChildren(...(on ? ["完了"] : [icon("edit"), "位置を変更"]));
     toggle.classList.toggle("primary", on);
-    tools.hidden = !on;
+    controls.tools.hidden = !on;
     draw();
-  }
-  function updateTools() {
-    count.textContent = selected.size ? selected.size + "項目選択" : "移動する項目を選択";
-    const { order } = columns;
-    const canMove = (delta) =>
-      order.some((col, i) => selected.has(col) && order[i + delta] && !selected.has(order[i + delta]));
-    up.disabled = !canMove(-1);
-    down.disabled = !canMove(1);
-    clear.disabled = !selected.size;
   }
   function move(direction) {
     columns.order = reorderSelected(columns.order, selected, direction);
     draw();
     save();
-    const active = list.querySelectorAll("input:checked");
+    const active = list.querySelectorAll("input:enabled:checked");
     const edge = direction === "up" ? active[0] : active[active.length - 1];
     edge?.parentElement.scrollIntoView({ block: "nearest" });
   }
@@ -935,21 +860,21 @@ $("settings").onclick = () => {
     list.replaceChildren();
     const { order, shown } = columns;
     for (const col of order) {
-      const label = el("label", col);
       const box = el("input");
       box.type = "checkbox";
-      label.prepend(box);
+      box.checked = shown.includes(col);
+      box.disabled = arranging;
+      box.id = "visible-" + col;
+      const label = el("label", col);
+      const row = div("columnItem", box, label);
       if (arranging) {
-        box.checked = selected.has(col);
-        box.setAttribute("aria-label", col + "を選択");
-        if (!shown.includes(col)) label.append(el("small", "非表示"));
-        box.onchange = () => {
-          if (box.checked) selected.add(col);
-          else selected.delete(col);
-          updateTools();
-        };
+        const select = controls.checkbox(col, col);
+        select.id = "move-" + col;
+        label.htmlFor = select.id;
+        box.setAttribute("aria-label", col + "の表示設定");
+        row.prepend(select);
       } else {
-        box.checked = shown.includes(col);
+        label.htmlFor = box.id;
         box.onchange = () => {
           if (!box.checked && shown.length === 1) {
             box.checked = true;
@@ -960,9 +885,9 @@ $("settings").onclick = () => {
           save();
         };
       }
-      list.append(label);
+      list.append(row);
     }
-    updateTools();
+    controls.update();
   }
   setArranging(false);
 };

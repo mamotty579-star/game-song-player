@@ -49,6 +49,23 @@ async function readSongSheet(file) {
   return { headers, rows, fieldsAt, dateAt, firstRow: first.r + 2 };
 }
 
+// 動画URLを省いた差分ファイルは、曲IDだけで一意に決まる場合に限って受け付ける。
+function sheetLookup(rows) {
+  const exact = new Map(),
+    byId = new Map();
+  for (const r of rows) {
+    uniqueEntry(exact, key(r), r);
+    uniqueEntry(byId, songId(r), r);
+  }
+  return (fields) => {
+    const id = songId(fields);
+    if (!id) return;
+    const old = fields.動画URL ? exact.get(key(fields)) : byId.get(id);
+    if (old === null) throw Error("曲ID " + id + " に複数の曲があります。動画URLを確認してください");
+    return old;
+  };
+}
+
 function writeSongSheet(songs, headers, filename) {
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([

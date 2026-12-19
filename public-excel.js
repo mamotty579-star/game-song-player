@@ -55,7 +55,13 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }) {
     if (!headers.includes(name) && !headers.includes("曲ID"))
       throw Error(`1行目に「${name}」の見出しが必要です。`);
   }
-  const personal = new Map(personalSongs.map((r) => [songId(r), r]));
+  const personal = new Map(personalSongs.map((r) => [key(r), r]));
+  const match = sheetLookup(personalSongs);
+  const protectedKeys = new Set([...catalog, ...publicSongs].map(key));
+  for (const [id, change] of publicChanges) {
+    const r = originals.get(id);
+    if (r) protectedKeys.add(key({ ...r, ...change.fields }));
+  }
   const identities = new Set([...catalog, ...personalSongs].map(importIdentity));
   const seen = new Set();
   const added = [],
@@ -66,19 +72,20 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }) {
     if (!row.some((x) => String(x).trim())) continue;
     const fields = fieldsAt(row);
     const id = songId(fields);
-    const old = personal.get(id);
-    if (
-      String(row[origin] ?? "").trim() === "公開曲" ||
-      originals.has(id) ||
-      publicChanges.has(id) ||
-      !(fields.動画URL ?? old?.動画URL)
-    ) {
+    if (String(row[origin] ?? "").trim() === "公開曲" || fields.動画URL === "") {
       skipped++;
       continue;
     }
     try {
-      if (id && seen.has(id)) throw Error("ファイル内で曲IDが重複しています（" + id + "）");
-      if (id) seen.add(id);
+      const old = match(fields);
+      const ref = key(old ?? fields);
+      if (protectedKeys.has(ref) || !(fields.動画URL ?? old?.動画URL)) {
+        skipped++;
+        continue;
+      }
+      if (id && seen.has(ref))
+        throw Error("ファイル内で曲IDと動画の組み合わせが重複しています（" + id + "）");
+      if (id) seen.add(ref);
       if (fields.発売日) fields.発売日 = dateAt(index, fields.発売日);
       const song = validatePersonal({ ...old, ...fields, 曲ID: id || newPersonalId() });
       const identity = importIdentity(song);
@@ -87,7 +94,7 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }) {
         continue;
       }
       identities.add(identity);
-      personal.set(songId(song), song);
+      personal.set(key(song), song);
       (old ? updated : added).push(song);
     } catch (e) {
       throw Error(`${firstRow + index}行目　${e.message}`);

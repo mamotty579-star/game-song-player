@@ -447,11 +447,6 @@ dialog .row > button,
 .theater #upNext {
   display: none;
 }
-@container (max-width: 550px) {
-  #library #smart {
-    margin-left: 0;
-  }
-}
 
 #notice:not(:empty) {
   margin-top: 11px;
@@ -738,8 +733,6 @@ dialog:has(.settings) {
   background: var(--panel);
   padding-block: 6px;
   border-bottom: 1px solid var(--line);
-}
-.settings.arranging .columnToolbar {
   position: sticky;
   top: -16px;
   z-index: 1;
@@ -751,6 +744,7 @@ dialog:has(.settings) {
   margin-left: 6px;
   font-weight: 400;
 }
+.columnToolbar,
 .columnToolbar .row {
   gap: 5px;
   font-size: 13px;
@@ -758,38 +752,59 @@ dialog:has(.settings) {
 .columnToolbar button {
   padding-inline: 9px;
 }
-.columnMoves {
-  padding-top: 6px;
-}
-.columnMoves span {
-  margin-right: auto;
-  color: var(--muted);
-}
 .columnMoves button:has(svg) {
   width: 40px;
 }
-.columnList label {
+.columnItem,
+.tabLine label {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 40px;
   padding-inline: 6px;
   border-radius: 8px;
+}
+.columnItem,
+.tabLine {
+  scroll-margin-top: 60px;
+}
+.columnItem label,
+.tabLine label {
+  flex: 1;
+  min-width: 0;
   cursor: pointer;
-  scroll-margin-top: 104px;
 }
-.columnList label small {
-  margin-left: auto;
+.columnItem label {
+  line-height: 40px;
 }
-.columnList label:hover {
+.columnItem input:disabled {
+  opacity: 0.7;
+  filter: grayscale(1);
+  cursor: not-allowed;
+}
+.columnItem:hover,
+.tabLine label:hover {
   background: var(--bg);
 }
-.arranging .columnList label:has(:checked) {
+.arranging .columnItem:has(:enabled:checked),
+.tabLine label:has(:checked) {
   background: var(--soft);
   color: var(--accent);
   font-weight: 600;
 }
+@media (max-width: 470px) {
+  .arranging .columnToolbar small {
+    display: none;
+  }
+}
 @media (max-width: 370px) {
+  .arranging .columnToolbar h3 {
+    display: none;
+  }
+  .arranging .columnMoves {
+    margin-left: auto;
+  }
+  .columnToolbar,
   .columnToolbar .row {
     font-size: 12px;
     gap: 3px;

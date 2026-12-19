@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=23" />
+    <link rel="stylesheet" href="player.css?v=25" />
   </head>
   <body>
     <header>
@@ -89,7 +89,6 @@
               placeholder="曲名・作品・歌手・タグで検索"
               aria-label="全項目検索" /></label
           ><button id="filter" title="絞り込み" data-icon="filter">絞り込み</button>
-          <button id="smart" data-icon="folder" title="保存した検索条件"></button>
         </div>
         <div class="tabBar">
           <div id="tabStrip" class="tabs" role="group" aria-label="ライブラリのタブ"></div>
@@ -194,7 +193,7 @@
     <dialog id="importDialog">
       <h2>Excel入力</h2>
       <p>このブラウザの個人追加曲に保存します。公開曲と管理画面の下書きは変わりません。</p>
-      <p>同じ曲IDの個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
+      <p>曲IDと動画が一致する個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
       <label>Excel・CSVファイル<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
       <details>
         <summary>入力形式と曲IDの扱い</summary>
@@ -202,9 +201,9 @@
           先頭シートの1行目に「曲名」「動画URL」などの列名を入れてください。Excel出力のファイルをひな形にできます。
         </p>
         <p>
-          新しい曲は曲IDが空欄でも登録できます。登録済みの個人曲は、曲IDと変更したい列だけでも更新できます。
+          新しい曲は曲IDが空欄でも登録できます。曲IDで1曲に絞れる場合は、曲IDと変更したい列だけでも更新できます。
         </p>
-        <p>公開曲と同じIDの行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
+        <p>公開曲と曲ID・動画が同じ行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
       </details>
       <div id="importPreview" role="status"></div>
       <p id="importError" role="alert"></p>
@@ -233,12 +232,12 @@
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
-    <script src="library-data.js?v=20"></script>
-    <script src="library.js?v=23"></script>
-    <script src="excel.js?v=19"></script>
-    <script src="public-excel.js?v=19"></script>
-    <script src="tabs.js?v=20"></script>
-    <script src="positions.js?v=20"></script>
-    <script src="playback.js?v=22"></script>
+    <script src="library-data.js?v=25"></script>
+    <script src="library.js?v=25"></script>
+    <script src="excel.js?v=25"></script>
+    <script src="public-excel.js?v=25"></script>
+    <script src="tabs.js?v=25"></script>
+    <script src="positions.js?v=25"></script>
+    <script src="playback.js?v=25"></script>
   </body>
 </html>

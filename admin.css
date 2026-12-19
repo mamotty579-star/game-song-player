@@ -508,15 +508,14 @@
   font-size: 13px;
 }
 #logout {
-  margin-left: auto;
   flex: none;
-  font-size: 12px;
+  font-size: 13px;
   gap: 4px;
   padding-inline: 6px;
 }
 #logout svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 .draftLine #status {
   text-wrap: balance;
@@ -524,4 +523,13 @@
 #logout svg,
 #showPassword svg {
   stroke-width: 1.8;
+}
+
+@media (max-width: 670px), (min-width: 1280px) and (max-width: 1319px) {
+  #logout span {
+    display: none;
+  }
+  #logout {
+    padding-inline: 8px;
+  }
 }
