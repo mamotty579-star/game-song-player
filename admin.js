@@ -580,16 +580,7 @@ $("publish").onclick = () => {
         let batch = ids.slice(i, i + 50),
           data;
         try {
-          let u = new URL("https://www.googleapis.com/youtube/v3/videos");
-          u.search = new URLSearchParams({
-            part: "status,contentDetails,snippet",
-            id: batch.join(","),
-            key: api,
-          });
-          let res = await fetch(u, { signal, cache: "no-store" });
-          if (!res.ok) throw Error("API HTTP " + res.status);
-          data = await res.json();
-          if (!Array.isArray(data.items)) throw Error("API応答異常");
+          data = await officialReview.fetchVideos(batch, api, signal, "status,contentDetails,snippet");
         } catch (e) {
           if (signal.aborted) break;
           for (let id of ids.slice(i))
@@ -599,7 +590,7 @@ $("publish").onclick = () => {
             (String(e.message).startsWith("API HTTP") ? e.message : "通信または応答異常");
           return;
         }
-        let map = new Map(data.items.map((v) => [v.id, v]));
+        let map = new Map(data.map((v) => [v.id, v]));
         for (let id of batch) for (let r of groups.get(id)) results.push(assess(r, map.get(id)));
         paint(total);
       }

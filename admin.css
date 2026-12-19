@@ -594,7 +594,7 @@ dialog.reviewPanel[open] {
   border-radius: 10px;
 }
 .reviewBar button,
-.reviewLinks button,
+.reviewLinks button:not(.primary),
 .reviewChannel button {
   color: var(--accent);
   padding: 5px 8px;
@@ -694,4 +694,33 @@ dialog.reviewPanel[open] {
 }
 .reviewPanel input[readonly] {
   color: var(--muted);
+}
+
+#channelManager button.primary {
+  color: #fff;
+  font-weight: 700;
+  padding-inline: 16px;
+}
+#officialChanges .reviewBar input {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 16px;
+  background: var(--panel);
+}
+#officialChanges .reviewBar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 245px;
+  min-width: 0;
+}
+#officialChanges .reviewBar [role="status"]:not(:empty) {
+  width: 100%;
+  font-size: 13px;
+}
+#officialChanges .reviewBar button {
+  background: var(--soft);
+}
+#officialChanges .reviewSong > .reviewChannel {
+  max-width: 100%;
 }

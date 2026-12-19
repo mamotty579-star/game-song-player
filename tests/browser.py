@@ -219,6 +219,91 @@ with sync_playwright() as pw:
     assert p.is_disabled('#confirmPublish') and '投稿元を取得できません' in review.inner_text()
     p.close()
     print("official channel ID, brand, Excel changes, approvals, JSON and video changes passed")
+    # Register individual uploaders while reviewing the Excel import, before saving the draft.
+    p=create(1280,[])
+    open_admin(p)
+    p.evaluate('() => {window.confirm=()=>{throw Error("unexpected confirmation")}}')
+    channel='UC'+'x'*22
+    other='UC'+'y'*22
+    requests=[]
+    def lookup_channels(route):
+        from urllib.parse import urlparse,parse_qs
+        query=parse_qs(urlparse(route.request.url).query)
+        ids=query['id'][0].split(',')
+        requests.append(ids)
+        if query['key']==['failure']:
+            route.fulfill(status=403,json={})
+            return
+        items=[dict(id=i,status=dict(embeddable=True),contentDetails=dict(duration='PT2M'),
+                    snippet=dict(channelId=other if i[0]=='3' else channel,channelTitle='投稿元'+i[0])) for i in ids]
+        route.fulfill(json=dict(items=items))
+    p.route('https://www.googleapis.com/youtube/v3/videos*',lookup_channels)
+    p.click('#openImport')
+    table=[['曲ID','ゲーム名','曲名','動画URL','ブランド名','公式区分']]+[
+        [str(i),'作品'+str(i),'歌'+str(i),'https://youtu.be/'+str(i)*11,'会社'+str(i),'公式'] for i in range(1,4)]
+    buf=p.evaluate("""table=>{
+        const book=XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(table),'楽曲');
+        return Array.from(new Uint8Array(XLSX.write(book,{bookType:'xlsx',type:'array'})));
+    }""",table)
+    p.set_input_files('#file',dict(name='登録.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=bytes(buf)))
+    p.click('#import')
+    changes=p.locator('#officialChanges')
+    first=changes.locator('.reviewCard').filter(has_text='歌1')
+    first.get_by_text('投稿元を取得',exact=True).click()
+    assert not requests and 'APIキーを入力' in changes.inner_text()
+    changes.locator('input').fill('failure')
+    first.get_by_text('投稿元を取得',exact=True).click()
+    changes.get_by_text('取得に失敗',exact=False).wait_for()
+    assert not changes.get_by_text('公式チャンネルに登録').count()
+    changes.locator('input').fill('temporary-key')
+    first.get_by_text('投稿元を取得',exact=True).click()
+    first.get_by_text('公式チャンネルに登録',exact=True).click()
+    assert '登録済み' in first.inner_text() and p.evaluate('songs.length===0')
+    assert requests==[['1'*11],['1'*11]]
+    changes.get_by_text('投稿元を一括取得').click()
+    changes.get_by_text('登録内容を確認').wait_for()
+    assert requests[-1]==['2'*11,'3'*11]
+    assert changes.get_by_text('公式チャンネルに登録').count()==1
+    assert p.evaluate('JSON.parse(localStorage.getItem("gameSongPlayer.officialReview.v1")).channels')==[[channel,{"name":"投稿元1","brand":"会社1"}]]
+    for width in [320,390,1280]:
+        p.set_viewport_size(dict(width=width,height=790))
+        assert changes.evaluate('d=>[d,d.querySelector(".reviewList")].every(e=>e.scrollWidth<=e.clientWidth)')
+    changes.get_by_text('戻る',exact=True).click()
+    p.click('#import')
+    first.get_by_text('登録済み').wait_for()
+    changes.get_by_text('確認して取り込む').click()
+    p.wait_for_function('songs.length===3')
+    p.click('#auditOpen')
+    p.fill('#auditKey','temporary-key')
+    p.click('#auditRun')
+    p.wait_for_function('!$("auditRun").disabled && $("auditStatus").textContent.includes("完了")')
+    p.locator('#auditRows').get_by_text('登録内容を確認').click()
+    cm=p.locator('#channelManager')
+    save=cm.get_by_text('登録・更新',exact=True)
+    for theme in ['dark','light']:
+        p.evaluate('theme=>document.documentElement.dataset.theme=theme',theme)
+        assert save.evaluate('b=>getComputedStyle(b).color==="rgb(255, 255, 255)" && getComputedStyle(b).fontWeight==="700"')
+    cm.locator('input').nth(2).fill('')
+    save.click()
+    cm.wait_for(state='detached')
+    assert p.is_visible('#auditDialog')
+    assert '登録ブランドと不一致' not in p.inner_text('#auditRows')
+    p.locator('#auditDialog').get_by_text('公式チャンネル管理').click()
+    cm.locator('input').first.fill('bad-id')
+    save.click()
+    assert cm.is_visible() and '24文字' in cm.inner_text()
+    cm.locator('input').first.fill(other)
+    save.click()
+    cm.wait_for(state='detached')
+    assert p.is_visible('#auditDialog') and not p.locator('#auditRows tr').count()
+    assert 'temporary-key' not in p.evaluate('JSON.stringify([localStorage,sessionStorage])')
+    p.reload()
+    wait_ready(p)
+    p.click('#publish')
+    assert p.is_enabled('#confirmPublish')
+    p.close()
+    print('Excel uploader lookup, per-row registration and manager save without confirmation passed')
     # End official review
     # Real XLSX rows can omit the last cell. Only columns with a header may clear a stored value.
     for admin in (False, True):
