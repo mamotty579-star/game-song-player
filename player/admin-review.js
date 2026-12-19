@@ -269,7 +269,7 @@ const officialReview = (() => {
     if (!records.size) throw Error("取り込めるチャンネルがありません。");
     return records;
   }
-  function channelExcel(manager, refresh) {
+  function channelExcel(dialog) {
     const file = el("input");
     file.type = "file";
     file.id = "channelFile";
@@ -277,8 +277,8 @@ const officialReview = (() => {
     file.hidden = true;
     const input = btn("Excel入力", () => file.click());
     const output = btn("Excel出力", exportChannels);
-    input.prepend(icon("download"));
-    output.prepend(icon("upload"));
+    input.id = "channelImport";
+    output.id = "channelExport";
     const status = el("small");
     status.setAttribute("role", "status");
     file.onchange = async () => {
@@ -289,7 +289,7 @@ const officialReview = (() => {
       status.textContent = "読み込み中…";
       try {
         const records = await readChannels(source);
-        if (!manager.open) return;
+        if (!dialog.open) return;
         const updates = new Map();
         const list = div("reviewList");
         let added = 0;
@@ -341,7 +341,6 @@ const officialReview = (() => {
             primary("追加・更新", () => {
               if (!saveChannels(updates)) return;
               preview.close();
-              refresh();
               status.textContent = summary + "　保存しました。";
             }),
           ),
@@ -352,7 +351,7 @@ const officialReview = (() => {
         input.disabled = false;
       }
     };
-    return { tools: div("reviewLinks", input, output, file), status };
+    return { input, output, file, status };
   }
   function manage(refresh, video, suggestedBrand = "") {
     const d = panel("公式チャンネル管理", "channelManager");
@@ -364,11 +363,6 @@ const officialReview = (() => {
     error.setAttribute("role", "alert");
     const list = div("reviewList");
     const count = el("h3");
-    const excel = channelExcel(d, () => {
-      fill("", "", "");
-      draw();
-      refresh();
-    });
     const preview = div("reviewLinks");
     const form = el("form");
     function channelId() {
@@ -454,8 +448,7 @@ const officialReview = (() => {
         "公式サイト等で投稿元を確認してから登録してください。ブランド名を指定すると完全一致の曲だけを自動確認します。このブラウザに保存します。",
       ),
       form,
-      div("channelToolbar", count, excel.tools),
-      excel.status,
+      count,
       list,
       div(
         "reviewFooter",
@@ -752,6 +745,7 @@ const officialReview = (() => {
     record,
     sync,
     manageButton,
+    channelExcel,
     channelInfo,
     changes,
     review,
