@@ -244,25 +244,36 @@ aside {
 #deck {
   padding: 14px 14px 6px;
 }
-#screen:has(#video[hidden]) {
-  display: none;
+/* 再生前から動画の領域を確保し、iframeの読み込みで操作位置を変えない。 */
+#screen {
+  position: relative;
+  width: 100%;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  background: #dfe1e5;
+}
+:root[data-theme="dark"] #screen {
+  background: #30333b;
+}
+#video {
+  position: absolute;
+  inset: 0;
 }
 #video,
 #video iframe {
-  width: 100%;
-  min-height: 200px;
-  aspect-ratio: 16/9;
   display: block;
+  width: 100%;
+  height: 100%;
   border: 0;
   background: #000;
 }
-#deck:has(#video[hidden]) .caption {
+#deck:has(#screen[hidden]) .caption {
   padding-top: 0;
 }
 .caption {
   padding: 12px 6px 4px;
 }
-#deck .caption:has(+ #screen #video:not([hidden])) {
+#deck .caption:has(+ #screen:not([hidden])) {
   padding-block: 0 10px;
 }
 #credits {
@@ -271,6 +282,10 @@ aside {
   line-height: 1.65;
   overflow-wrap: anywhere;
   text-wrap: balance;
+}
+#deck:not(.expanded) #credits {
+  min-height: 2lh;
+  align-content: center;
 }
 #credits > span {
   display: inline-block;
@@ -1124,6 +1139,9 @@ dialog:has(.settings) {
 body:has(#deck.windowFill) {
   overflow: hidden;
 }
+aside:has(#deck.windowFill) {
+  z-index: 100;
+}
 #deck.windowFill {
   position: fixed;
   inset: 0;
@@ -1141,18 +1159,15 @@ body:has(#deck.windowFill) {
   overflow: auto;
   overscroll-behavior: contain;
 }
-#deck.expanded:has(#video[hidden]) {
+#deck.expanded:has(#screen[hidden]) {
   justify-content: center;
 }
-#deck.expanded:has(#video[hidden]) > * {
+#deck.expanded:has(#screen[hidden]) > * {
   width: min(100%, 680px);
   margin-inline: auto;
 }
 #deck.expanded #screen {
   flex: 1 0 200px;
-}
-#deck.expanded #screen :is(#video, iframe) {
-  height: 100%;
   aspect-ratio: auto;
 }
 #deck.expanded #transport {
@@ -1164,7 +1179,7 @@ body:has(#deck.windowFill) {
 }
 /* 全画面では動画の幅を確保し、操作ボタンは下端にまとめる。 */
 @media (min-width: 560px) {
-  #deck.expanded:has(#video:not([hidden])) {
+  #deck.expanded:has(#screen:not([hidden])) {
     display: grid;
     grid-template:
       "video video video" minmax(200px, 1fr)
@@ -1177,14 +1192,13 @@ body:has(#deck.windowFill) {
     grid-area: video;
     align-self: stretch;
     min-width: 0;
-    background: #000;
   }
   #deck.expanded .caption {
     grid-area: info;
     min-width: 0;
     padding: 6px 0 6px max(14px, env(safe-area-inset-left));
   }
-  #deck.expanded:has(#video:not([hidden])) #credits {
+  #deck.expanded:has(#screen:not([hidden])) #credits {
     line-height: 1.5;
     max-height: 4.5em;
     overflow: auto;
@@ -1199,20 +1213,20 @@ body:has(#deck.windowFill) {
     width: 46px;
     height: 46px;
   }
-  #deck.expanded:has(#video:not([hidden])) .deckFoot {
+  #deck.expanded:has(#screen:not([hidden])) .deckFoot {
     grid-area: tools;
     padding: 0 max(10px, env(safe-area-inset-right)) 0 8px;
     border-top: none;
     border-left: 1px solid var(--line);
     white-space: nowrap;
   }
-  #deck.expanded:has(.caption + #screen #video:not([hidden])) {
+  #deck.expanded:has(.caption + #screen:not([hidden])) {
     grid-template:
       "info info info" auto
       "video video video" minmax(200px, 1fr)
       ". playback tools" auto / 1fr auto 1fr;
   }
-  #deck.expanded .caption:has(+ #screen #video:not([hidden])) {
+  #deck.expanded .caption:has(+ #screen:not([hidden])) {
     padding-block: 2px;
     padding-right: max(10px, env(safe-area-inset-right));
   }
@@ -1221,13 +1235,13 @@ body:has(#deck.windowFill) {
   }
 }
 @media (min-width: 560px) and (max-width: 739px) {
-  #deck.expanded:has(#video:not([hidden])) {
+  #deck.expanded:has(#screen:not([hidden])) {
     grid-template:
       "video video" minmax(200px, 1fr)
       "info info" auto
       "playback tools" auto / 1fr auto;
   }
-  #deck.expanded:has(.caption + #screen #video:not([hidden])) {
+  #deck.expanded:has(.caption + #screen:not([hidden])) {
     grid-template:
       "info info" auto
       "video video" minmax(200px, 1fr)

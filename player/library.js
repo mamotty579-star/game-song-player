@@ -546,12 +546,15 @@ function relatedLinks(r, c, values = relatedValues(r, c)) {
   });
   return container;
 }
-// ライブラリと曲一覧の両方で、表示する値とクリック時に照合する値を揃える。
-function trackInfo(r) {
-  const fields = columns.order
+// ライブラリ・関連曲一覧・プレイヤーで同じ表示設定と値を使う。
+function displayedFields(r) {
+  return columns.order
     .filter((c) => columns.shown.includes(c))
     .map((c) => [c, relatedValues(r, c)])
     .filter(([, values]) => values.length);
+}
+function trackInfo(r) {
+  const fields = displayedFields(r);
   const main = fields.find(([c]) => c === "曲名") || fields[0];
   const title = el("strong");
   const d = div("trackInfo", div("songTitle", title));
