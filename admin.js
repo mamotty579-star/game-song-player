@@ -76,6 +76,7 @@ function applyDraft(rows, message, replacements) {
     localStorage.setItem(storage + ".empty", String(!rows.length));
   } catch {}
   songs = rows;
+  officialReview.sync(rows);
   indexSongs();
   syncSongs(replacements);
   render();
@@ -333,6 +334,7 @@ $("import").onclick = async () => {
       )
     )
       return;
+    if (!(await officialReview.changes(songs, draft))) return;
     applyDraft(
       draft,
       "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + " ／ 削除 " + deleted,
@@ -415,13 +417,14 @@ $("publish").onclick = () => {
   const eligible = songs.filter(isOfficial);
   if (eligible.some((r) => !songId(r)) || new Set(eligible.map(key)).size !== eligible.length)
     return alert("曲IDの空欄、または曲IDと動画の組み合わせの重複を解消してください");
-  const published = idDescending(eligible).map((r) =>
-    Object.fromEntries(cols.map((c) => [c, r[c] ?? ""])),
-  );
-  downloadJson(published, "songs.json");
-  notify(
-    "公式曲 " + published.length + "曲を出力しました。公開には player/songs.json の更新が必要です。",
-  );
+  const ordered = idDescending(eligible);
+  officialReview.review(ordered, () => {
+    const published = ordered.map((r) => Object.fromEntries(cols.map((c) => [c, r[c] ?? ""])));
+    downloadJson(published, "songs.json");
+    notify(
+      "公式曲 " + published.length + "曲を出力しました。公開には player/songs.json の更新が必要です。",
+    );
+  });
 };
 (() => {
   const d = $("auditDialog"),
@@ -446,6 +449,7 @@ $("publish").onclick = () => {
       id = vid(r["動画URL"]),
       a = seconds(r["開始秒"]),
       b = seconds(r["終了秒"]);
+    officialReview.record(id, v?.snippet);
     if (!id) bad.push("URL異常");
     else if (err) warn.push(err);
     else if (!v) bad.push("削除・非公開等（取得不可）");
@@ -474,19 +478,41 @@ $("publish").onclick = () => {
       reason: [...bad, ...warn].join(" / ") || "API上問題なし",
     };
   }
+  const manage = officialReview.manageButton(() => paint(total));
+  const summary = el("span");
+  const tools = div("reviewBar", manage, summary);
+  const heading = d.querySelector("h2");
+  if (heading) heading.after(tools);
+  else d.prepend(tools);
+  function assessment(x) {
+    const info = officialReview.inspect(x.r);
+    const mismatch = info.warning;
+    const state = mismatch && x.state === "問題なし" ? "要確認" : x.state;
+    const reason = [x.reason, "公式区分 " + (x.r.公式区分 || "空欄"), info.problem].join(" / ");
+    return { info, state, reason };
+  }
   function paint(total) {
     let counts = { 問題なし: 0, 再生不可: 0, 要確認: 0 };
-    for (let x of results) counts[x.state]++;
+    const report = results.map((x) => ({ ...x, ...assessment(x) }));
+    for (let x of report) counts[x.state]++;
+    manage.disabled = !!controller;
+    summary.textContent = "投稿元の照合　要確認 " + report.filter((x) => x.info.warning).length + "曲";
     $("auditProgress").max = Math.max(1, total);
     $("auditProgress").value = results.length;
     $("auditCount").textContent =
       `${results.length} / ${total}曲　問題なし ${counts["問題なし"]}　再生不可 ${counts["再生不可"]}　要確認 ${counts["要確認"]}`;
     body.replaceChildren();
-    for (let x of results) {
+    for (let x of report) {
       if (x.state === "問題なし" && !$("auditAll").checked) continue;
       let tr = el("tr");
       for (let t of [songId(x.r), x.r["ゲーム名"], x.r["曲名"], x.state, x.reason])
         tr.append(el("td", t));
+      const reason = tr.lastElementChild;
+      if (x.info.id) {
+        const detail = officialReview.channelInfo(x.r, x.info, () => paint(total));
+        if (controller) detail.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        reason.append(detail);
+      }
       let td = el("td");
       let live = () => songs.find((r) => key(r) === key(x.r));
       td.append(
@@ -508,10 +534,17 @@ $("publish").onclick = () => {
     }
     $("auditExport").disabled = !results.length || !!controller;
   }
-  let total = 0;
+  let total = 0,
+    checkedDraft;
   $("auditAll").onchange = () => paint(total);
   $("auditOpen").onclick = () => {
     last();
+    if (checkedDraft !== songs) {
+      results = [];
+      total = 0;
+      $("auditStatus").textContent = "チェックすると投稿チャンネルも照合します。";
+    }
+    paint(total);
     d.showModal();
   };
   d.onclose = () => {
@@ -526,6 +559,7 @@ $("publish").onclick = () => {
     if (controller) return;
     let api = $("auditKey").value.trim();
     if (!api) return alert("APIキーを入力してください");
+    checkedDraft = songs;
     let snapshot = songs.map((r) => ({ ...r }));
     total = snapshot.length;
     results = [];
@@ -586,6 +620,7 @@ $("publish").onclick = () => {
         last();
       }
     } finally {
+      officialReview.sync(songs);
       controller = null;
       $("auditRun").disabled = false;
       $("auditClose").disabled = false;
@@ -600,8 +635,17 @@ $("publish").onclick = () => {
     XLSX.utils.book_append_sheet(
       w,
       XLSX.utils.aoa_to_sheet([
-        [...cols, "判定", "理由"],
-        ...results.map((x) => [...cols.map((c) => x.r[c] ?? ""), x.state, x.reason]),
+        [...cols, "判定", "理由", "投稿チャンネル", "チャンネルID"],
+        ...results.map((x) => {
+          const { info, state, reason } = assessment(x);
+          return [
+            ...cols.map((c) => x.r[c] ?? ""),
+            state,
+            reason,
+            info.video?.name || "",
+            info.channel || "",
+          ];
+        }),
       ]),
       "チェック結果",
     );

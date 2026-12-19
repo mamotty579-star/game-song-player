@@ -533,3 +533,167 @@
     padding-inline: 8px;
   }
 }
+
+/* 公式区分の差分・投稿元照合・出力前確認 */
+dialog.reviewPanel[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 94vw);
+  gap: 12px;
+  overflow: auto;
+}
+.reviewPanel > :is(h2, h3, p) {
+  margin-block: 0;
+}
+.reviewPanel > p,
+.reviewPanel small,
+#auditDialog .reviewBar span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.reviewPanel > form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 14px;
+}
+.reviewPanel form label:first-child,
+.reviewPanel form .error {
+  grid-column: 1/-1;
+}
+.reviewPanel form label {
+  font-size: 13px;
+}
+.reviewPanel form input {
+  margin-top: 4px;
+  width: 100%;
+  background: var(--panel);
+  font-size: 16px;
+}
+.reviewPanel form .error:empty {
+  display: none;
+}
+.reviewPanel form > .reviewLinks:last-child {
+  grid-column: 2;
+}
+.reviewBar,
+.reviewLinks,
+.reviewFooter,
+.reviewChannel,
+.reviewCard label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.reviewBar {
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: var(--bg);
+  border-radius: 10px;
+}
+.reviewBar button,
+.reviewLinks button,
+.reviewChannel button {
+  color: var(--accent);
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.reviewPanel a,
+.reviewChannel a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.reviewList {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: min(135px, 32vh);
+  border-block: 1px solid var(--line);
+}
+.reviewList > p {
+  text-align: center;
+  padding: 16px 0;
+}
+.reviewCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 14px 4px;
+}
+.reviewCard + .reviewCard {
+  border-top: 1px solid var(--line);
+}
+.reviewSong {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  justify-items: start;
+}
+.reviewCard label {
+  cursor: pointer;
+  min-height: 36px;
+}
+.reviewCard .reviewWarning {
+  color: var(--danger);
+}
+.reviewCard .matched {
+  color: var(--accent);
+}
+.reviewChannel:empty {
+  display: none;
+}
+.reviewFooter {
+  justify-content: flex-end;
+}
+.reviewFooter button:first-child {
+  margin-right: auto;
+}
+#channelManager .reviewLinks {
+  justify-content: flex-end;
+}
+#channelManager .reviewCard {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+@media (max-width: 620px) {
+  .reviewCard,
+  .reviewPanel > form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .reviewPanel form > .reviewLinks:last-child {
+    grid-column: 1;
+  }
+  .reviewFooter button {
+    font-size: 13px;
+    padding: 6px 8px;
+  }
+  .reviewPanel > h2 {
+    font-size: 17px;
+  }
+  dialog.reviewPanel[open] {
+    padding: 16px;
+    gap: 8px;
+  }
+  #channelManager .reviewCard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.reviewChannel small {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.reviewSong > button {
+  font-size: 12px;
+  padding: 4px 8px;
+  background: var(--sub);
+  min-height: 32px;
+}
+.reviewPanel input[readonly] {
+  color: var(--muted);
+}

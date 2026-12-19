@@ -96,6 +96,119 @@ with sync_playwright() as pw:
     assert not p.locator('#adminPassword').count() and '保存した曲' not in p.inner_text('#rows')
     context.close()
     print("admin login, wrong password, session, logout, saved draft and public access passed")
+    # Official review. Synthetic uploaders, no API key or live traffic.
+    tracks = [dict(曲ID=str(i),曲名='曲'+str(i),ゲーム名='ゲーム',ブランド名='会社A' if i!=4 else '会社B',
+                   動画URL='https://youtu.be/'+str(i)*11,公式区分=flag)
+              for i,flag in enumerate(['非公式','公式','公式','', '公式'],1)]
+    p=create(1280,tracks)
+    open_admin(p)
+    p.click('#openImport')
+    table=[['曲ID','ゲーム名','曲名','動画URL','公式区分','再生'],
+           ['1','ゲーム','曲1','https://youtu.be/11111111111','公式',''],
+           ['2','ゲーム','曲2','https://youtu.be/aaaaaaAAAAA','公式',''],
+           ['4','ゲーム','曲4','https://youtu.be/44444444444','公式',''],
+           ['6','ゲーム','曲6','https://youtu.be/66666666666','公式',''],
+           ['7','ゲーム','曲7','https://youtu.be/77777777777','公式','×'],
+           ['8','ゲーム','曲8','https://youtu.be/88888888888','非公式','']]
+    buf=p.evaluate("""table=>{
+        const book=XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(table),'楽曲');
+        return Array.from(new Uint8Array(XLSX.write(book,{bookType:'xlsx',type:'array'})));
+    }""",table)
+    p.set_input_files('#file',dict(name='確認.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=bytes(buf)))
+    p.click('#import')
+    changes=p.locator('#officialChanges')
+    changes.wait_for()
+    assert changes.locator('.reviewCard').count()==4
+    for title in ['非公式 → 公式','空欄 → 公式','同じ曲IDの別動画','残る動画','新規の公式曲']:
+        assert title in changes.inner_text(),title
+    changes.get_by_text('戻る',exact=True).click()
+    assert p.evaluate('songs.length===5 && !isOfficial(songs[0])')
+    p.click('#import')
+    changes.get_by_text('確認して取り込む').click()
+    p.wait_for_function('songs.length===8')
+    p.click('#publish')
+    review=p.locator('#officialExport')
+    assert p.is_disabled('#confirmPublish') and review.locator('input').count()==7
+    review.locator('.close').click()
+    channel='UC'+'a'*22
+    other='UC'+'A'*22
+    def youtube(route):
+        from urllib.parse import urlparse,parse_qs
+        ids=parse_qs(urlparse(route.request.url).query)['id'][0].split(',')
+        assert len(ids)==8
+        route.fulfill(json=dict(items=[dict(id=i,status=dict(embeddable=True),contentDetails=dict(duration='PT3M'),
+            snippet=dict(channelId=channel if i[0] in '148' else other,channelTitle='同じ投稿者名')) for i in ids if i[0]!='6']))
+    p.route('https://www.googleapis.com/youtube/v3/videos*',youtube)
+    p.click('#auditOpen')
+    p.fill('#auditKey','test-key-123')
+    p.click('#auditRun')
+    p.wait_for_function('!$("auditRun").disabled && $("auditStatus").textContent.includes("完了")')
+    p.locator('#auditRows tr').filter(has_text='曲1').get_by_text('公式チャンネルに登録',exact=True).click()
+    cm=p.locator('#channelManager')
+    assert cm.locator('input').first.input_value()==channel
+    cm.locator('input').nth(2).fill('会社A')
+    cm.get_by_text('登録・更新',exact=True).click()
+    assert cm.locator('.reviewCard').count()==1
+    cm.locator('.close').click()
+    assert '登録ブランドと不一致' in p.inner_text('#auditRows')
+    assert '投稿元を取得できません' in p.inner_text('#auditRows')
+    assert p.locator('#auditRows tr').filter(has_text='曲1').count()==0
+    assert '要確認' in p.locator('#auditRows tr').filter(has_text='曲8').inner_text()
+    p.click('#auditClose')
+    p.click('#publish')
+    assert review.locator('input').count()==6
+    assert review.locator('.reviewCard').filter(has_text='曲2').count()==2
+    assert p.is_disabled('#confirmPublish')
+    for width in [320,390,1280]:
+        p.set_viewport_size(dict(width=width,height=730))
+        assert review.evaluate('d=>d.scrollWidth<=d.clientWidth && d.querySelector(".reviewList").scrollWidth<=d.querySelector(".reviewList").clientWidth')
+    review.locator('input').first.check()
+    review.get_by_text('確認を保存',exact=True).click()
+    assert review.locator('input').count()==5
+    p.reload()
+    wait_ready(p)
+    p.click('#publish')
+    assert review.locator('input').count()==5
+    for check in review.locator('input').all():check.check()
+    with p.expect_download() as out:p.click('#confirmPublish')
+    catalog=json.loads(out.value.path().read_bytes())
+    assert len(catalog)==7 and all(r['公式区分']=='公式' for r in catalog)
+    assert not any(s in str(catalog) for s in [channel,other,'test-key-123'])
+    assert 'test-key-123' not in p.evaluate('JSON.stringify(localStorage)')
+    p.click('#publish')
+    assert p.is_enabled('#confirmPublish')
+    review.locator('.close').click()
+    p.evaluate("""applyDraft(songs.map(s=>songId(s)==='3'?{...s,動画URL:'https://youtu.be/abcdefghijk'}:s),'変更')""")
+    p.click('#publish')
+    assert p.is_disabled('#confirmPublish') and review.locator('input').count()==1
+    assert 'abcdefghijk' in review.inner_text()
+    review.locator('.close').click()
+    p.click('#auditOpen')
+    p.locator('#auditDialog').get_by_text('公式チャンネル管理').click()
+    cm.get_by_text('削除',exact=True).click()
+    cm.locator('.close').click()
+    p.click('#auditClose')
+    p.click('#publish')
+    assert '曲1' in review.inner_text() and p.is_disabled('#confirmPublish')
+    review.locator('.reviewCard').filter(has_text='曲3').get_by_text('曲情報を編集').click()
+    p.fill('#fields [name="公式区分"]','非公式')
+    p.click('#editform [type="submit"]')
+    p.click('#publish')
+    assert '曲3' not in review.inner_text()
+    review.locator('.close').click()
+    p.unroute('https://www.googleapis.com/youtube/v3/videos*')
+    p.route('https://www.googleapis.com/youtube/v3/videos*',lambda route:route.fulfill(status=403,json={}))
+    p.click('#auditOpen')
+    p.fill('#auditKey','test-key-123')
+    p.click('#auditRun')
+    p.wait_for_function('!$("auditRun").disabled && $("auditStatus").textContent.includes("APIエラー")')
+    p.click('#auditClose')
+    p.click('#publish')
+    assert p.is_disabled('#confirmPublish') and '投稿元を取得できません' in review.inner_text()
+    p.close()
+    print("official channel ID, brand, Excel changes, approvals, JSON and video changes passed")
+    # End official review
     # Real XLSX rows can omit the last cell. Only columns with a header may clear a stored value.
     for admin in (False, True):
         p = create(1280, [])
@@ -120,6 +233,9 @@ with sync_playwright() as pw:
                 p.wait_for_function('!!$("importError").textContent || $("importPreview").textContent.includes("スキップ")')
                 assert not p.inner_text('#importError'), p.inner_text('#importError')
             p.click('#import')
+            if admin:
+                p.wait_for_function('!$("importDialog").open || $("officialChanges") || !!$("importError").textContent')
+                if p.is_visible('#officialChanges'):p.click('#officialChanges .primary')
             p.wait_for_function('!$("importDialog").open || !!$("importError").textContent')
             assert not p.inner_text('#importError'), p.inner_text('#importError')
         input_xlsx([['曲ID','ゲーム名','曲名','動画URL','歌手','発売日','媒体','開始秒','終了秒','タグ'],
@@ -177,8 +293,10 @@ with sync_playwright() as pw:
         assert p.evaluate('songs.filter(matchSong({...defaults,officialClass:"公式"},"")).map(songId)')==['21']
         assert p.evaluate('songs.filter(matchSong(defaults,"静止画")).map(songId)')==['22']
         if admin:
+            p.click('#publish')
+            p.check('#officialExport input')
             with p.expect_download() as export:
-                p.click('#publish')
+                p.click('#confirmPublish')
             catalog = json.loads(export.value.path().read_bytes())
             assert len(catalog)==1 and catalog[0]['曲ID']=='21' and catalog[0]['公式区分']=='公式'
             assert catalog[0]['映像種別']=='PV' and '再生' not in catalog[0] and '公開' not in catalog[0]
@@ -1194,8 +1312,10 @@ with sync_playwright() as pw:
     assert icon['width'] == icon['height'] >= 28
     assert p.evaluate('results.length === 1 && results[0].曲名 === "下書きテスト"')
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    click('#publish')
+    p.locator('#officialExport input').evaluate_all("boxes=>boxes.forEach(box=>box.click())")
     with p.expect_download() as info:
-        click('#publish')
+        click('#confirmPublish')
     published = json.loads(info.value.path().read_bytes())
     assert len(published) == 999 and all(r['曲名'] != '下書きテスト' for r in published)
     assert not p.locator('#radio').count()

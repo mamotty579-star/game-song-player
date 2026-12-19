@@ -1,0 +1,458 @@
+// 管理ブラウザ専用。照合結果や手動確認を曲データ・公開JSONには混ぜない。
+const officialReview = (() => {
+  const store = "gameSongPlayer.officialReview.v1";
+  const validChannel = (id) => /^UC[\w-]{22}$/.test(id);
+  const brand = (r) => String(r.ブランド名 ?? "").trim();
+  let channels = new Map(),
+    videos = new Map(),
+    approvals = new Map(),
+    saved = null;
+  try {
+    saved = localStorage.getItem(store);
+    const data = JSON.parse(saved || "{}");
+    channels = new Map(data.channels);
+    videos = new Map(data.videos);
+    approvals = new Map(data.approvals);
+  } catch {
+    channels.clear();
+    videos.clear();
+    approvals.clear();
+  }
+  function persist() {
+    if (localStorage.getItem(store) !== saved)
+      throw Error("別の画面で公式確認が更新されました。再読み込みしてください。");
+    const next = JSON.stringify({
+      channels: [...channels],
+      videos: [...videos],
+      approvals: [...approvals],
+    });
+    localStorage.setItem(store, next);
+    saved = next;
+  }
+  function reportError(error) {
+    alert(
+      error.name === "Error"
+        ? error.message
+        : "公式確認を保存できません。ブラウザの保存設定と空き容量を確認してください。",
+    );
+  }
+  function inspect(r) {
+    const id = vid(r.動画URL);
+    const video = id && videos.get(id);
+    const channel = video?.id;
+    const registration = channel && channels.get(channel);
+    const trusted = !!registration && (!registration.brand || registration.brand === brand(r));
+    const official = isOfficial(r);
+    const problem = !id
+      ? "動画URLなし・不正"
+      : !video
+        ? "未照合"
+        : !channel
+          ? "投稿元を取得できません"
+          : !registration
+            ? "未登録チャンネル"
+            : !trusted
+              ? "登録ブランドと不一致"
+              : official
+                ? "登録チャンネルと一致"
+                : "登録チャンネルの投稿・公式区分を確認";
+    const warning = !channel || (official ? !trusted : !!registration);
+    // 同じ動画を別の曲に付けた場合や、投稿元・ブランドが変わった場合は再確認。
+    const fingerprint = JSON.stringify([
+      songId(r),
+      id,
+      brand(r),
+      channel ?? (video ? "failed" : "unknown"),
+    ]);
+    const checked = !!id && official && approvals.get(key(r)) === fingerprint;
+    return { id, video, channel, registration, trusted, problem, warning, fingerprint, checked };
+  }
+  function prune(rows) {
+    const keep = new Set(rows.filter(isOfficial).map(key));
+    for (const ref of approvals.keys()) if (!keep.has(ref)) approvals.delete(ref);
+    for (const r of rows) {
+      if (approvals.has(key(r)) && !inspect(r).checked) approvals.delete(key(r));
+    }
+    const ids = new Set(rows.map((r) => vid(r.動画URL)));
+    for (const id of videos.keys()) if (!ids.has(id)) videos.delete(id);
+  }
+  function sync(rows) {
+    prune(rows);
+    try {
+      persist();
+    } catch (e) {
+      reportError(e);
+    }
+  }
+  function record(id, snippet) {
+    if (!id) return;
+    const channel = snippet?.channelId;
+    videos.set(
+      id,
+      validChannel(channel)
+        ? { id: channel, name: String(snippet.channelTitle || channel) }
+        : { id: "" },
+    );
+  }
+  function link(text, path) {
+    const a = el("a", text);
+    a.href = "https://www.youtube.com/" + path;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    return a;
+  }
+  function channelLink(video) {
+    const a = link(video.name || video.id, "channel/" + video.id);
+    a.title = video.id;
+    return a;
+  }
+  function songInfo(r) {
+    const id = vid(r.動画URL);
+    return div(
+      "reviewSong",
+      el("strong", r.曲名),
+      el("small", ["#" + songId(r), brand(r), r.ゲーム名].filter(Boolean).join(" ｜ ")),
+      id ? link("動画を開く ↗　" + id, "watch?v=" + id) : el("span", "動画URLなし・不正"),
+    );
+  }
+  function panel(title, id) {
+    const d = modal(title);
+    d.className = "reviewPanel";
+    d.id = id;
+    return d;
+  }
+  function primary(text, click) {
+    const b = btn(text, click);
+    b.className = "primary";
+    b.type = "button";
+    return b;
+  }
+  function field(title, placeholder) {
+    const label = el("label", title);
+    const input = el("input");
+    input.placeholder = placeholder;
+    label.append(input);
+    return { label, input };
+  }
+  function manage(refresh, video, suggestedBrand = "") {
+    const d = panel("公式チャンネル管理", "channelManager");
+    const id = field("チャンネルID またはチャンネルURL", "UC… または youtube.com/channel/UC…");
+    const name = field("表示名（任意）", "例　公式サイト名");
+    const scope = field("ブランド名（任意）", "空欄なら全ブランド");
+    const error = el("div");
+    error.className = "error";
+    error.setAttribute("role", "alert");
+    const list = div("reviewList");
+    const count = el("h3");
+    const preview = div("reviewLinks");
+    const form = el("form");
+    function channelId() {
+      const raw = id.input.value.trim();
+      const path = raw.match(
+        /^(?:https?:\/\/)?(?:(?:www|m)\.)?youtube\.com\/channel\/(UC[\w-]{22})(?:[/?#].*)?$/i,
+      );
+      return path?.[1] || raw;
+    }
+    function showLink() {
+      preview.replaceChildren();
+      const value = channelId();
+      if (validChannel(value))
+        preview.append(channelLink({ id: value, name: "YouTubeで投稿元を確認 ↗" }));
+    }
+    id.input.oninput = showLink;
+    function fill(value, title, company) {
+      id.input.value = value;
+      id.input.readOnly = channels.has(value);
+      name.input.value = title;
+      scope.input.value = company;
+      showLink();
+      error.textContent = "";
+    }
+    if (video) fill(video.id, video.name, suggestedBrand);
+    function change(value, next) {
+      const previous = channels;
+      channels = new Map(channels);
+      if (next) channels.set(value, next);
+      else channels.delete(value);
+      const oldApprovals = approvals;
+      approvals = new Map(approvals);
+      for (const r of songs) if (videos.get(vid(r.動画URL))?.id === value) approvals.delete(key(r));
+      try {
+        persist();
+      } catch (e) {
+        channels = previous;
+        approvals = oldApprovals;
+        reportError(e);
+        return;
+      }
+      fill("", "", "");
+      draw();
+      refresh();
+    }
+    function draw() {
+      count.textContent = "登録済み　" + channels.size + "件";
+      list.replaceChildren();
+      for (const [value, info] of channels) {
+        const editButton = btn("編集", () => {
+          fill(value, info.name, info.brand);
+          id.input.focus();
+          d.scrollTop = 0;
+        });
+        const removeButton = btn("削除", () => {
+          if (confirm("「" + (info.name || value) + "」を公式チャンネルから削除しますか？"))
+            change(value, null);
+        });
+        list.append(
+          div(
+            "reviewCard",
+            div(
+              "reviewSong",
+              channelLink({ id: value, name: info.name }),
+              el("small", value),
+              el("span", info.brand || "全ブランド"),
+            ),
+            div("reviewLinks", editButton, removeButton),
+          ),
+        );
+      }
+    }
+    const submit = primary("登録・更新", null);
+    submit.type = "submit";
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const value = channelId();
+      if (!validChannel(value)) {
+        error.textContent = "UCから始まる24文字のIDを入力してください。@ハンドルは使用できません。";
+        return;
+      }
+      const next = { name: name.input.value.trim(), brand: scope.input.value.trim() };
+      if (
+        !confirm(
+          (next.name || value) +
+            " を「" +
+            (next.brand || "全ブランド") +
+            "」の公式チャンネルとして" +
+            (channels.has(value) ? "更新" : "登録") +
+            "しますか？",
+        )
+      )
+        return;
+      change(value, next);
+    };
+    const reset = btn("新規入力", () => {
+      fill("", "", "");
+      id.input.focus();
+    });
+    reset.type = "button";
+    form.append(id.label, name.label, scope.label, preview, error, div("reviewLinks", reset, submit));
+    d.append(
+      el(
+        "p",
+        "公式サイト等で投稿元を確認してから登録してください。ブランド名を指定すると完全一致の曲だけを自動確認します。このブラウザに保存します。",
+      ),
+      form,
+      count,
+      list,
+      div(
+        "reviewFooter",
+        btn("閉じる", () => d.close()),
+      ),
+    );
+    draw();
+  }
+  function manageButton(refresh) {
+    const button = btn("公式チャンネル管理", () => manage(refresh));
+    button.type = "button";
+    return button;
+  }
+  function channelInfo(r, info, refresh) {
+    const box = div("reviewChannel");
+    if (info.channel) {
+      box.append(channelLink(info.video), el("small", info.channel));
+      if (isOfficial(r) && !info.trusted)
+        box.append(
+          btn(info.registration ? "登録内容を確認" : "公式チャンネルに登録", () =>
+            manage(refresh, info.video, info.registration?.brand ?? brand(r)),
+          ),
+        );
+    }
+    return box;
+  }
+  function changes(before, after) {
+    const exact = new Map(before.map((r) => [key(r), r]));
+    const byId = new Map();
+    for (const r of before) {
+      if (!byId.has(songId(r))) byId.set(songId(r), []);
+      byId.get(songId(r)).push(r);
+    }
+    const updated = [];
+    const kept = new Set(after.map(key));
+    for (const r of after) {
+      const old = exact.get(key(r));
+      const reasons = [];
+      if (old) {
+        if (isOfficial(old) !== isOfficial(r))
+          reasons.push((old.公式区分 || "空欄") + " → " + (r.公式区分 || "空欄"));
+        if (isOfficial(r) && old.動画URL !== r.動画URL) reasons.push("動画URL変更（同じ動画ID）");
+        if (isOfficial(r) && brand(old) !== brand(r)) reasons.push("ブランド名変更");
+      } else if (isOfficial(r)) {
+        reasons.push("新規の公式曲");
+      }
+      if (!reasons.length) continue;
+      const others = (byId.get(songId(r)) || []).filter((x) => key(x) !== key(r) && isOfficial(x));
+      if (others.length && isOfficial(r)) reasons.push("同じ曲IDの別動画あり");
+      const box = div("reviewSong", el("strong", reasons.join(" ・ ")));
+      if (isOfficial(r)) {
+        for (const other of others) {
+          const id = vid(other.動画URL);
+          if (id)
+            box.append(
+              link(
+                (kept.has(key(other)) ? "残る動画" : "削除予定の動画") + " ↗　" + id,
+                "watch?v=" + id,
+              ),
+            );
+        }
+      }
+      updated.push(div("reviewCard", songInfo(r), box));
+    }
+    if (!updated.length) return true;
+    return new Promise((resolve) => {
+      const d = panel("Excel入力 ｜ 公式区分の変更", "officialChanges");
+      const list = div("reviewList");
+      list.replaceChildren(...updated);
+      d.append(
+        el(
+          "p",
+          updated.length +
+            "曲を確認してください。同じ曲IDでも動画IDが異なると別の曲として扱います。ここでは公開されません。",
+        ),
+        list,
+        div(
+          "reviewFooter",
+          btn("戻る", () => d.close()),
+          primary("確認して取り込む", () => d.close("ok")),
+        ),
+      );
+      d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true });
+    });
+  }
+  function review(rows, download) {
+    const d = panel("JSON出力 ｜ 公式曲の確認", "officialExport");
+    const summary = el("strong");
+    summary.setAttribute("aria-live", "polite");
+    const toggle = btn("", () => {
+      all = !all;
+      draw();
+    });
+    const list = div("reviewList");
+    const selected = new Map();
+    const remember = btn("確認を保存", () => save(false));
+    const publish = primary("JSON出力", () => save(true));
+    publish.id = "confirmPublish";
+    let all = false;
+    const accepted = (r, info) =>
+      selected.has(key(r)) ? selected.get(key(r)) === info.fingerprint : info.checked;
+    function pending(r) {
+      const info = inspect(r);
+      return !info.id || (!info.trusted && !accepted(r, info));
+    }
+    let count = 0;
+    function update() {
+      summary.textContent = "出力対象 " + rows.length + "曲　未確認 " + count + "曲";
+      publish.disabled = !!count || !rows.length;
+      remember.disabled = !selected.size;
+    }
+    function save(finish) {
+      if (finish && (!rows.length || rows.some(pending))) return;
+      const previous = approvals;
+      approvals = new Map(approvals);
+      for (const [ref, signature] of selected) {
+        if (signature) approvals.set(ref, signature);
+        else approvals.delete(ref);
+      }
+      try {
+        if (localStorage.getItem(storage) !== lastSaved)
+          throw Error("下書きが変更されました。再読み込みしてください。");
+        persist();
+      } catch (e) {
+        approvals = previous;
+        reportError(e);
+        return;
+      }
+      selected.clear();
+      if (finish) {
+        d.close();
+        download();
+      } else {
+        all = false;
+        draw();
+        return true;
+      }
+    }
+    function draw() {
+      list.replaceChildren();
+      count = rows.filter(pending).length;
+      toggle.textContent = all ? "未確認のみ" : "すべて表示";
+      toggle.setAttribute("aria-pressed", String(all));
+      for (const r of rows) {
+        const info = inspect(r);
+        if (!all && !pending(r)) continue;
+        const status = el("strong", info.problem);
+        status.className = info.trusted ? "matched" : "reviewWarning";
+        const details = div(
+          "reviewSong",
+          status,
+          channelInfo(r, info, () => {
+            selected.delete(key(r));
+            draw();
+          }),
+        );
+        if (!info.id) details.append(el("span", "曲情報を編集して動画URLを修正してください。"));
+        else if (!info.trusted) {
+          const label = el("label");
+          const check = el("input");
+          check.type = "checkbox";
+          check.checked = accepted(r, info);
+          check.onchange = () => {
+            if (check.checked === info.checked) selected.delete(key(r));
+            else selected.set(key(r), check.checked ? info.fingerprint : null);
+            count += check.checked ? -1 : 1;
+            update();
+          };
+          label.append(check, "公式動画と確認した");
+          details.append(label);
+        }
+        const song = songInfo(r);
+        const editSong = btn("曲情報を編集", () => {
+          if (selected.size && !save(false)) return;
+          d.close();
+          edit(r);
+        });
+        song.append(editSong);
+        list.append(div("reviewCard", song, details));
+      }
+      if (!list.childElementCount)
+        list.append(
+          el("p", rows.length ? "未確認の曲はありません。" : "公式区分が「公式」の曲がありません。"),
+        );
+      update();
+    }
+    d.append(
+      el(
+        "p",
+        "「公式」の曲だけを出力します。未照合の曲は「再生可否チェック」で投稿元を取得できます。個別に確認する場合は動画を開き、投稿元を確認してください。",
+      ),
+      div("reviewBar", summary, div("reviewLinks", manageButton(draw), toggle)),
+      list,
+      div(
+        "reviewFooter",
+        btn("戻る", () => d.close()),
+        remember,
+        publish,
+      ),
+    );
+    draw();
+  }
+  return { inspect, record, sync, manageButton, channelInfo, changes, review };
+})();
