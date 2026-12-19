@@ -774,6 +774,17 @@ dialog:has(.settings) {
   min-width: 0;
   cursor: pointer;
 }
+/* 左端の列を移動用に確保し、表示チェックと項目名の位置を固定する。 */
+.columnItem {
+  display: grid;
+  grid-template-columns: 18px 18px minmax(0, 1fr);
+}
+.columnItem input {
+  margin: 0;
+}
+.columnItem input:last-of-type {
+  grid-column: 2;
+}
 .columnItem label {
   line-height: 40px;
 }

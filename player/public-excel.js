@@ -33,11 +33,11 @@ $("export").onclick = async () => {
     await loadExcel();
     ensurePersonalData();
     const rows = [
-      ...publicSongs.map((r) => ({ ...r, 登録元: "公開曲", 公開: "" })),
-      ...personalSongs.map((r) => ({ ...r, 登録元: "個人追加曲", 公開: "非公式" })),
+      ...publicSongs.map((r) => ({ ...r, 登録元: "公開曲" })),
+      ...personalSongs.map((r) => ({ ...r, 登録元: "個人追加曲" })),
     ];
     if (!rows.length) return notify("出力できる公開曲・個人追加曲がありません");
-    writeSongSheet(rows, [...cols, "公開", "登録元"], "game-song-player.xlsx");
+    writeSongSheet(rows, "game-song-player.xlsx");
     notify(`公開曲 ${publicSongs.length}曲・個人追加曲 ${personalSongs.length}曲を出力しました`);
   } catch (e) {
     notify("Excel出力に失敗しました。" + e.message);
@@ -50,7 +50,7 @@ $("export").onclick = async () => {
 function importIdentity(r) {
   return JSON.stringify([legacyKey(r), vid(r.動画URL), seconds(r.開始秒) ?? 0, seconds(r.終了秒)]);
 }
-function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }) {
+function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow }) {
   for (const name of ["曲名", "動画URL"]) {
     if (!headers.includes(name) && !headers.includes("曲ID"))
       throw Error(`1行目に「${name}」の見出しが必要です。`);
@@ -72,7 +72,7 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }) {
     if (!row.some((x) => String(x).trim())) continue;
     const fields = fieldsAt(row);
     const id = songId(fields);
-    if (String(row[origin] ?? "").trim() === "公開曲" || fields.動画URL === "") {
+    if (skipRow(row) || String(row[origin] ?? "").trim() === "公開曲" || fields.動画URL === "") {
       skipped++;
       continue;
     }

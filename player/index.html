@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=25" />
+    <link rel="stylesheet" href="player.css?v=26" />
   </head>
   <body>
     <header>
@@ -142,6 +142,10 @@
         >お問い合わせ</a
       >
     </footer>
+    <datalist id="officialOptions">
+      <option>公式</option>
+      <option>非公式</option>
+    </datalist>
     <dialog id="filters">
       <h2>絞り込み</h2>
       <div id="filterFields" class="fields">
@@ -181,6 +185,10 @@
         <label>年齢<input id="age" list="ages" /></label>
         <label>媒体<input id="medium" list="mediaTypes" /></label>
         <label>関連ブランド<input id="relatedBrand" /></label>
+        <label>公式区分<input id="officialClass" list="officialClasses" /></label>
+        <label>映像種別<input id="videoType" list="videoTypes" /></label>
+        <datalist id="officialClasses"></datalist>
+        <datalist id="videoTypes"></datalist>
         <datalist id="distributions"></datalist>
         <datalist id="ages"></datalist>
         <datalist id="mediaTypes"></datalist>
@@ -193,6 +201,7 @@
     <dialog id="importDialog">
       <h2>Excel入力</h2>
       <p>このブラウザの個人追加曲に保存します。公開曲と管理画面の下書きは変わりません。</p>
+      <p>「再生」列が空欄の行だけを取り込みます。値がある行は既存曲を残して読み飛ばします。</p>
       <p>曲IDと動画が一致する個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
       <label>Excel・CSVファイル<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
       <details>
@@ -203,6 +212,7 @@
         <p>
           新しい曲は曲IDが空欄でも登録できます。曲IDで1曲に絞れる場合は、曲IDと変更したい列だけでも更新できます。
         </p>
+        <p>「再生」列がない場合は旧「公開」列を同じ条件で扱います。どちらもなければ全行を対象にします。</p>
         <p>公開曲と曲ID・動画が同じ行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
       </details>
       <div id="importPreview" role="status"></div>
@@ -232,12 +242,12 @@
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js"></script>
-    <script src="library-data.js?v=25"></script>
-    <script src="library.js?v=25"></script>
-    <script src="excel.js?v=25"></script>
-    <script src="public-excel.js?v=25"></script>
-    <script src="tabs.js?v=25"></script>
-    <script src="positions.js?v=25"></script>
-    <script src="playback.js?v=25"></script>
+    <script src="library-data.js?v=26"></script>
+    <script src="library.js?v=26"></script>
+    <script src="excel.js?v=26"></script>
+    <script src="public-excel.js?v=26"></script>
+    <script src="tabs.js?v=26"></script>
+    <script src="positions.js?v=26"></script>
+    <script src="playback.js?v=26"></script>
   </body>
 </html>

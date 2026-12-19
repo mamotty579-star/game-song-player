@@ -10,7 +10,7 @@ function idDescending(rows) {
     return collator.compare(y, x);
   });
 }
-const isPrivate = (r) => String(r.公開 ?? "").trim() === "非公式";
+const isOfficial = (r) => String(r.公式区分 ?? "").trim() === "公式";
 let storageBlocked = false;
 let lastSaved = null;
 function auditDraft(rows) {
@@ -82,7 +82,7 @@ function applyDraft(rows, message, replacements) {
   statusMessage("下書きを保存しました ・ " + message);
 }
 function adminPool(source) {
-  return idDescending(songs.filter((r) => source === "all" || (source === "private") === isPrivate(r)));
+  return idDescending(songs.filter((r) => source === "all" || (source === "public") === isOfficial(r)));
 }
 function updateAdminControls() {
   $("auditOpen").disabled = !songs.length;
@@ -108,15 +108,17 @@ $("loadpublic").onclick = async () => {
   try {
     const published = await loadCatalog();
     if (!published.length) throw Error("読み込める公開曲がありません");
-    const kept = songs.filter(isPrivate);
+    const kept = songs.filter((r) => !isOfficial(r));
     const ids = new Set(kept.map(key));
     const next = published.filter((r) => !ids.has(key(r)));
+    if (!next.length)
+      throw Error("読み込める曲はすべて保護対象の下書きと重複しています。下書きは変更していません。");
     if (
       songs.length &&
       !confirm(
         "下書きの公開対象曲を公開データ " +
           next.length +
-          "曲で置き換えますか？ 非公式曲 " +
+          "曲で置き換えますか？ 公式以外の下書き " +
           kept.length +
           "曲は保持します。",
       )
@@ -136,6 +138,8 @@ const hints = {
   発売日: "例　2008/04/01 または 2008",
   タグ: "例　夏, 青春",
   楽曲区分: "OP・ED・挿入歌など",
+  公式区分: "「公式」のみJSON出力対象",
+  映像種別: "例　ムービー、静止画",
   開始秒: "先頭から",
   終了秒: "最後まで",
   動画URL: "https://youtu.be/…",
@@ -166,17 +170,13 @@ function edit(r = null) {
     "動画URL",
     "開始秒",
     "終了秒",
-    "公開",
   ];
   for (const name of order) {
-    const label = el("label", name === "公開" ? "公開区分" : name);
-    const input = el(name === "公開" ? "select" : "input");
+    const label = el("label", name);
+    const input = el("input");
     input.name = name;
-    if (name === "公開") {
-      input.add(new Option("公開対象", ""));
-      input.add(new Option("非公式（公開用JSONから除外）", "非公式"));
-    }
-    if (name === "公開" || name === "動画URL") label.className = "full";
+    if (name === "公式区分") input.setAttribute("list", "officialOptions");
+    if (name === "動画URL") label.className = "full";
     if (name === "曲ID" && r && songId(r)) input.readOnly = true;
     if (["曲名", "ゲーム名", "曲ID"].includes(name)) {
       input.required = true;
@@ -250,7 +250,7 @@ $("import").onclick = async () => {
     if (!window.XLSX) throw Error("Excelライブラリの読み込み失敗");
     let f = $("file").files[0];
     if (!f) throw Error("ファイルを選択してください");
-    const { headers, rows: a, fieldsAt, dateAt } = await readSongSheet(f);
+    const { headers, rows: a, fieldsAt, dateAt, skipRow, playHeader } = await readSongSheet(f);
     if (!headers.includes("曲ID")) throw Error("曲IDの見出しが必要です");
     let draft = songs.map((r) => ({ ...r })),
       seen = new Set(),
@@ -261,13 +261,11 @@ $("import").onclick = async () => {
     const match = sheetLookup(draft);
     const replacements = new Map();
     const excluded = new Set();
-    for (const [j, row] of a.entries()) {
-      const flag = String(row[headers.indexOf("公開")] ?? "").trim();
-      if (!flag || flag === "非公式") continue;
-      const id = String(row[headers.indexOf("曲ID")] ?? "").trim();
-      if (!id) throw Error(`${j + 2}行目：公開除外には曲IDが必要です`);
+    for (const row of a) {
+      if (!skipRow(row)) continue;
       const fields = fieldsAt(row);
-      if (fields.動画URL && !vid(fields.動画URL)) throw Error(`${j + 2}行目：動画URLが不正です`);
+      // 不明な曲や不正なURLで、別の動画を削除しない。
+      if (!songId(fields) || (fields.動画URL && !vid(fields.動画URL))) continue;
       excluded.add(key(match(fields) ?? fields));
     }
     draft = draft.filter((r) => {
@@ -279,6 +277,10 @@ $("import").onclick = async () => {
     });
     for (let [j, row] of a.entries()) {
       if (!row.some((x) => String(x ?? "").trim())) continue;
+      if (skipRow(row)) {
+        skipped++;
+        continue;
+      }
       const r = fieldsAt(row);
       const id = songId(r);
       if (r.動画URL && !vid(r.動画URL)) throw Error(`${j + 2}行目：動画URLが不正です`);
@@ -308,8 +310,6 @@ $("import").onclick = async () => {
         continue;
       }
       const merged = { ...old, ...r };
-      if (headers.includes("公開"))
-        merged["公開"] = String(row[headers.indexOf("公開")] ?? "").trim() === "非公式" ? "非公式" : "";
       if (!merged["ゲーム名"] || !merged["曲名"] || (merged["動画URL"] && !vid(merged["動画URL"])))
         throw Error(`${j + 2}行目：曲情報またはURLが不正です`);
       if (old) {
@@ -324,7 +324,13 @@ $("import").onclick = async () => {
     }
     if (
       deleted &&
-      !confirm("公開列の指定により下書きから " + deleted + " 曲を削除します。続行しますか？")
+      !confirm(
+        "「" +
+          playHeader +
+          "」列に値があるため、一致する下書き " +
+          deleted +
+          " 曲を削除します。続行しますか？\nキャンセルすると、今回の取り込み全体を中止します。",
+      )
     )
       return;
     applyDraft(
@@ -342,7 +348,7 @@ $("import").onclick = async () => {
 };
 $("export").onclick = () => {
   if (!window.XLSX) return alert("Excelライブラリ未読込");
-  writeSongSheet(idDescending(songs), [...cols, "公開"], "eroge_songs.xlsx");
+  writeSongSheet(idDescending(songs), "eroge_songs.xlsx");
 };
 function downloadJson(data, name) {
   const url = URL.createObjectURL(
@@ -374,11 +380,10 @@ $("adminFile").onchange = async () => {
     if (data?.format !== adminFormat) throw Error("管理画面で保存したバックアップを選んでください。");
     const rows = auditDraft(data.songs);
     if (!rows.length) throw Error("復元する曲がありません。");
-    const fields = [...cols, "公開"];
     if (
       rows.some(
         (r) =>
-          fields.some((field) => r[field] != null && !["string", "number"].includes(typeof r[field])) ||
+          cols.some((field) => r[field] != null && !["string", "number"].includes(typeof r[field])) ||
           !norm(r.曲名) ||
           !norm(r.ゲーム名),
       )
@@ -392,8 +397,8 @@ $("adminFile").onchange = async () => {
           songs.length +
           "曲をバックアップの " +
           rows.length +
-          "曲（非公式 " +
-          rows.filter(isPrivate).length +
+          "曲（JSON出力対象外 " +
+          rows.filter((r) => !isOfficial(r)).length +
           "曲を含む）で置き換えますか？ この操作は元に戻せません。",
       )
     )
@@ -407,13 +412,16 @@ $("adminFile").onchange = async () => {
   }
 };
 $("publish").onclick = () => {
-  if (songs.some((r) => !songId(r)) || new Set(songs.map(key)).size !== songs.length)
+  const eligible = songs.filter(isOfficial);
+  if (eligible.some((r) => !songId(r)) || new Set(eligible.map(key)).size !== eligible.length)
     return alert("曲IDの空欄、または曲IDと動画の組み合わせの重複を解消してください");
-  const published = idDescending(songs.filter((r) => !isPrivate(r))).map((r) =>
+  const published = idDescending(eligible).map((r) =>
     Object.fromEntries(cols.map((c) => [c, r[c] ?? ""])),
   );
   downloadJson(published, "songs.json");
-  notify("公開用JSONを出力します。公開には player/songs.json の更新が必要です。");
+  notify(
+    "公式曲 " + published.length + "曲を出力しました。公開には player/songs.json の更新が必要です。",
+  );
 };
 (() => {
   const d = $("auditDialog"),
