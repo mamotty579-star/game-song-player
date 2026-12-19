@@ -539,10 +539,6 @@ dialog .row > button,
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.trackInfo .songId {
-  font-family: ui-monospace, monospace;
-  overflow-wrap: anywhere;
-}
 .meta .trackTags {
   color: var(--accent);
 }

@@ -349,9 +349,6 @@
   #rows .trackInfo {
     padding-right: 5px;
   }
-  #library #rows .songId {
-    font-size: 11px;
-  }
   #fields :is(input, select),
   #file,
   #auditKey {

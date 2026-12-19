@@ -18,15 +18,6 @@ function loadExcel() {
   return excelLoading;
 }
 
-function ensurePersonalData() {
-  if (personalBlocked || changesBlocked)
-    throw Error("個人データを読み込めません。保存設定を確認してください。");
-  checkChangesStorage();
-  const saved = validatePersonalList(JSON.parse(localStorage.getItem(personalStorage) || "[]"));
-  if (JSON.stringify(saved) !== JSON.stringify(personalSongs))
-    throw Error("別の画面で個人曲が更新されました。再読み込みしてください。");
-}
-
 $("export").onclick = async () => {
   $("export").disabled = true;
   try {
@@ -46,24 +37,9 @@ $("export").onclick = async () => {
   }
 };
 
-// ID が空の行を同じファイルから再入力しても同じ曲を増やさない。
-function importIdentity(r) {
-  return JSON.stringify([legacyKey(r), vid(r.動画URL), seconds(r.開始秒) ?? 0, seconds(r.終了秒)]);
-}
 function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow }) {
-  for (const name of ["曲名", "動画URL"]) {
-    if (!headers.includes(name) && !headers.includes("曲ID"))
-      throw Error(`1行目に「${name}」の見出しが必要です。`);
-  }
   const personal = new Map(personalSongs.map((r) => [key(r), r]));
-  const match = sheetLookup(personalSongs);
-  const protectedKeys = new Set([...catalog, ...publicSongs].map(key));
-  for (const [id, change] of publicChanges) {
-    const r = originals.get(id);
-    if (r) protectedKeys.add(key({ ...r, ...change.fields }));
-  }
-  const identities = new Set([...catalog, ...personalSongs].map(importIdentity));
-  const seen = new Set();
+  const protectedKeys = publicVideoIds();
   const added = [],
     updated = [];
   let skipped = 0;
@@ -71,29 +47,23 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow
   for (const [index, row] of rows.entries()) {
     if (!row.some((x) => String(x).trim())) continue;
     const fields = fieldsAt(row);
-    const id = songId(fields);
     if (skipRow(row) || String(row[origin] ?? "").trim() === "公開曲" || fields.動画URL === "") {
       skipped++;
       continue;
     }
     try {
-      const old = match(fields);
-      const ref = key(old ?? fields);
-      if (protectedKeys.has(ref) || !(fields.動画URL ?? old?.動画URL)) {
+      const ref = key(fields);
+      if (protectedKeys.has(ref)) {
         skipped++;
         continue;
       }
-      if (id && seen.has(ref))
-        throw Error("ファイル内で曲IDと動画の組み合わせが重複しています（" + id + "）");
-      if (id) seen.add(ref);
+      const old = personal.get(ref);
       if (fields.発売日) fields.発売日 = dateAt(index, fields.発売日);
-      const song = validatePersonal({ ...old, ...fields, 曲ID: id || newPersonalId() });
-      const identity = importIdentity(song);
-      if ((!id && identities.has(identity)) || (old && cols.every((c) => song[c] === old[c]))) {
+      const song = validatePersonal({ ...old, ...fields });
+      if (old && cols.every((c) => song[c] === old[c])) {
         skipped++;
         continue;
       }
-      identities.add(identity);
       personal.set(key(song), song);
       (old ? updated : added).push(song);
     } catch (e) {
@@ -140,7 +110,7 @@ $("file").onchange = async () => {
     if (updated.length) {
       const detail = el("details");
       detail.append(el("summary", "更新する個人曲を確認"));
-      for (const r of updated) detail.append(el("div", songId(r) + "　" + r.曲名));
+      for (const r of updated) detail.append(el("div", r.曲名 + "　" + r.動画URL));
       preview.append(detail);
     }
     pendingImport = plan;

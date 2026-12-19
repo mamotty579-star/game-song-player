@@ -141,7 +141,6 @@ const fields = {
   singer: "歌手名",
   titleFilter: "曲名",
   tag: "タグ",
-  filterId: "曲ID",
   release: "発売日",
   distribution: "流通",
   age: "年齢",
@@ -159,7 +158,7 @@ let filters = { ...defaults },
   tabSongs = [],
   tabEntries = [];
 const orderKey = management ? "order.admin.v1" : "order.index.v1";
-const poolDirection = management ? -1 : 1; // 管理画面は曲ID降順、公開画面は登録順
+const poolDirection = management ? -1 : 1;
 function initialDirection(column) {
   if (!column) return poolDirection;
   return column === "発売日" ? -1 : 1;
@@ -194,7 +193,6 @@ const base = [
   "発売日",
   "ブランド名",
   "タグ",
-  "曲ID",
   ...extraColumns,
   ...(management ? ["公開"] : []),
 ];
@@ -254,7 +252,7 @@ function pool(source = filters.source) {
   if (source === "personal") return personalSongs;
   return demoMode() ? demoSongs : songs.filter((r) => !isDemo(r));
 }
-const searchColumns = management ? cols.filter((c) => c !== "曲ID") : cols;
+const searchColumns = cols;
 const searchIndex = new WeakMap();
 function singerText(r) {
   return String(r.歌手名 ?? "").trim() || "歌手不明";
@@ -279,7 +277,6 @@ function matchSong(criteria, query) {
         if (!value) return true;
         if (c === "歌手名" && !norm(r.歌手名)) return singerText(r).includes(value);
         if (c === "公式区分") return norm(r[c]) === norm(value);
-        if (c === "曲ID") return norm(songId(r)) === norm(value.replace(/^#/, ""));
         return matchesFilter(r, c, value);
       })
     )
@@ -326,7 +323,6 @@ function relatedValues(r, c) {
   if (c === "関連ブランド") return names(r[c], c);
   if (c === "楽曲区分") return [String(category(r)).trim()].filter(Boolean);
   if (c === "タグ") return tags(r);
-  if (c === "曲ID") return [songId(r) ? "#" + songId(r) : "ID未設定"];
   if (c === "公開") return [isOfficial(r) ? "公開対象" : "対象外"];
   return [String(r[c] ?? "").trim()].filter(Boolean);
 }
@@ -389,7 +385,7 @@ function showTracks(
 function addPublicActions(d, r) {
   const id = originalKey(r);
   if (!originals.get(id)) {
-    d.append(el("p", "一意の曲IDがないため、この曲は自分用に変更できません。"));
+    d.append(el("p", "元の公開曲が見つからないため、この曲は自分用に変更できません。"));
     return;
   }
   const fields = publicChanges.get(id)?.fields || {};
@@ -449,7 +445,7 @@ function managePublicChanges() {
     if (!publicChanges.size) list.append(el("p", "編集・非表示にした公開曲はありません。"));
     for (const { id, fields, hidden } of publicChanges.values()) {
       const original = originals.get(id);
-      const name = fields.曲名 || original?.曲名 || "曲ID " + id;
+      const name = fields.曲名 || original?.曲名 || "配信停止中の曲";
       const info = div(
         "trackInfo",
         el("strong", name),
@@ -499,7 +495,6 @@ function details(r) {
     "媒体",
     ...videoColumns,
     ...(management ? ["公開"] : []),
-    "曲ID",
   ]) {
     if (relatedValues(r, c).length) summary.append(relatedLinks(r, c));
   }
@@ -578,7 +573,6 @@ function trackInfo(r) {
     if (c === "楽曲区分") item.className = "category";
     if (c === "ブランド名") item.className = "secondary";
     if (c === "発売日") item.className = "releaseYear";
-    if (c === "曲ID") item.className = "songId";
     if (c === "タグ") item.className = "trackTags";
     if (field === main) title.append(item);
     else meta.append(item);
@@ -707,7 +701,7 @@ $("query").oninput = () => {
 function syncOrder() {
   const list = getTab(tab);
   const { column, direction } = list ? list.order || { column: "", direction: 1 } : orders.all;
-  $("sort").options[0].textContent = list ? "元の順番" : management ? "曲ID順" : "登録順";
+  $("sort").options[0].textContent = list ? "元の順番" : "登録順";
   $("sort").querySelector('[value="manual"]').hidden = !!list || !Array.isArray(manualOrders.all);
   $("sort").querySelector('[value="shuffle"]').hidden = column !== "shuffle";
   $("direction").hidden = column === "shuffle";

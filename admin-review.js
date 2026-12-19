@@ -7,16 +7,42 @@ const officialReview = (() => {
     videos = new Map(),
     approvals = new Map(),
     saved = null;
+  let migrated = false;
   try {
     saved = localStorage.getItem(store);
     const data = JSON.parse(saved || "{}");
     channels = new Map(data.channels);
     videos = new Map(data.videos);
-    approvals = new Map(data.approvals);
+    const previous = new Map(data.approvals);
+    approvals = migrateApprovals(previous);
+    migrated = [...approvals.keys()].some((id) => !previous.has(id));
   } catch {
     channels.clear();
     videos.clear();
     approvals.clear();
+  }
+  // 旧確認は動画・ブランド・投稿元が変わっていない場合だけ引き継ぐ。
+  function migrateApprovals(entries) {
+    const result = new Map();
+    for (const [ref, value] of entries) {
+      try {
+        const parts = JSON.parse(value);
+        if (!Array.isArray(parts) || !parts.every((v) => typeof v === "string")) continue;
+        if (parts.length === 4 && ref === parts[0] + "-" + parts[1]) parts.shift();
+        if (parts.length !== 3 || videoRef(ref) !== parts[0]) continue;
+        uniqueEntry(result, parts[0], JSON.stringify(parts));
+      } catch {
+        /* 壊れた確認記録は再確認する */
+      }
+    }
+    return new Map([...result].filter(([, value]) => value));
+  }
+  if (migrated) {
+    try {
+      persist();
+    } catch (error) {
+      reportError(error);
+    }
   }
   function snapshot() {
     return { channels: [...channels], videos: [...videos], approvals: [...approvals] };
@@ -61,15 +87,17 @@ const officialReview = (() => {
           /^[\w-]{11}$/.test(id) &&
           ((fields(v, ["id"]) && v.id === "") || (fields(v, ["id", "name"]) && validChannel(v.id))),
       ),
-      approvals: entries(data?.approvals, (_, v) => {
-        if (!text(v)) return false;
-        try {
-          const a = JSON.parse(v);
-          return Array.isArray(a) && a.length === 4 && a.every(text);
-        } catch {
-          return false;
-        }
-      }),
+      approvals: migrateApprovals(
+        entries(data?.approvals, (_, v) => {
+          if (!text(v)) return false;
+          try {
+            const a = JSON.parse(v);
+            return Array.isArray(a) && [3, 4].includes(a.length) && a.every(text);
+          } catch {
+            return false;
+          }
+        }),
+      ),
     };
   }
   function restore(rows, state) {
@@ -119,12 +147,7 @@ const officialReview = (() => {
                 : "登録チャンネルの投稿・公式区分を確認";
     const warning = !channel || (official ? !trusted : !!registration);
     // 同じ動画を別の曲に付けた場合や、投稿元・ブランドが変わった場合は再確認。
-    const fingerprint = JSON.stringify([
-      songId(r),
-      id,
-      brand(r),
-      channel ?? (video ? "failed" : "unknown"),
-    ]);
+    const fingerprint = JSON.stringify([id, brand(r), channel ?? (video ? "failed" : "unknown")]);
     const checked = !!id && official && approvals.get(key(r)) === fingerprint;
     return { id, video, channel, registration, trusted, problem, warning, fingerprint, checked };
   }
@@ -172,7 +195,7 @@ const officialReview = (() => {
     return div(
       "reviewSong",
       el("strong", r.曲名),
-      el("small", ["#" + songId(r), brand(r), r.ゲーム名].filter(Boolean).join(" ｜ ")),
+      el("small", [brand(r), r.ゲーム名].filter(Boolean).join(" ｜ ")),
       id ? link("動画を開く ↗　" + id, "watch?v=" + id) : el("span", "動画URLなし・不正"),
     );
   }
@@ -560,14 +583,8 @@ const officialReview = (() => {
   }
   function changes(before, after) {
     const exact = new Map(before.map((r) => [key(r), r]));
-    const byId = new Map();
-    for (const r of before) {
-      if (!byId.has(songId(r))) byId.set(songId(r), []);
-      byId.get(songId(r)).push(r);
-    }
     const updated = [];
     const entries = [];
-    const kept = new Set(after.map(key));
     for (const r of after) {
       const old = exact.get(key(r));
       const reasons = [];
@@ -580,23 +597,11 @@ const officialReview = (() => {
         reasons.push("新規の公式曲");
       }
       if (!reasons.length) continue;
-      const others = (byId.get(songId(r)) || []).filter((x) => key(x) !== key(r) && isOfficial(x));
-      if (others.length && isOfficial(r)) reasons.push("同じ曲IDの別動画あり");
       const box = div("reviewSong", el("strong", reasons.join(" ・ ")));
       if (isOfficial(r)) {
         const target = div("reviewSong");
         entries.push({ r, target });
         box.append(target);
-        for (const other of others) {
-          const id = vid(other.動画URL);
-          if (id)
-            box.append(
-              link(
-                (kept.has(key(other)) ? "残る動画" : "削除予定の動画") + " ↗　" + id,
-                "watch?v=" + id,
-              ),
-            );
-        }
       }
       updated.push(div("reviewCard", songInfo(r), box));
     }
@@ -610,7 +615,7 @@ const officialReview = (() => {
         el(
           "p",
           updated.length +
-            "曲の変更があります。同じ曲IDでも動画IDが異なると別の曲になります。チャンネル登録は即時保存され、曲の取り込みを中止しても残ります。",
+            "曲の変更があります。動画IDが異なる場合は別の曲になります。チャンネル登録は即時保存され、曲の取り込みを中止しても残ります。",
         ),
         importChannels(d, entries, submit),
         list,

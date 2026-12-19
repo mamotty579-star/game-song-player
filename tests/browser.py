@@ -48,7 +48,7 @@ with sync_playwright() as pw:
     context = b.new_context(viewport={'width':390,'height':844}, locale='ja-JP')
     p = create(390, [], context)
     p.evaluate("""localStorage.setItem('erogeSongAdmin.v1',JSON.stringify([{
-        曲ID:'123', 曲名:'保存した曲', ゲーム名:'作品', 公開:'非公式'
+        動画URL:'https://youtu.be/abcdefghijk', 曲名:'保存した曲', ゲーム名:'作品', 公開:'非公式'
     }]))""")
     p.add_init_script("""{
         const read = Storage.prototype.getItem;
@@ -101,6 +101,64 @@ with sync_playwright() as pw:
     assert not p.locator('#adminPassword').count() and '保存した曲' not in p.inner_text('#rows')
     context.close()
     print("admin login, wrong password, session, logout, saved draft and public access passed")
+    # Video ID migration. Preserve repeated plays in tabs, never create duplicate library songs.
+    for admin in [False,True]:
+        p = create(1280, [])
+        if admin: open_admin(p)
+        p.evaluate("""() => {
+          const ref = "18022-dlS3qYYqcqw";
+          const row = {曲名:"元の曲",ゲーム名:"作品",曲ID:"18022",ブランド名:"Key",公式区分:"公式",動画URL:"https://youtu.be/dlS3qYYqcqw"};
+          const dup = {...row,曲名:"重複した曲",曲ID:"20000",動画URL:"https://youtube.com/watch?v=dlS3qYYqcqw&t=50"};
+          localStorage.setItem(management?storage:personalStorage, JSON.stringify([row,dup,{...row,曲ID:"300",曲名:"2曲目",動画URL:"https://youtu.be/-a-BdEfHijk"}]));
+          localStorage.setItem(plStorage, JSON.stringify([{id:"selected",name:"保存",keys:[ref,"300--a-BdEfHijk",ref]}]));
+          localStorage.setItem(prefStore, JSON.stringify({favorites:[],history:[[ref,{count:4,last:20}],["20000-dlS3qYYqcqw",{count:2,last:30}]]}));
+          if (management) localStorage.setItem("gameSongPlayer.officialReview.v1", JSON.stringify({
+            channels:[],videos:[],approvals:[[ref,JSON.stringify(["18022","dlS3qYYqcqw","Key","unknown"])]]
+          }));
+        }""")
+        p.reload()
+        wait_ready(p)
+        assert p.evaluate('''() => {
+          const list=JSON.parse(localStorage.getItem(management?storage:personalStorage));
+          const refs=JSON.parse(localStorage.getItem(plStorage))[0].keys;
+          return list.length===2 && list.every(r=>!("曲ID" in r)) && results.length===2 &&
+            history.get("dlS3qYYqcqw").count===6 && refs.join(",")==="dlS3qYYqcqw,-a-BdEfHijk,dlS3qYYqcqw" &&
+            customTabs[0].entries.every(e=>e.song && key(e.song)===e.ref) &&
+            (!management || officialReview.inspect(songs[0]).checked);
+        }''')
+        assert not p.locator('#filterId').count() and '曲ID' not in p.locator('body').text_content()
+        p.click('#dataMenu')
+        with p.expect_download() as excluded:
+            p.get_by_text('保留した曲をExcel出力').click()
+        assert excluded.value.suggested_filename=='video-conflicts.xlsx'
+        with p.expect_download() as saved:
+            p.click('#adminBackup' if admin else '#personalBackup')
+        dump=json.loads(saved.value.path().read_bytes())
+        assert len(dump['songs'])==2 and '曲ID' not in str(dump) and '18022-' not in str(dump)
+        p.click('#data .close')
+        if admin:
+            p.click('#newSong')
+            for c,v in [('曲名','新曲'),('ゲーム名','作品'),('動画URL','https://www.youtube.com/embed/dlS3qYYqcqw')]:
+                p.fill(f'#fields [name="{c}"]',v)
+            p.click('#editform [type=submit]')
+            assert '登録されています' in p.inner_text('#editError')
+            p.click('#cancel')
+        else:
+            p.click('#personalAdd')
+            form=p.locator('.personal-dialog')
+            form.get_by_label('曲名',exact=True).fill('新曲')
+            form.get_by_label('動画URL',exact=True).fill('https://www.youtube.com/shorts/dlS3qYYqcqw')
+            form.get_by_text('保存',exact=True).click()
+            assert '登録されています' in form.inner_text()
+            form.get_by_text('キャンセル').click()
+        transfer(p,'#openImport')
+        p.set_input_files('#file',dict(name='重複.csv',mimeType='text/csv',
+            buffer='曲名,動画URL,再生\n変更,https://youtu.be/dlS3qYYqcqw,\n除外,https://youtube.com/watch?v=dlS3qYYqcqw,×\n'.encode()))
+        if admin:p.click('#import')
+        p.wait_for_function('$("importError").textContent.includes("2行目と3行目")')
+        assert p.evaluate('results.length===2 && resolveKey("dlS3qYYqcqw").曲名==="元の曲"')
+        p.close()
+    print("legacy video mapping, local conflict recovery, backup isolation and duplicate URL checks passed")
     # Combined UI. Check that opening a list or selecting a group uses the same tracks as its count.
     catalog=[dict(曲ID=str(i),曲名='曲'+str(i),ゲーム名='作品',ブランド名='Key' if i!=3 else '別会社',
                   動画URL='https://youtu.be/'+str(i)*11,公式区分='公式',発売日='202'+str(i)+'/01/01',
@@ -192,7 +250,7 @@ with sync_playwright() as pw:
     changes=p.locator('#officialChanges')
     changes.wait_for()
     assert changes.locator('.reviewCard').count()==4
-    for title in ['非公式 → 公式','空欄 → 公式','同じ曲IDの別動画','残る動画','新規の公式曲']:
+    for title in ['非公式 → 公式','空欄 → 公式','新規の公式曲']:
         assert title in changes.inner_text(),title
     changes.get_by_text('戻る',exact=True).click()
     assert p.evaluate('songs.length===5 && !isOfficial(songs[0])')
@@ -258,7 +316,7 @@ with sync_playwright() as pw:
     transfer(p,'#publish')
     assert p.is_enabled('#confirmPublish')
     review.locator('.close').click()
-    p.evaluate("""applyDraft(songs.map(s=>songId(s)==='3'?{...s,動画URL:'https://youtu.be/abcdefghijk'}:s),'変更')""")
+    p.evaluate("""applyDraft(songs.map(s=>key(s)==='33333333333'?{...s,動画URL:'https://youtu.be/abcdefghijk'}:s),'変更')""")
     transfer(p,'#publish')
     assert p.is_disabled('#confirmPublish') and review.locator('input').count()==1
     assert 'abcdefghijk' in review.inner_text()
@@ -524,18 +582,18 @@ with sync_playwright() as pw:
             assert not p.inner_text('#importError'), p.inner_text('#importError')
         input_xlsx([['曲ID','ゲーム名','曲名','動画URL','歌手','発売日','媒体','開始秒','終了秒','タグ'],
                     ['001','作品','曲','https://youtu.be/abcdefghijk','歌手','2024','CD',5,20,'タグ']])
-        assert p.evaluate('resolveKey("id:001").開始秒==="5"')
-        input_xlsx([['曲ID','歌手','発売日','終了秒','開始秒'],['001',None,None,25]])
+        assert p.evaluate('resolveKey("abcdefghijk").開始秒==="5"')
+        input_xlsx([['動画URL','歌手','発売日','終了秒','開始秒'],['https://youtu.be/abcdefghijk',None,None,25]])
         p.reload()
         wait_ready(p)
-        song = p.evaluate('resolveKey("id:001")')
+        song = p.evaluate('resolveKey("abcdefghijk")')
         assert all(song[k]=='' for k in ['開始秒','歌手名','発売日'])
         assert song['終了秒']=='25' and song['媒体']=='CD' and song['タグ']=='タグ'
         assert song['曲名']=='曲' and song['動画URL']=='https://youtu.be/abcdefghijk'
         assert '歌手不明' in p.inner_text('#rows')
         input_xlsx([['曲ID','曲名','ゲーム名','動画URL','開始秒','終了秒','タグ'],
                     ['001','新曲名','作品','https://youtu.be/abcdefghijk',0,None,None]])
-        song = p.evaluate('resolveKey("id:001")')
+        song = p.evaluate('resolveKey("abcdefghijk")')
         assert song['開始秒']=='0' and song['終了秒']==song['タグ']=='' and song['曲名']=='新曲名'
         assert song['媒体']=='CD'
         input_xlsx([['曲ID','ゲーム名','曲名','動画URL'],
@@ -546,12 +604,12 @@ with sync_playwright() as pw:
         assert p.evaluate('resolveKey("18022-dlS3qYYqcqw").曲名==="変更後" && !resolveKey("id:18022")')
         assert p.evaluate('resolveKey("18022-dlS3qYYqcqW").曲名==="別動画"')
         p.evaluate('''() => {
-          const rows = songs.filter(r => songId(r)==="18022");
+          const rows = songs.filter(r => key(r).startsWith("dlS3"));
           commitTabs([makeTab('複数', rows.map(makeEntry))]);
         }''')
         p.reload()
         wait_ready(p)
-        assert p.evaluate('customTabs[0].entries.map(e=>key(e.song))')==["18022-dlS3qYYqcqw","18022-dlS3qYYqcqW"]
+        assert p.evaluate('customTabs[0].entries.map(e=>key(e.song))')==["dlS3qYYqcqw","dlS3qYYqcqW"]
         with p.expect_download() as result:
             transfer(p,'#export')
         sheet = p.evaluate('''buf => {
@@ -559,30 +617,30 @@ with sync_playwright() as pw:
           return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, raw:false});
         }''',list(result.value.path().read_bytes()))
         assert 'ID' not in sheet[0] and '動画URL' in sheet[0]
-        assert [r[sheet[0].index('曲ID')] for r in sheet[1:]].count('18022')==2
+        assert '曲ID' not in sheet[0] and len(sheet)==4
         transfer(p,'#openImport')
         p.set_input_files('#file',dict(name='差分.csv',mimeType='text/csv',buffer='曲ID,曲名\n18022,不明\n'.encode()))
         if admin: p.click('#import')
-        p.wait_for_function('$("importError").textContent.includes("複数")')
+        p.wait_for_function('$("importError").textContent.includes("動画URL")')
         p.click('#cancelImport')
         assert p.evaluate('resolveKey("18022-dlS3qYYqcqw").曲名==="変更後"')
         input_xlsx([['曲ID','ゲーム名','曲名','動画URL','再生','公式区分','映像種別'],
-                    ['21','作品','公開用','https://youtu.be/abcdefghijk','','公式','PV'],
-                    ['22','作品','個人用','https://youtu.be/abcdefghijk','　','非公式','静止画'],
-                    ['23','作品','除外1','https://youtu.be/abcdefghijk','非公式','公式','PV'],
-                    ['24','作品','除外2','https://youtu.be/abcdefghijk',0,'公式','PV'],
+                    ['21','作品','公開用','https://youtu.be/2121212121x','','公式','PV'],
+                    ['22','作品','個人用','https://youtu.be/2222222222x','　','非公式','静止画'],
+                    ['23','作品','除外1','https://youtu.be/2323232323x','非公式','公式','PV'],
+                    ['24','作品','除外2','https://youtu.be/2424242424x',0,'公式','PV'],
                     ['25','作品','除外3','不正なURL','×','公式','PV']])
-        assert p.evaluate('resolveKey("id:21").映像種別==="PV" && resolveKey("id:22").公式区分==="非公式"')
-        assert p.evaluate('["23","24","25"].every(id=>!resolveKey("id:"+id))')
-        assert p.evaluate('songs.filter(matchSong({...defaults,officialClass:"公式"},"")).map(songId)')==['21']
-        assert p.evaluate('songs.filter(matchSong(defaults,"静止画")).map(songId)')==['22']
+        assert p.evaluate('resolveKey("2121212121x").映像種別==="PV" && resolveKey("2222222222x").公式区分==="非公式"')
+        assert p.evaluate('!songs.some(r=>r.曲名.startsWith("除外"))')
+        assert p.evaluate('songs.filter(matchSong({...defaults,officialClass:"公式"},"")).map(key)')==['2121212121x']
+        assert p.evaluate('songs.filter(matchSong(defaults,"静止画")).map(key)')==['2222222222x']
         if admin:
             transfer(p,'#publish')
             p.check('#officialExport input')
             with p.expect_download() as export:
                 p.click('#confirmPublish')
             catalog = json.loads(export.value.path().read_bytes())
-            assert len(catalog)==1 and catalog[0]['曲ID']=='21' and catalog[0]['公式区分']=='公式'
+            assert len(catalog)==1 and '曲ID' not in catalog[0] and catalog[0]['公式区分']=='公式'
             assert catalog[0]['映像種別']=='PV' and '再生' not in catalog[0] and '公開' not in catalog[0]
         with p.expect_download() as result:
             transfer(p,'#export')
@@ -592,44 +650,44 @@ with sync_playwright() as pw:
         }""",list(result.value.path().read_bytes()))
         assert all('公開' not in r and r['再生']=='' and 'ID' not in r for r in output)
         assert any(r['公式区分']=='非公式' and r['映像種別']=='静止画' for r in output)
-        flags = [['曲ID','曲名','再生','映像種別'], ['21','除外','×',''], ['22','更新後','','']]
+        flags = [['動画URL','曲名','再生','映像種別'], ['https://youtu.be/2121212121x','除外','×',''], ['https://youtu.be/2222222222x','更新後','','']]
         if admin:
             p.evaluate('() => {window.savedConfirm=window.confirm; window.confirm = text => {window.question=text; return false}}')
             transfer(p,'#openImport')
             p.set_input_files('#file',dict(name='確認.csv',mimeType='text/csv',
-                buffer='曲ID,曲名,再生\n21,除外,×\n22,更新後,\n'.encode()))
+                buffer='動画URL,曲名,再生\nhttps://youtu.be/2121212121x,除外,×\nhttps://youtu.be/2222222222x,更新後,\n'.encode()))
             p.click('#import')
             p.wait_for_function('!$("import").disabled')
             assert p.evaluate('question.includes("再生") && question.includes("1 曲")')
-            assert p.evaluate('resolveKey("id:21") && resolveKey("id:22").曲名==="個人用"')
+            assert p.evaluate('resolveKey("2121212121x") && resolveKey("2222222222x").曲名==="個人用"')
             p.click('#cancelImport')
             p.evaluate('() => {window.confirm=window.savedConfirm}')
         input_xlsx(flags)
         p.reload()
         wait_ready(p)
-        assert p.evaluate('!!resolveKey("id:21")') == (not admin)
-        assert p.evaluate('resolveKey("id:22").映像種別==="" && resolveKey("id:22").曲名==="更新後"')
+        assert p.evaluate('!!resolveKey("2121212121x")') == (not admin)
+        assert p.evaluate('resolveKey("2222222222x").映像種別==="" && resolveKey("2222222222x").曲名==="更新後"')
         p.close()
-    print("XLSX blank cells, composite keys, ambiguous updates, roundtrip and input/output icons passed")
+    print("XLSX blank cells, video keys, missing URLs, roundtrip and input/output icons passed")
 
     for admin in (False, True):
         p = create(390, [dict(曲ID='18022',曲名='元曲',ゲーム名='作品',動画URL='https://youtu.be/dlS3qYYqcqw')])
         if admin: open_admin(p)
         assert not p.locator('#smart').count()
         p.evaluate("""() => {
-          const ref = "id:18022";
+          const ref = "18022-dlS3qYYqcqw";
           localStorage.setItem(plStorage,JSON.stringify([{id:"selected",name:"旧",keys:[ref,ref]}]));
           localStorage.setItem(prefStore,JSON.stringify({favorites:[],history:[[ref,{count:8,last:123}]]}));
           write(orderKey,{all:{column:"shuffle",direction:1,keys:[ref]}});
           write(manualKey,{all:[ref]});
           write(sessionKey,{tab:"selected",ref,index:1,pos:13});
           initialized=false;
-          if(!management) localStorage.setItem(changesStorage,JSON.stringify([{id:"18022",fields:{曲名:"旧編集"},hidden:false}]));
+          if(!management) localStorage.setItem(changesStorage,JSON.stringify([{id:"18022-dlS3qYYqcqw",fields:{曲名:"旧編集"},hidden:false}]));
         }""")
         p.reload()
         wait_ready(p)
         assert p.evaluate('''() => {
-          const ref = "18022-dlS3qYYqcqw";
+          const ref = "dlS3qYYqcqw";
           return JSON.parse(localStorage.getItem(plStorage))[0].keys.every(k=>k===ref) &&
               history.get(ref).count===8 && orders.all.keys[0]===ref && manualOrders.all[0]===ref &&
               resumePoint.pos===13 && resumePoint.entry===customTabs[0].entries[1];
@@ -646,8 +704,8 @@ with sync_playwright() as pw:
             edit.get_by_text("保存", exact=True).click()
         p.reload()
         wait_ready(p)
-        assert p.evaluate('''customTabs[0].entries.every(e=>e.ref==="18022-abcdefghijk" && key(e.song)===e.ref)
-          && history.get("18022-abcdefghijk").count===8 && manualOrders.all[0]==="18022-abcdefghijk"''')
+        assert p.evaluate('''customTabs[0].entries.every(e=>e.ref==="abcdefghijk" && key(e.song)===e.ref)
+          && history.get("abcdefghijk").count===8 && manualOrders.all[0]==="abcdefghijk"''')
         p.close()
     print("legacy tabs, resume, history, public changes, orders and video changes passed")
 
@@ -666,7 +724,7 @@ with sync_playwright() as pw:
     # Migrate the legacy lists once, including repeated songs and unavailable IDs.
     for page in ['', 'admin.html']:
         p = create(1280, [dict(曲ID=str(i), 曲名='曲'+str(i), ゲーム名='作品', 歌手名='歌手',
-                               動画URL='https://youtu.be/abcdefghijk') for i in range(4,0,-1)])
+                               動画URL='https://youtu.be/'+str(i).zfill(11)) for i in range(4,0,-1)])
         if page:
             open_admin(p)
         assert p.is_visible('#credits') and not p.locator('#addNow, .caption > button').count()
@@ -774,7 +832,7 @@ with sync_playwright() as pw:
 
     for page in ['', 'admin.html']:
         p = create(1280, [dict(曲ID=str(100-i), 曲名='曲'+str(i), ゲーム名='作品', 歌手名='歌手',
-                               動画URL='https://youtu.be/abcdefghijk') for i in range(70)])
+                               動画URL='https://youtu.be/'+str(i).zfill(11)) for i in range(70)])
         if page:
             open_admin(p)
         assert not p.locator('#visibility').count()
@@ -824,8 +882,8 @@ with sync_playwright() as pw:
         dict(曲ID="123", 曲名="配信曲", ゲーム名="作品", 動画URL="https://youtu.be/abcdefghijk"),
         dict(曲ID="124", 曲名="非表示", ゲーム名="作品", 動画URL="https://youtu.be/12345678901"),
     ])
-    p.evaluate('updatePublicChange("124-12345678901", {}, true)')
-    p.evaluate('updatePublicChange("123-abcdefghijk", {曲名:"自分用の曲"})')
+    p.evaluate('updatePublicChange("12345678901", {}, true)')
+    p.evaluate('updatePublicChange("abcdefghijk", {曲名:"自分用の曲"})')
     p.evaluate('localStorage.setItem("erogeSongAdmin.v1", "untouched")')
     assert p.evaluate("!window.XLSX")
     for w in [320,390,670,768,841,980,1280]:
@@ -839,8 +897,8 @@ with sync_playwright() as pw:
         p.set_input_files('#file', dict(name='songs.csv', mimeType='text/csv', buffer=csv.encode(encoding)))
         p.wait_for_function('!!$("importError").textContent || $("importPreview").textContent.includes("スキップ")')
     header = "曲ID,曲名,動画URL,発売日,歌手名,関連ブランド,流通,年齢,媒体,再生\n"
-    link = 'https://youtu.be/abcdefghijk'
-    data = header + f"123,上書き不可,{link}\n124,上書き不可,https://youtu.be/12345678901\n001,個人曲,{link},2024/7/8,歌手,関連,一般,全年齢,DVD,\n,自動採番,{link},2020\n99,未登録,\n"
+    link = 'https://youtu.be/ZZZZZZZZZZZ'
+    data = header + f"123,上書き不可,https://youtu.be/abcdefghijk\n124,上書き不可,https://youtu.be/12345678901\n001,個人曲,{link},2024/7/8,歌手,関連,一般,全年齢,DVD,\n,追加曲,https://youtu.be/YYYYYYYYYYY,2020\n99,未登録,\n"
     import_csv(data,'cp932')
     assert '追加 2曲　更新 0曲　スキップ 3曲' in p.inner_text('#importPreview')
     assert p.evaluate('personalSongs.length===0 && $("importDialog").scrollWidth <= $("importDialog").clientWidth')
@@ -849,7 +907,7 @@ with sync_playwright() as pw:
     import_csv(data)
     p.click('#import')
     assert p.evaluate('personalSongs.length===2 && publicSongs.length===1 && publicSongs[0].曲名==="自分用の曲" && catalog[0].曲名==="配信曲"')
-    assert p.evaluate('personalSongs[0].曲ID==="001" && personalSongs[0].発売日==="2024/07/08" && personalSongs[1].曲ID.startsWith("K")')
+    assert p.evaluate('personalSongs[0].発売日==="2024/07/08" && personalSongs.every(r=>!("曲ID" in r))')
     p.reload()
     wait_ready(p)
     import_csv(data)
@@ -872,7 +930,7 @@ with sync_playwright() as pw:
     p.set_input_files('#file', dict(name='export.xlsx', mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer=xlsx.value.path().read_bytes()))
     p.wait_for_function('$("importPreview").textContent.includes("スキップ 3曲")')
     assert p.is_disabled('#import')
-    assert p.evaluate('localStorage.getItem("erogeSongAdmin.v1")==="untouched" && publicChanges.get("124-12345678901").hidden')
+    assert p.evaluate('localStorage.getItem("erogeSongAdmin.v1")==="untouched" && publicChanges.get("12345678901").hidden')
     p.close()
     print("public Excel/CSV preview, ID protection, edit, reload and round-trip passed")
     # Selected rows share the library view and edits. Unknown singers are a display fallback only.
@@ -891,14 +949,14 @@ with sync_playwright() as pw:
         tab_button("一覧").click()
         assert p.locator('#rows .trackInfo').all_text_contents()==before
         p.click('#filter')
-        for field, value in [('filterId','100'), ('singer','歌手不明'), ('release','2024/1/2'),
+        for field, value in [('singer','歌手不明'), ('release','2024/1/2'),
                              ('distribution','一般'), ('age','全年齢'), ('medium','DVD'), ('officialClass','公式'), ('videoType','ムービー'), ('relatedBrand','系列')]:
             p.fill('#'+field, value)
         if admin:
             p.select_option('#source','public')
         p.click('#apply')
         assert p.locator('#rows .song').count()==1
-        assert p.evaluate('tabEntries[0].song.曲ID==="100" && customTabs[0].entries.length===4')
+        assert p.evaluate('key(tabEntries[0].song)==="abcdefghij0" && customTabs[0].entries.length===4')
         p.click('#reset')
         assert p.is_visible('#rows') and p.locator('#rows .song').count()==4
         if admin:
@@ -991,11 +1049,11 @@ with sync_playwright() as pw:
     print("shared field controls, hidden fields, multi-select, edges, mobile, persistence and reset passed")
     # Related lists use the same displayed values, labels and ordering as the library.
     samples = [
-        dict(曲ID="3", 曲名="曲A", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手A / 歌手B",
+        dict(動画URL="https://youtu.be/00000000000", 曲名="曲A", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手A / 歌手B",
              楽曲区分="OP", 流通="商業", 年齢="非18禁", 媒体="PC", 公式区分="公式", 映像種別="PV", タグ="春, 夜", 発売日="2008/01/01"),
-        dict(曲ID="2", 曲名="曲B", ゲーム名="作品B", ブランド名="ブランドB", 関連ブランド="ブランドA", 歌手名="歌手A",
+        dict(動画URL="https://youtu.be/11111111111", 曲名="曲B", ゲーム名="作品B", ブランド名="ブランドB", 関連ブランド="ブランドA", 歌手名="歌手A",
              使用="OP", 流通="同人", 年齢="18禁", 媒体="PC", 映像種別="PV", タグ="夜、夏", 発売日="2009", 公開="非公式"),
-        dict(曲ID="1", 曲名="曲C", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手C",
+        dict(動画URL="https://youtu.be/22222222222", 曲名="曲C", ゲーム名="作品A", ブランド名="ブランドA", 歌手名="歌手C",
              楽曲区分="ED", 流通="商業", 年齢="非18禁", 媒体="CD", 公式区分="公式", 映像種別="静止画", タグ="夜空", 発売日="2008"),
     ]
     for page in ['', 'admin.html']:
@@ -1004,7 +1062,7 @@ with sync_playwright() as pw:
             open_admin(p)
         p.click('#settings')
         options = p.locator('.settings section')
-        for label in ['流通','年齢','媒体','関連ブランド','公式区分','映像種別','タグ','曲ID'] + (['公開'] if page else []):
+        for label in ['流通','年齢','媒体','関連ブランド','公式区分','映像種別','タグ'] + (['公開'] if page else []):
             options.get_by_label(label, exact=True).check()
         options.get_by_label('歌手名', exact=True).uncheck()
         options.get_by_role('button',name='位置を変更',exact=True).click()
@@ -1023,7 +1081,7 @@ with sync_playwright() as pw:
                 && style('.category').backgroundColor==='rgba(0, 0, 0, 0)';
         }""")
         cases = [('OP',[0,1]), ('商業',[0,2]), ('非18禁',[0,2]), ('PC',[0,1]), ('夜',[0,1]),
-                 ('2008',[0,2]), ('ブランドA',[0,1,2]), ('作品A',[0,2]), ('#3',[0])]
+                 ('2008',[0,2]), ('ブランドA',[0,1,2]), ('作品A',[0,2])]
         cases += [('公式',[0,2]), ('非公式',[1]), ('PV',[0,1]), ('静止画',[2])]
         if page:
             cases += [('公開対象',[0,2]), ('対象外',[1])]
@@ -1054,7 +1112,7 @@ with sync_playwright() as pw:
     print('related values, tag boundaries, displayed fields, publication status and mobile dialog passed')
     tracks = [
         dict(曲ID=str(i), 曲名=name, ゲーム名=game, ブランド名=brand, 関連ブランド=other, 歌手名=singer,
-             発売日=date, 公式区分="公式", 流通="一般", 年齢="全年齢", 媒体="PC", 動画URL="https://youtu.be/abcdefghijk")
+             発売日=date, 公式区分="公式", 流通="一般", 年齢="全年齢", 媒体="PC", 動画URL="https://youtu.be/"+str(i)*11)
         for i,name,game,brand,other,singer,date in [
             (5,"A","Y","Red","","山本美禰子 / 鈴湯","2024/05/01"),
             (4,"B","Z","Blue","Red / Green","鈴湯","2023"),
@@ -1132,7 +1190,7 @@ with sync_playwright() as pw:
     assert p.evaluate('columns.order[0]==="歌手名" && !columns.shown.includes("ゲーム名")')
     for page in ['', 'admin.html']:
         if page:
-            p.evaluate('localStorage.setItem("erogeSongAdmin.v1", JSON.stringify([demoSongs[0]]))')
+            p.evaluate('localStorage.setItem("erogeSongAdmin.v1", JSON.stringify([{...demoSongs[0],動画URL:"https://youtu.be/abcdefghijk"}]))')
             open_admin(p)
         assert p.is_hidden('#video')
         assert p.locator('#scene, #rows .coverBtn img').count() == 0
@@ -1143,14 +1201,13 @@ with sync_playwright() as pw:
             row = p.locator(target + ' .trackInfo').first
             assert row.locator('.category').text_content() == 'OP'
             assert row.locator('.trackTags, .songId').count() == 0
-        section.get_by_label('曲ID', exact=True).check()
+        assert not section.get_by_label('曲ID', exact=True).count()
         section.get_by_label('楽曲区分', exact=True).uncheck()
         section.get_by_label('タグ', exact=True).check()
-        assert '#demo-0' in p.inner_text('#credits') and 'OP' not in p.inner_text('#credits')
+        assert 'OP' not in p.inner_text('#credits')
         assert '幻想的、夜' in p.inner_text('#credits')
         for target in ['#rows']:
             row = p.locator(target + ' .trackInfo').first
-            assert row.locator('.songId').inner_text() == '#demo-0'
             assert row.locator('.category').count() == 0
             assert row.locator('.trackTags').text_content() == '幻想的、夜'
         section.get_by_role('button',name='位置を変更',exact=True).click()
@@ -1158,10 +1215,10 @@ with sync_playwright() as pw:
         section.get_by_title('選択した項目を上へ').click()
         p.reload()
         wait_ready(p)
-        assert p.evaluate('columns.order.indexOf("タグ")===columns.order.indexOf("曲ID")-2 && !columns.shown.includes("楽曲区分")')
+        assert p.evaluate('columns.order.indexOf("タグ")===columns.order.indexOf("流通")-2 && !columns.shown.includes("楽曲区分")')
         assert p.locator('#rows .trackTags').count() >= 1
         assert p.locator('.trackInfo .category').count() == 0
-        assert p.locator('#rows .songId').count() >= 1
+        assert not p.locator('#rows .songId').count()
         p.click('#settings')
         p.get_by_text('列を初期設定に戻す', exact=True).click()
         assert p.locator('.songId').count() == 0
@@ -1172,7 +1229,7 @@ with sync_playwright() as pw:
         for i, name, work, brand, artist in [(2,'B','C','A','C'), (1,'C','A','B','A'), (3,'A','B','C','B')]
     ]
     for page in ['', 'admin.html']:
-        tracks = [dict(r, 動画URL='https://youtu.be/abcdefghijk') for r in data]
+        tracks = [dict(r, 動画URL='https://youtu.be/'+str(i)*11) for i,r in enumerate(data)]
         p = create(1280, tracks)
         if page:
             open_admin(p)
@@ -1397,7 +1454,7 @@ with sync_playwright() as pw:
     with p.expect_download() as info:
         click('#personalBackup')
     saved = json.loads(info.value.path().read_bytes())
-    assert saved['publicChanges'] == [{'id': '123-abcdefghijk', 'fields': {'曲名': '私の曲'}, 'hidden': True}]
+    assert saved['publicChanges'] == [{'id': 'abcdefghijk', 'fields': {'曲名': '私の曲'}, 'hidden': True}]
     assert not saved['songs']
     open_admin(p)
     assert p.evaluate('songs[0].曲名==="元の曲" && songs.length===2')
@@ -1503,7 +1560,7 @@ with sync_playwright() as pw:
     assert p.evaluate('personalSongs.length') == 1
     p.close()
     print('mobile passed')
-    rows = [{'公式区分': '公式', '曲ID': 'A' + str(i), '発売日': '2002', '曲名': '目を閉じた時に見えた長い長い物語 ' + str(i), '曲名カナ': 'メヲトジタ', 'ゲーム名': '旅の夜明けと夕暮れの果てに ～消えた町の物語～', 'タグ': '泣き曲, 夜', '歌手名': 'テスト', '動画URL': 'https://youtu.be/abcdefghijk', '開始秒': '12', '終了秒': '80'} for i in range(1000)]
+    rows = [{'公式区分': '公式', '曲ID': 'A' + str(i), '発売日': '2002', '曲名': '目を閉じた時に見えた長い長い物語 ' + str(i), '曲名カナ': 'メヲトジタ', 'ゲーム名': '旅の夜明けと夕暮れの果てに ～消えた町の物語～', 'タグ': '泣き曲, 夜', '歌手名': 'テスト', '動画URL': 'https://youtu.be/'+str(i).zfill(11), '開始秒': '12', '終了秒': '80'} for i in range(1000)]
     rows[-1]['ブランド名'] = 'テストブランド'
     rows[-1]['タグ'] += ', 星空'
     rows[-1]['発売日'] = '2002/11/23'
@@ -1544,6 +1601,7 @@ with sync_playwright() as pw:
     print('desktop and mocked YouTube passed')
     open_admin(p)
     p.wait_for_function('typeof initialized !== "undefined" && initialized && songs.length === 1000')
+    p.select_option('#sort','発売日')
     assert p.locator('header .tools > *').all_text_contents() == [
         '公開プレイヤーへ', '入力', '出力', '再生可否チェック'
     ]
@@ -1559,7 +1617,7 @@ with sync_playwright() as pw:
     p.fill('#query', 'A999')
     p.wait_for_function('results.length === 0')
     p.fill('#query', '星空')
-    p.wait_for_function('results.length === 1 && songId(results[0]) === "A999"')
+    p.wait_for_function('results.length === 1 && key(results[0]) === "00000000999"')
     click('#reset')
     assert p.inner_text('#rows .releaseYear') == '2002'
     assert '2002/11/23' not in p.locator('#rows .song').first.inner_text()

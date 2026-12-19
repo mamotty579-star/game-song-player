@@ -12,15 +12,15 @@
   const iv = payload.slice(16, 28);
   const scripts = [
     "vendor/xlsx-0.20.3.min.js",
-    "demo.js",
-    "library-data.js?v=26",
-    "library.js?v=33",
-    "excel.js?v=26",
-    "admin-review.js?v=33",
-    "admin.js?v=33",
+    "demo.js?v=34",
+    "library-data.js?v=34",
+    "library.js?v=34",
+    "excel.js?v=34",
+    "admin-review.js?v=34",
+    "admin.js?v=34",
     "tabs.js?v=33",
     "positions.js?v=26",
-    "playback.js?v=28",
+    "playback.js?v=34",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
@@ -78,7 +78,20 @@
     page.innerHTML = markup;
     // 保存済みの管理画面テンプレートに残る旧ボタンを挿入前に除く。
     page.content.querySelector("#addNow")?.remove();
-    document.body.replaceChildren(page.content);
+    const root = page.content;
+    root.querySelector("#filterId")?.closest("label")?.remove();
+    for (const option of root.querySelectorAll("#sort option")) {
+      if (!option.value) option.textContent = "登録順";
+      else if (option.value === "曲ID") option.remove();
+    }
+    for (const node of root.querySelectorAll("#importDialog p, #importDialog li, #guide p, #guide li")) {
+      if (!node.textContent.includes("曲ID")) continue;
+      node.textContent =
+        node.tagName === "LI"
+          ? "「再生」列に値がある登録済みの動画は、確認後に下書きから削除します。"
+          : "動画URLで照合し、同じ動画は更新します。URLの空欄は読み飛ばし、ファイル内に重複があると取り込みを中止します。";
+    }
+    document.body.replaceChildren(root);
     document.body.dataset.admin = "";
     document.title = "ゲームソング管理画面";
     document.getElementById("logout").onclick = logout;
