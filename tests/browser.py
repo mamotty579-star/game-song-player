@@ -39,6 +39,11 @@ with sync_playwright() as pw:
             p.click('#loginSubmit')
         wait_ready(p)
 
+    def transfer(p, target):
+        if p.locator('#dataInput').count():
+            p.click('#dataInput' if target in ['#loadpublic','#openImport','#channelImport'] else '#dataOutput')
+        p.click(target)
+
     # No management scripts or draft reads before login. Log out without losing stored work.
     context = b.new_context(viewport={'width':390,'height':844}, locale='ja-JP')
     p = create(390, [], context)
@@ -96,13 +101,80 @@ with sync_playwright() as pw:
     assert not p.locator('#adminPassword').count() and '保存した曲' not in p.inner_text('#rows')
     context.close()
     print("admin login, wrong password, session, logout, saved draft and public access passed")
+    # Combined UI. Check that opening a list or selecting a group uses the same tracks as its count.
+    catalog=[dict(曲ID=str(i),曲名='曲'+str(i),ゲーム名='作品',ブランド名='Key' if i!=3 else '別会社',
+                  動画URL='https://youtu.be/'+str(i)*11,公式区分='公式',発売日='202'+str(i)+'/01/01',
+                  歌手名=singer,タグ='夏,夏祭り') for i,singer in enumerate(['甲 / 乙','甲','乙'],1)]
+    for admin in (False,True):
+        p=create(1280,catalog)
+        if admin:
+            open_admin(p)
+            p.click('#dataInput')
+            assert p.locator('#dataInputDialog .transferLabel').count()==3
+            assert p.locator("#dataInputDialog #channelImport").is_visible()
+            p.click('#loadpublic')
+            p.wait_for_function('songs.length===3 && !$("loadpublic").disabled')
+            assert not p.is_visible('#dataInputDialog')
+        name=p.get_by_label('新しいタブ名',exact=True)
+        for value in ['甲','2022','作品','Key']:
+            p.locator('#rows').get_by_text(value,exact=True).first.click()
+            p.locator('dialog.trackList').get_by_text('タブに一括登録').click()
+            assert name.input_value()==value
+            if value=='Key':
+                p.click('.tabDialog .primary')
+            else:
+                p.click('.tabDialog .close')
+        assert sorted(p.evaluate('customTabs[0].entries.map(e=>e.song.曲名)'))==['曲1','曲2']
+        p.evaluate("""() => {
+            history.set(key(songs.find(r=>r.曲名==='曲1')),{count:3,last:Date.now(),month:monthKey(),monthCount:2});
+            savePrefs();
+        }""")
+        p.click('#stats')
+        p.locator('.statRow').filter(has_text='Key').get_by_text('タブに一括登録').click()
+        assert name.input_value()=='Key'
+        p.click('.tabDialog .primary')
+        assert p.evaluate('customTabs[0].entries.at(-1).song.曲名')=='曲1'
+        p.click('#stats')
+        p.get_by_text('登録曲統計',exact=True).click()
+        assert p.locator('.statTiles strong').all_text_contents()==['3曲','1曲','2曲']
+        assert p.locator('.statLabel strong').all_text_contents()==['2曲','1曲']
+        for width in [320,390,1280]:
+            p.set_viewport_size(dict(width=width,height=760))
+            assert p.evaluate('''[document.documentElement,...document.querySelectorAll(".statsDialog,.statResults,.statLabel")].every(e=>e.scrollWidth<=e.clientWidth+1)''')
+        p.select_option('.statControls select','タグ')
+        p.fill('.statControls input','夏')
+        assert '対象 3曲' in p.inner_text('.statHeading')
+        assert p.locator('.statLabel strong').all_text_contents()==['3曲','3曲']
+        p.fill('.statControls input','存在しないタグ')
+        assert p.is_disabled('.statHeading .statsAdd')
+        p.select_option('.statControls select','歌手名')
+        assert p.locator('.statLabel strong').all_text_contents()==['2曲','2曲']
+        p.fill('.statControls input','乙')
+        assert '対象 2曲' in p.inner_text('.statHeading')
+        p.click('.statHeading .statsAdd')
+        assert name.input_value()=='乙'
+        p.check('.tabChoices input')
+        assert not name.input_value()
+        p.uncheck('.tabChoices input')
+        assert name.input_value()=='乙'
+        p.click('.tabDialog .primary')
+        assert sorted(p.evaluate('customTabs[1].entries.map(e=>e.song.曲名)'))==['曲1','曲3']
+        p.click('#stats')
+        p.get_by_text('登録曲統計',exact=True).click()
+        p.select_option('.statControls select','発売日')
+        p.locator('.statLabel').filter(has_text='2022').click()
+        assert p.locator('.trackResults .detail').count()==1
+        p.locator('.trackList').get_by_text('タブに一括登録').click()
+        assert name.input_value()=='2022'
+        p.close()
+    print('common transfer menu, related lists, statistics and bulk tab actions passed')
     # Official review. Synthetic uploaders, no API key or live traffic.
     tracks = [dict(曲ID=str(i),曲名='曲'+str(i),ゲーム名='ゲーム',ブランド名='会社A' if i!=4 else '会社B',
                    動画URL='https://youtu.be/'+str(i)*11,公式区分=flag)
               for i,flag in enumerate(['非公式','公式','公式','', '公式'],1)]
     p=create(1280,tracks)
     open_admin(p)
-    p.click('#openImport')
+    transfer(p,'#openImport')
     table=[['曲ID','ゲーム名','曲名','動画URL','公式区分','再生'],
            ['1','ゲーム','曲1','https://youtu.be/11111111111','公式',''],
            ['2','ゲーム','曲2','https://youtu.be/aaaaaaAAAAA','公式',''],
@@ -127,7 +199,7 @@ with sync_playwright() as pw:
     p.click('#import')
     changes.get_by_text('確認して取り込む').click()
     p.wait_for_function('songs.length===8')
-    p.click('#publish')
+    transfer(p,'#publish')
     review=p.locator('#officialExport')
     assert p.is_disabled('#confirmPublish') and review.locator('input').count()==7
     review.locator('.close').click()
@@ -163,7 +235,7 @@ with sync_playwright() as pw:
     assert p.locator('#auditRows tr').filter(has_text='曲1').count()==0
     assert '要確認' in p.locator('#auditRows tr').filter(has_text='曲8').inner_text()
     p.click('#auditClose')
-    p.click('#publish')
+    transfer(p,'#publish')
     assert review.locator('input').count()==6
     assert review.locator('.reviewCard').filter(has_text='曲2').count()==2
     assert p.is_disabled('#confirmPublish')
@@ -175,7 +247,7 @@ with sync_playwright() as pw:
     assert review.locator('input').count()==5
     p.reload()
     wait_ready(p)
-    p.click('#publish')
+    transfer(p,'#publish')
     assert review.locator('input').count()==5
     for check in review.locator('input').all():check.check()
     with p.expect_download() as out:p.click('#confirmPublish')
@@ -183,11 +255,11 @@ with sync_playwright() as pw:
     assert len(catalog)==7 and all(r['公式区分']=='公式' for r in catalog)
     assert not any(s in str(catalog) for s in [channel,other,'test-key-123'])
     assert 'test-key-123' not in p.evaluate('JSON.stringify(localStorage)')
-    p.click('#publish')
+    transfer(p,'#publish')
     assert p.is_enabled('#confirmPublish')
     review.locator('.close').click()
     p.evaluate("""applyDraft(songs.map(s=>songId(s)==='3'?{...s,動画URL:'https://youtu.be/abcdefghijk'}:s),'変更')""")
-    p.click('#publish')
+    transfer(p,'#publish')
     assert p.is_disabled('#confirmPublish') and review.locator('input').count()==1
     assert 'abcdefghijk' in review.inner_text()
     review.locator('.close').click()
@@ -196,12 +268,12 @@ with sync_playwright() as pw:
     cm.get_by_text('削除',exact=True).click()
     cm.locator('.close').click()
     p.click('#auditClose')
-    p.click('#publish')
+    transfer(p,'#publish')
     assert '曲1' in review.inner_text() and p.is_disabled('#confirmPublish')
     review.locator('.reviewCard').filter(has_text='曲3').get_by_text('曲情報を編集').click()
     p.fill('#fields [name="公式区分"]','非公式')
     p.click('#editform [type="submit"]')
-    p.click('#publish')
+    transfer(p,'#publish')
     assert '曲3' not in review.inner_text()
     p.evaluate('() => {window.realConfirm=window.confirm; window.confirm=()=>{throw Error("unexpected confirmation")}}')
     review.locator('.reviewCard').filter(has_text='曲1').get_by_text('公式チャンネルに登録',exact=True).click()
@@ -215,7 +287,7 @@ with sync_playwright() as pw:
     p.click('#auditRun')
     p.wait_for_function('!$("auditRun").disabled && $("auditStatus").textContent.includes("APIエラー")')
     p.click('#auditClose')
-    p.click('#publish')
+    transfer(p,'#publish')
     assert p.is_disabled('#confirmPublish') and '投稿元を取得できません' in review.inner_text()
     p.close()
     print("official channel ID, brand, Excel changes, approvals, JSON and video changes passed")
@@ -238,7 +310,7 @@ with sync_playwright() as pw:
                     snippet=dict(channelId=other if i[0]=='3' else channel,channelTitle='投稿元'+i[0])) for i in ids]
         route.fulfill(json=dict(items=items))
     p.route('https://www.googleapis.com/youtube/v3/videos*',lookup_channels)
-    p.click('#openImport')
+    transfer(p,'#openImport')
     table=[['曲ID','ゲーム名','曲名','動画URL','ブランド名','公式区分']]+[
         [str(i),'作品'+str(i),'歌'+str(i),'https://youtu.be/'+str(i)*11,'会社'+str(i),'公式'] for i in range(1,4)]
     buf=p.evaluate("""table=>{
@@ -268,7 +340,7 @@ with sync_playwright() as pw:
     assert p.evaluate('JSON.parse(localStorage.getItem("gameSongPlayer.officialReview.v1")).channels')==[[channel,{"name":"投稿元1","brand":"会社1"}]]
     for width in [320,390,1280]:
         p.set_viewport_size(dict(width=width,height=790))
-        assert changes.evaluate('d=>[d,d.querySelector(".reviewList")].every(e=>e.scrollWidth<=e.clientWidth)')
+        assert changes.evaluate('d=>d.scrollWidth<=d.clientWidth')
     changes.get_by_text('戻る',exact=True).click()
     p.click('#import')
     first.get_by_text('登録済み').wait_for()
@@ -300,7 +372,7 @@ with sync_playwright() as pw:
     assert 'temporary-key' not in p.evaluate('JSON.stringify([localStorage,sessionStorage])')
     p.reload()
     wait_ready(p)
-    p.click('#publish')
+    transfer(p,'#publish')
     assert p.is_enabled('#confirmPublish')
     p.close()
     print('Excel uploader lookup, per-row registration and manager save without confirmation passed')
@@ -319,7 +391,7 @@ with sync_playwright() as pw:
         officialReview.sync(songs);
         $("auditKey").value="secret-key-fixture";
     }""",cid)
-    p.click('#publish')
+    transfer(p,'#publish')
     p.locator('#officialExport').get_by_text('公式チャンネルに登録',exact=True).click()
     p.locator('#officialExport input').check()
     p.locator('#officialExport').get_by_text('確認を保存').click()
@@ -337,7 +409,10 @@ with sync_playwright() as pw:
         p.locator('#data').get_by_text('公式チャンネル管理',exact=True).click()
         return p.locator('#channelManager')
     cm=manage_channels()
-    with p.expect_download() as xl:cm.get_by_text('Excel出力',exact=True).click()
+    assert not cm.locator('#channelFile').count()
+    cm.locator('.close').click()
+    p.click('#data .close')
+    with p.expect_download() as xl:transfer(p,'#channelExport')
     xlsx=xl.value.path().read_bytes()
     sheet=p.evaluate("""buf=>{
         const wb=XLSX.read(new Uint8Array(buf), {type:"array"});
@@ -347,8 +422,8 @@ with sync_playwright() as pw:
     p.close()
     p=create(1280,[])
     open_admin(p)
-    p.click('#dataMenu')
-    cm=manage_channels()
+    p.click('#dataInput')
+    cm=p.locator('#dataInputDialog')
     def input_channels(buf):
         cm.locator('#channelFile').set_input_files(dict(name='公式チャンネル.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=buf))
     def import_table(data):
@@ -383,8 +458,9 @@ with sync_playwright() as pw:
     assert len(current_review()['channels'])==2
     for width in [320,390,1280]:
         p.set_viewport_size(dict(width=width,height=790))
-        assert cm.evaluate('d=>[d,d.querySelector(".reviewList")].every(e=>e.scrollWidth<=e.clientWidth)')
+        assert cm.evaluate('d=>d.scrollWidth<=d.clientWidth')
     cm.locator('.close').click()
+    p.click('#dataMenu')
     with p.expect_download() as no_tracks:p.click('#adminBackup')
     assert len(json.loads(no_tracks.value.path().read_bytes())['officialReview']['channels'])==2
     def restore_data(data,message):
@@ -409,7 +485,7 @@ with sync_playwright() as pw:
     p.reload()
     wait_ready(p)
     assert current_review()==saved_review and p.evaluate('songs.length===3')
-    p.click('#publish')
+    transfer(p,'#publish')
     assert p.is_enabled('#confirmPublish')
     with p.expect_download() as published:p.click('#confirmPublish')
     public_data=published.value.path().read_bytes()
@@ -423,8 +499,8 @@ with sync_playwright() as pw:
         if admin:
             open_admin(p)
             p.wait_for_function('typeof initialized !== "undefined" && initialized && window.XLSX')
-        for button, direction in [('openImport','download'),('export','upload')] + (
-                [('loadpublic','download'),('publish','upload')] if admin else []):
+        for button, direction in ([('dataInput','download'),('dataOutput','upload')] if admin else
+                                  [('openImport','download'),('export','upload')]):
             assert p.evaluate("""([button, direction]) =>
               $(button).querySelector('svg path').getAttribute('d')===paths[direction]""", [button, direction])
         def input_xlsx(table):
@@ -435,7 +511,7 @@ with sync_playwright() as pw:
                 XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(table), "楽曲");
                 return Array.from(new Uint8Array(XLSX.write(book, {bookType:'xlsx',type:'array'})));
             }""", table)
-            p.click('#openImport')
+            transfer(p,'#openImport')
             p.set_input_files('#file', dict(name='更新.xlsx', mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer=bytes(buf)))
             if not admin:
                 p.wait_for_function('!!$("importError").textContent || $("importPreview").textContent.includes("スキップ")')
@@ -477,14 +553,14 @@ with sync_playwright() as pw:
         wait_ready(p)
         assert p.evaluate('customTabs[0].entries.map(e=>key(e.song))')==["18022-dlS3qYYqcqw","18022-dlS3qYYqcqW"]
         with p.expect_download() as result:
-            p.click('#export')
+            transfer(p,'#export')
         sheet = p.evaluate('''buf => {
           const wb = XLSX.read(new Uint8Array(buf), {type:"array"});
           return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1, raw:false});
         }''',list(result.value.path().read_bytes()))
         assert 'ID' not in sheet[0] and '動画URL' in sheet[0]
         assert [r[sheet[0].index('曲ID')] for r in sheet[1:]].count('18022')==2
-        p.click('#openImport')
+        transfer(p,'#openImport')
         p.set_input_files('#file',dict(name='差分.csv',mimeType='text/csv',buffer='曲ID,曲名\n18022,不明\n'.encode()))
         if admin: p.click('#import')
         p.wait_for_function('$("importError").textContent.includes("複数")')
@@ -501,7 +577,7 @@ with sync_playwright() as pw:
         assert p.evaluate('songs.filter(matchSong({...defaults,officialClass:"公式"},"")).map(songId)')==['21']
         assert p.evaluate('songs.filter(matchSong(defaults,"静止画")).map(songId)')==['22']
         if admin:
-            p.click('#publish')
+            transfer(p,'#publish')
             p.check('#officialExport input')
             with p.expect_download() as export:
                 p.click('#confirmPublish')
@@ -509,7 +585,7 @@ with sync_playwright() as pw:
             assert len(catalog)==1 and catalog[0]['曲ID']=='21' and catalog[0]['公式区分']=='公式'
             assert catalog[0]['映像種別']=='PV' and '再生' not in catalog[0] and '公開' not in catalog[0]
         with p.expect_download() as result:
-            p.click('#export')
+            transfer(p,'#export')
         output = p.evaluate("""buf=>{
             const wb=XLSX.read(new Uint8Array(buf), {type:"array"});
             return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
@@ -519,7 +595,7 @@ with sync_playwright() as pw:
         flags = [['曲ID','曲名','再生','映像種別'], ['21','除外','×',''], ['22','更新後','','']]
         if admin:
             p.evaluate('() => {window.savedConfirm=window.confirm; window.confirm = text => {window.question=text; return false}}')
-            p.click('#openImport')
+            transfer(p,'#openImport')
             p.set_input_files('#file',dict(name='確認.csv',mimeType='text/csv',
                 buffer='曲ID,曲名,再生\n21,除外,×\n22,更新後,\n'.encode()))
             p.click('#import')
@@ -759,7 +835,7 @@ with sync_playwright() as pw:
     p.set_viewport_size({'width': 320, 'height': 820})
     def import_csv(csv, encoding='utf-8'):
         if not p.is_visible('#importDialog'):
-            p.click('#openImport')
+            transfer(p,'#openImport')
         p.set_input_files('#file', dict(name='songs.csv', mimeType='text/csv', buffer=csv.encode(encoding)))
         p.wait_for_function('!!$("importError").textContent || $("importPreview").textContent.includes("スキップ")')
     header = "曲ID,曲名,動画URL,発売日,歌手名,関連ブランド,流通,年齢,媒体,再生\n"
@@ -790,9 +866,9 @@ with sync_playwright() as pw:
     p.fill('#query','更新後')
     p.wait_for_function("results.length===1")
     with p.expect_download() as xlsx:
-        p.click('#export')
+        transfer(p,'#export')
     assert xlsx.value.suggested_filename.endswith('.xlsx')
-    p.click('#openImport')
+    transfer(p,'#openImport')
     p.set_input_files('#file', dict(name='export.xlsx', mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer=xlsx.value.path().read_bytes()))
     p.wait_for_function('$("importPreview").textContent.includes("スキップ 3曲")')
     assert p.is_disabled('#import')
@@ -1469,11 +1545,11 @@ with sync_playwright() as pw:
     open_admin(p)
     p.wait_for_function('typeof initialized !== "undefined" && initialized && songs.length === 1000')
     assert p.locator('header .tools > *').all_text_contents() == [
-        '公開プレイヤーへ', 'JSON入力', 'JSON出力', 'Excel入力', 'Excel出力', '再生可否チェック'
+        '公開プレイヤーへ', '入力', '出力', '再生可否チェック'
     ]
     assert p.evaluate('new Set([...document.querySelectorAll(".tools > *")].map(e => e.offsetTop)).size === 1')
     assert not p.locator('#library .tools, #library #publish').count()
-    click('#openImport')
+    transfer(p,'#openImport')
     assert p.is_visible('#importDialog')
     click('#cancelImport')
     click('#auditOpen')
@@ -1512,7 +1588,7 @@ with sync_playwright() as pw:
     p.select_option('#source', 'private')
     p.click('#apply')
     assert '非公式' not in p.inner_text('#rows')
-    assert p.locator('header .tools button').count() == 5
+    assert p.locator('header .tools button').count() == 3
     assert p.evaluate('Array.from(document.querySelectorAll(".tools > *")).every(e => e.scrollWidth <= e.clientWidth + 1)')
     assert p.is_visible('#rows .releaseYear') and p.inner_text('#rows .releaseYear') == '2002'
     assert p.evaluate('results[0].発売日') == '2002/11/23'
@@ -1520,7 +1596,7 @@ with sync_playwright() as pw:
     assert icon['width'] == icon['height'] >= 28
     assert p.evaluate('results.length === 1 && results[0].曲名 === "下書きテスト"')
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
-    click('#publish')
+    transfer(p,'#publish')
     p.locator('#officialExport input').evaluate_all("boxes=>boxes.forEach(box=>box.click())")
     with p.expect_download() as info:
         click('#confirmPublish')

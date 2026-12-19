@@ -1512,3 +1512,176 @@ body:not([data-admin]) #importDialog .row {
     margin-left: auto;
   }
 }
+
+/* 集計項目の切替を残し、長いランキングだけをスクロールする。 */
+dialog.statsDialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(650px, 94vw);
+}
+.statsSwitch,
+.statTiles,
+.statControls {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.statsSwitch {
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--bg);
+}
+.statsSwitch button {
+  font-weight: 600;
+  padding: 6px 2px;
+  color: var(--muted);
+}
+.statsSwitch button[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--accent);
+  box-shadow: 0 1px 5px #17163f18;
+}
+.statsContent {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 14px;
+}
+.statTiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 10px;
+}
+.statTiles > * {
+  display: block;
+  text-align: left;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.statTiles strong {
+  display: block;
+  font-size: 17px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.statTiles small,
+.statHeading small,
+.statLabel small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.statControls {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.statControls > * {
+  min-width: 0;
+  width: 100%;
+}
+.statResults {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: min(125px, 23dvh);
+}
+.statResults > p {
+  text-align: center;
+  color: var(--muted);
+}
+.statHeading,
+.statRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.statHeading {
+  padding: 6px 0;
+}
+.statHeading h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.statResults .statHeading {
+  padding-top: 14px;
+}
+.statRow {
+  border-top: 1px solid var(--line);
+  padding: 5px 0;
+}
+.statLabel {
+  flex: 1;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  min-width: 0;
+  text-align: left;
+  padding: 7px;
+}
+.statLabel > span {
+  overflow-wrap: anywhere;
+}
+.statLabel strong {
+  white-space: nowrap;
+  color: var(--accent);
+}
+.statLabel small {
+  display: block;
+}
+.statBar {
+  grid-column: 1/-1;
+  background: var(--sub);
+  border-radius: 4px;
+  height: 4px;
+}
+.statBar i {
+  height: 100%;
+  display: block;
+  border-radius: 4px;
+  background: var(--accent);
+  min-width: 3px;
+}
+.statsAdd {
+  flex: none;
+  background: var(--soft);
+  color: var(--accent);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.statRow .statsAdd {
+  background: transparent;
+}
+.statRow .statsAdd:hover {
+  background: var(--soft);
+}
+@media (max-width: 520px) {
+  dialog.statsDialog[open] {
+    padding: 14px;
+  }
+  .statTiles {
+    gap: 4px;
+  }
+  .statTiles > * {
+    padding: 8px 6px;
+  }
+  .statTiles strong {
+    font-size: 13px;
+  }
+  .statTiles small,
+  .statHeading small,
+  .statLabel small,
+  .statsSwitch button {
+    font-size: 12px;
+  }
+  .statRow,
+  .statHeading {
+    gap: 4px;
+  }
+  .statsAdd {
+    padding-inline: 6px;
+  }
+  .statControls > * {
+    padding: 7px;
+    font-size: 14px;
+  }
+}

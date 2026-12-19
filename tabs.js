@@ -378,7 +378,7 @@ function appendTracks(rows, ids, added = null) {
   notify(label + "に" + rows.length + "曲を追加しました");
   return true;
 }
-function chooseTabs(rows) {
+function chooseTabs(rows, suggestedName = "") {
   if (!rows.length) return;
   const d = modal("追加先を選択");
   d.className = "tabDialog";
@@ -397,11 +397,24 @@ function chooseTabs(rows) {
   const input = el("input");
   input.placeholder = "＋ 新しいタブ名";
   input.setAttribute("aria-label", "新しいタブ名");
+  input.value = suggestedName;
+  const existing = customTabs.find((t) => t.name === suggestedName);
+  let edited = false;
+  input.oninput = () => {
+    edited = true;
+  };
+  choices.onchange = () => {
+    if (!edited) input.value = checks.some((c) => c.checked) ? "" : suggestedName;
+  };
   const error = el("p");
   error.setAttribute("role", "alert");
   const ok = btn("追加", () => {
-    const name = input.value.trim();
+    let name = input.value.trim();
     const ids = new Set(checks.filter((c) => c.checked).map((c) => c.value));
+    if (existing && name === suggestedName) {
+      ids.add(existing.id);
+      name = "";
+    }
     if (name && !validName(name)) {
       error.textContent = "そのタブ名は使用中です。";
       return;
@@ -431,6 +444,8 @@ function chooseTabs(rows) {
       ok,
     ),
   );
+  if (existing)
+    input.after(el("small", "同じ名前のタブがあります。そのまま追加すると既存のタブに入ります。"));
   if (!customTabs.length) input.focus();
 }
 // 長押しの後にブラウザが合成するクリックで、追加が二重にならないようにする。

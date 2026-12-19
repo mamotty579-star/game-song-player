@@ -341,9 +341,14 @@ function related(r, c, value) {
     if (c === "ゲーム名" && norm(r.ブランド名) !== norm(s.ブランド名)) return false;
     return relatedValues(s, c).some((v) => norm(v) === target);
   });
-  showTracks(c === "発売日" ? value + "年発売の曲" : value, rows);
+  showTracks(c === "発売日" ? value + "年発売の曲" : value, rows, undefined, value);
 }
-function showTracks(title, rows, playIndex = (i) => startList(rows, rows[i], null, i)) {
+function showTracks(
+  title,
+  rows,
+  playIndex = (i) => startList(rows, rows[i], null, i),
+  suggestedName = "",
+) {
   const d = modal(title);
   d.className = "trackList";
   d.querySelector("h2").append(el("small", rows.length + "曲"));
@@ -356,9 +361,9 @@ function showTracks(title, rows, playIndex = (i) => startList(rows, rows[i], nul
     div(
       "row",
       btn("全曲再生", () => play(0)),
-      btn("タブに一括追加", () => {
+      btn("タブに一括登録", () => {
         d.close();
-        chooseTabs(rows);
+        chooseTabs(rows, suggestedName);
       }),
     ),
     list,
@@ -950,53 +955,195 @@ function monthKey() {
   let d = new Date();
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
 }
+// 集計の数値と、一覧・タブへ渡す曲を同じグループから作る。
+function statGroups(rows, field, listening = false) {
+  const groups = new Map();
+  for (const r of rows) {
+    const h = listening && history.get(key(r));
+    const weight = !listening
+      ? 1
+      : field === "今月の曲"
+        ? h?.month === monthKey()
+          ? h.monthCount
+          : 0
+        : h?.count;
+    if (!weight) continue;
+    let values;
+    if (field === "年代") {
+      const year = releaseYear(r);
+      values = year ? [year.slice(0, 3) + "0年代"] : [];
+    } else if (field === "今月の曲") values = [r.曲名];
+    else if (listening && field === "歌手名") values = [singerText(r)];
+    else values = relatedValues(r, field);
+    if (!values.length && !listening) values = ["未設定"];
+    const seen = new Set();
+    for (const value of values) {
+      const detail = field === "ゲーム名" ? r.ブランド名 || "" : "";
+      const id = JSON.stringify([norm(value), norm(detail)]);
+      if (!value || seen.has(id)) continue;
+      seen.add(id);
+      if (!groups.has(id)) groups.set(id, { name: value, detail, count: 0, tracks: [] });
+      const group = groups.get(id);
+      group.count += weight;
+      group.tracks.push(r);
+    }
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count || collator.compare(a.name, b.name));
+}
 $("stats").onclick = () => {
   flush();
   refreshPrefs();
-  const d = modal("リスニング統計"),
-    m = read("metrics", {}),
-    rows = historyList();
-  const seconds = m.seconds || 0;
-  d.append(
-    el("p", "総再生時間　" + Math.floor(seconds / 60) + "分 " + Math.floor(seconds % 60) + "秒"),
-    el("p", "今月の再生　" + (m[monthKey()] || 0) + "回"),
-  );
-  const all = songs.filter((r) => demoMode() || !isDemo(r)),
-    played = all.filter((r) => history.has(key(r))).length;
-  d.append(
-    el(
-      "p",
-      "ライブラリ　" +
-        played +
-        " / " +
-        all.length +
-        " 曲を再生（" +
-        Math.round((played * 100) / Math.max(1, all.length)) +
-        "%）",
-    ),
-  );
-  for (const c of ["歌手名", "ブランド名", "年代", "今月の曲"]) {
-    const map = new Map();
-    for (const [r, h] of rows) {
-      let name =
-        c === "年代"
-          ? r.発売日
-            ? String(r.発売日).slice(0, 3) + "0年代"
-            : ""
-          : c === "今月の曲"
-            ? r.曲名
-            : c === "歌手名"
-              ? singerText(r)
-              : r[c];
-      const n = c === "今月の曲" ? (h.month === monthKey() ? h.monthCount : 0) : h.count;
-      if (name && n) map.set(name, (map.get(name) || 0) + n);
-    }
-    if (map.size) {
-      d.append(el("h3", c + "ランキング"));
-      for (const [k, n] of [...map].sort((a, b) => b[1] - a[1]).slice(0, 5))
-        d.append(div("row detail", el("span", k), el("strong", n + "回")));
-    }
+  const d = modal("統計");
+  d.className = "statsDialog";
+  d.setAttribute("aria-label", "統計");
+  const library = orderedSongs(pool("all").filter((r) => !isDemo(r)));
+  const listened = historyList()
+    .sort((a, b) => b[1].count - a[1].count)
+    .map(([r]) => r);
+  const played = library.filter((r) => history.has(key(r)));
+  const unplayed = library.filter((r) => !history.has(key(r)));
+  const listening = btn("リスニング統計", () => draw(true));
+  const registered = btn("登録曲統計", () => draw(false));
+  const content = div("statsContent");
+  d.append(div("statsSwitch", listening, registered), content);
+  function bulk(label, tracks) {
+    const b = btn("タブに一括登録", () => {
+      d.close();
+      chooseTabs(tracks, label);
+    });
+    b.className = "statsAdd";
+    b.title = label + "（" + tracks.length + "曲）";
+    b.setAttribute("aria-label", label + "の" + tracks.length + "曲をタブに一括登録");
+    b.disabled = !tracks.length;
+    return b;
   }
+  function browse(label, tracks) {
+    d.close();
+    showTracks(label, tracks, undefined, label);
+  }
+  function metric(label, value, tracks) {
+    const tile = tracks ? btn("", () => browse(label, tracks)) : el("div");
+    if (tracks) tile.disabled = !tracks.length;
+    tile.append(el("small", label), el("strong", value));
+    return tile;
+  }
+  function row({ name, detail, count, tracks }, max, unit) {
+    const b = btn("", () => browse(name, tracks));
+    b.className = "statLabel";
+    const title = el("span", name);
+    if (detail) title.append(el("small", detail));
+    const amount = el("strong", count.toLocaleString("ja-JP") + unit);
+    const bar = div("statBar", el("i"));
+    bar.firstChild.style.width = (100 * count) / max + "%";
+    b.append(title, amount, bar);
+    return div("statRow", b, bulk(name, tracks));
+  }
+  function draw(isListening) {
+    listening.setAttribute("aria-pressed", isListening);
+    registered.setAttribute("aria-pressed", !isListening);
+    content.replaceChildren();
+    const list = div("statResults");
+    if (isListening) {
+      const m = read("metrics", {}),
+        seconds = m.seconds || 0;
+      const month = listened.filter((r) => history.get(key(r))?.month === monthKey());
+      const all = demoMode() ? demoSongs : library;
+      const playedHere = demoMode() ? all.filter((r) => history.has(key(r))) : played;
+      const total = playedHere.length;
+      content.append(
+        div(
+          "statTiles",
+          metric("総再生時間", Math.floor(seconds / 60) + "分 " + Math.floor(seconds % 60) + "秒"),
+          metric("今月の再生", (m[monthKey()] || 0) + "回", month),
+          metric("再生済み", total + " / " + all.length + "曲", playedHere),
+        ),
+        div(
+          "statHeading",
+          el(
+            "small",
+            "再生履歴 " +
+              listened.length +
+              "曲　ライブラリの " +
+              Math.round((100 * total) / Math.max(1, all.length)) +
+              "% を再生",
+          ),
+          bulk("再生履歴", listened),
+        ),
+        list,
+      );
+      if (!listened.length) list.append(el("p", "再生するとランキングが表示されます。"));
+      for (const c of ["歌手名", "ブランド名", "年代", "今月の曲"]) {
+        const top = statGroups(listened, c, true).slice(0, 5);
+        if (!top.length) continue;
+        const title = c + "ランキング";
+        list.append(
+          div("statHeading", el("h3", title), bulk(title, [...new Set(top.flatMap((g) => g.tracks))])),
+        );
+        for (const group of top) list.append(row(group, top[0].count, "回"));
+      }
+    } else {
+      const field = el("select");
+      field.setAttribute("aria-label", "集計項目");
+      for (const c of [
+        "ブランド名",
+        "ゲーム名",
+        "歌手名",
+        "発売日",
+        "年代",
+        "楽曲区分",
+        "タグ",
+        ...extraColumns,
+        ...(management ? ["公開"] : []),
+      ]) {
+        const option = el("option", c === "発売日" ? "発売年" : c);
+        option.value = c;
+        field.append(option);
+      }
+      const search = el("input");
+      search.type = "search";
+      search.placeholder = "集計結果を検索";
+      search.setAttribute("aria-label", search.placeholder);
+      const summary = div("statHeading");
+      content.append(
+        div(
+          "statTiles",
+          metric("登録曲", library.length + "曲", library),
+          metric("再生済み", played.length + "曲", played),
+          metric("未再生", unplayed.length + "曲", unplayed),
+        ),
+        div("statControls", field, search),
+        summary,
+        list,
+      );
+      let groups;
+      function filter() {
+        const q = searchKana(search.value.trim());
+        const shown = groups.filter((g) => searchKana(g.name + " " + g.detail).includes(q));
+        const matches = new Set(shown.flatMap((g) => g.tracks));
+        const tracks = library.filter((r) => matches.has(r));
+        const label = field.selectedOptions[0].textContent;
+        summary.replaceChildren(
+          el("small", label + " " + shown.length + "件　対象 " + tracks.length + "曲"),
+          bulk(q ? (shown.length === 1 ? shown[0].name : search.value.trim()) : "登録曲", tracks),
+        );
+        list.replaceChildren();
+        if (!shown.length)
+          list.append(el("p", library.length ? "該当する項目がありません。" : "登録曲はありません。"));
+        for (const group of shown) list.append(row(group, shown[0].count, "曲"));
+        list.scrollTop = 0;
+      }
+      function regroup() {
+        groups = statGroups(library, field.value);
+        search.value = "";
+        filter();
+      }
+      field.onchange = regroup;
+      search.oninput = filter;
+      regroup();
+    }
+    content.scrollTop = 0;
+  }
+  draw(true);
 };
 (() => {
   const layout = document.querySelector(".layout"),
