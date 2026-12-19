@@ -29,7 +29,14 @@ async function readSongSheet(file) {
     const name = String(value).trim();
     return Object.hasOwn(aliases, name) ? aliases[name] : name;
   });
-  for (const name of [...cols, management ? "公開" : "登録元"]) {
+  // 新しい見出しを優先する。旧ファイルだけ「公開」を「再生」として扱う。
+  const playHeader = headers.includes("再生") ? "再生" : "公開";
+  if (playHeader === "公開") {
+    headers.forEach((name, i) => {
+      if (name === "公開") headers[i] = "再生";
+    });
+  }
+  for (const name of [...cols, "再生", "登録元"]) {
     if (headers.indexOf(name) !== headers.lastIndexOf(name))
       throw Error(`「${name}」の列が重複しています。`);
   }
@@ -46,7 +53,9 @@ async function readSongSheet(file) {
       !!workbook.Workbook?.WBProps?.date1904,
     );
   }
-  return { headers, rows, fieldsAt, dateAt, firstRow: first.r + 2 };
+  const playColumn = headers.indexOf("再生");
+  const skipRow = (row) => playColumn >= 0 && String(row[playColumn] ?? "").trim() !== "";
+  return { headers, rows, fieldsAt, dateAt, skipRow, playHeader, firstRow: first.r + 2 };
 }
 
 // 動画URLを省いた差分ファイルは、曲IDだけで一意に決まる場合に限って受け付ける。
@@ -66,11 +75,14 @@ function sheetLookup(rows) {
   };
 }
 
-function writeSongSheet(songs, headers, filename) {
+// 「再生」は入力時の判定専用。出力時は空欄にして、同じファイルを再入力できるようにする。
+function writeSongSheet(songs, filename) {
+  const headers = [...cols.filter((c) => !videoColumns.includes(c)), "再生", ...videoColumns];
+  if (!management) headers.push("登録元");
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     headers,
-    ...songs.map((song) => headers.map((column) => song[column] ?? "")),
+    ...songs.map((song) => headers.map((column) => (column === "再生" ? "" : (song[column] ?? "")))),
   ]);
   const widths = {
     曲名: 34,

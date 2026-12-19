@@ -1,4 +1,5 @@
-const extraColumns = ["流通", "年齢", "媒体", "関連ブランド"];
+const videoColumns = ["公式区分", "映像種別"];
+const extraColumns = ["流通", "年齢", "媒体", "関連ブランド", ...videoColumns];
 const $ = (x) => document.getElementById(x),
   cols = [
     "発売日",
@@ -122,6 +123,10 @@ function normalizeRows(a) {
     if (!copy["ブランド名カナ"]) copy["ブランド名カナ"] = copy["ブランドカナ"] ?? "";
     delete copy["ブランドカナ"];
     delete copy["使用"];
+    // 旧「公開」の空欄から公式とは判定しない。
+    if (!Object.hasOwn(copy, "公式区分") && String(copy.公開 ?? "").trim() === "非公式")
+      copy.公式区分 = "非公式";
+    delete copy.公開;
     return copy;
   });
 }
@@ -489,6 +494,7 @@ function personalEdit(old = null) {
     i.maxLength = 4096;
     if (c === "楽曲区分") i.setAttribute("list", "kinds");
     if (c === "タグ") i.setAttribute("list", "tags");
+    if (c === "公式区分") i.setAttribute("list", "officialOptions");
     i.placeholder =
       {
         歌手名: "複数の場合は「 / 」で区切る",
@@ -496,6 +502,8 @@ function personalEdit(old = null) {
         発売日: "yyyy/mm/dd、yyyy、空欄",
         楽曲区分: "OP、ED、挿入歌など",
         タグ: "泣き曲, フル など",
+        公式区分: "公式・非公式など",
+        映像種別: "例　ムービー、静止画",
         曲名: "曲名を入力",
         動画URL: "YouTubeの動画URLを入力",
         開始秒: "空欄の場合は最初から再生",

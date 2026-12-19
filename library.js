@@ -146,6 +146,8 @@ const fields = {
   distribution: "流通",
   age: "年齢",
   medium: "媒体",
+  officialClass: "公式区分",
+  videoType: "映像種別",
   relatedBrand: "関連ブランド",
 };
 const inputs = [...$("filterFields").querySelectorAll("input,select")];
@@ -276,6 +278,7 @@ function matchSong(criteria, query) {
         const value = filters[k];
         if (!value) return true;
         if (c === "歌手名" && !norm(r.歌手名)) return singerText(r).includes(value);
+        if (c === "公式区分") return norm(r[c]) === norm(value);
         if (c === "曲ID") return norm(songId(r)) === norm(value.replace(/^#/, ""));
         return matchesFilter(r, c, value);
       })
@@ -324,7 +327,7 @@ function relatedValues(r, c) {
   if (c === "楽曲区分") return [String(category(r)).trim()].filter(Boolean);
   if (c === "タグ") return tags(r);
   if (c === "曲ID") return [songId(r) ? "#" + songId(r) : "ID未設定"];
-  if (c === "公開") return [isPrivate(r) ? "非公式" : "公開対象"];
+  if (c === "公開") return [isOfficial(r) ? "公開対象" : "対象外"];
   return [String(r[c] ?? "").trim()].filter(Boolean);
 }
 function related(r, c, value) {
@@ -489,6 +492,7 @@ function details(r) {
     "流通",
     "年齢",
     "媒体",
+    ...videoColumns,
     ...(management ? ["公開"] : []),
     "曲ID",
   ]) {
@@ -733,6 +737,8 @@ $("filter").onclick = () => {
     ["distributions", "流通"],
     ["ages", "年齢"],
     ["mediaTypes", "媒体"],
+    ["videoTypes", "映像種別"],
+    ["officialClasses", "公式区分"],
   ]) {
     const values = [...new Set(songs.map((r) => String(r[col] ?? "").trim()).filter(Boolean))];
     $(id).replaceChildren(...values.sort(collator.compare).map((v) => el("option", v)));
