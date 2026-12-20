@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=38" />
+    <link rel="stylesheet" href="player.css?v=39" />
   </head>
   <body>
     <header>
@@ -202,7 +202,7 @@
           先頭シートの1行目に「曲名」「動画URL」などの列名を入れてください。Excel出力のファイルをひな形にできます。
         </p>
         <p>
-          動画URLは必須です。短縮URLも同じ動画として照合します。ファイル内で動画が重複すると取り込みを中止します。
+          動画URLにはYouTubeのURLまたはMP4のID（例　#00005）を入力してください。短縮URLも同じ動画として照合します。ファイル内で動画が重複すると取り込みを中止します。
         </p>
         <p>「再生」列がない場合は旧「公開」列を同じ条件で扱います。どちらもなければ全行を対象にします。</p>
         <p>公開曲と動画が同じ行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
@@ -232,7 +232,7 @@
       <div id="resetDetails">
         <p>このブラウザで追加した曲やタグ、公開曲の編集・非表示設定、作成したタブ、保留中の曲をすべて削除します。</p>
         <p><strong>再生履歴・統計とお気に入りは管理画面と共通のため、両方から削除されます。</strong></p>
-        <p>公開曲の元データと表示設定は残ります。このブラウザで開いているプレイヤーは再読み込みされます。</p>
+        <p>公開曲の元データ、表示設定とMP4フォルダ設定は残ります。このブラウザで開いているプレイヤーは再読み込みされます。</p>
         <p><strong>この操作は取り消せません。</strong>必要なデータは先にバックアップし、保留中の曲は別途Excelに出力してください。</p>
       </div>
       <div class="row">
@@ -254,12 +254,13 @@
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js?v=34"></script>
-    <script src="library-data.js?v=36"></script>
-    <script src="library.js?v=37"></script>
-    <script src="excel.js?v=36"></script>
+    <script src="library-data.js?v=39"></script>
+    <script src="local-media.js?v=39"></script>
+    <script src="library.js?v=39"></script>
+    <script src="excel.js?v=39"></script>
     <script src="public-excel.js?v=34"></script>
     <script src="tabs.js?v=33"></script>
     <script src="positions.js?v=26"></script>
-    <script src="playback.js?v=38"></script>
+    <script src="playback.js?v=39"></script>
   </body>
 </html>

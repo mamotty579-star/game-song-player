@@ -255,11 +255,13 @@ aside {
 :root[data-theme="dark"] #screen {
   background: #30333b;
 }
-#video {
+#video,
+#localVideo {
   position: absolute;
   inset: 0;
 }
 #video,
+#localVideo,
 #video iframe {
   display: block;
   width: 100%;
@@ -1710,4 +1712,46 @@ dialog.statsDialog[open] {
 }
 #resetDialog .row {
   justify-content: flex-end;
+}
+
+dialog.mp4Settings {
+  width: min(680px, 94vw);
+  overflow-wrap: anywhere;
+}
+.mp4Folder {
+  padding: 12px;
+  background: var(--soft);
+  color: var(--accent);
+  border-radius: 10px;
+  font-weight: 600;
+}
+.mp4Settings p {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.mp4Settings .row {
+  gap: 8px;
+}
+.mp4Settings select {
+  margin-right: auto;
+}
+.mp4List {
+  max-height: 32dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mp4Item {
+  display: grid;
+  grid-template-columns: minmax(65px, 18%) 4em minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.mp4Item small {
+  display: block;
+  color: var(--muted);
+}
+.mp4Item .error {
+  color: light-dark(#a14b00, #ffbe76);
+  font-weight: bold;
 }

@@ -1,5 +1,5 @@
 const storage = "erogeSongAdmin.v1";
-const isOfficial = (r) => String(r.公式区分 ?? "").trim() === "公式";
+const isOfficial = (r) => !mp4Id(r.動画URL) && String(r.公式区分 ?? "").trim() === "公式";
 let storageBlocked = false;
 let lastSaved = null;
 function auditDraft(rows) {
@@ -18,7 +18,7 @@ async function loadCatalog() {
   if (response.status === 404) return [];
   if (!response.ok) throw Error("HTTP " + response.status);
   const raw = await response.json();
-  const rows = checkVideos(auditDraft(raw));
+  const rows = checkVideos(auditDraft(raw).filter((r) => !mp4Id(r.動画URL)));
   rememberRefs(raw);
   return rows;
 }
@@ -133,14 +133,14 @@ function adminPool(source) {
   const output = menu("dataOutput", "出力", "upload");
   const channel = officialReview.channelExcel(input);
   option(input, $("openImport"), "楽曲", "Excel", "Excel・CSVから下書きに追加・更新");
-  option(input, $("loadpublic"), "公開曲", "JSON", "サイトの公開曲で公式曲の下書きを置き換え");
+  option(input, $("loadpublic"), "公開曲", "JSON", "公開曲でYouTube公式曲の下書きを置き換え");
   option(input, channel.input, "公式チャンネル", "Excel", "登録一覧を読み込み、変更内容を確認", true);
   input.append(channel.file, channel.status);
   input.addEventListener("close", () => {
     channel.status.textContent = "";
   });
   option(output, $("export"), "楽曲", "Excel", "非公式曲を含む下書き全曲を保存");
-  option(output, $("publish"), "公開曲", "JSON", "公式曲を確認して songs.json を保存");
+  option(output, $("publish"), "公開曲", "JSON", "YouTube公式曲のみ。MP4は対象外");
   option(
     output,
     channel.output,
@@ -182,7 +182,7 @@ $("loadpublic").onclick = async () => {
       !confirm(
         "下書きの公開対象曲を公開データ " +
           next.length +
-          "曲で置き換えますか？ 公式以外の下書き " +
+          "曲で置き換えますか？ 対象外の下書き " +
           kept.length +
           "曲は保持します。",
       )
@@ -206,7 +206,7 @@ const hints = {
   映像種別: "例　ムービー、静止画",
   開始秒: "先頭から",
   終了秒: "最後まで",
-  動画URL: "https://youtu.be/…",
+  動画URL: "YouTubeのURL または #00005",
 };
 let editing = null;
 function edit(r = null) {
@@ -279,7 +279,7 @@ $("editform").onsubmit = (e) => {
       ...Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim()])),
     };
     if (!r.ゲーム名 || !r.曲名) throw Error("ゲーム名・曲名を入力してください");
-    if (!key(r)) throw Error("YouTubeの動画URLを確認してください");
+    if (!key(r)) throw Error("YouTubeの動画URLまたはMP4のID（例　#00005）を確認してください");
     const duplicate = songs.find((x) => x !== editing && key(x) === key(r));
     if (duplicate) throw Error(duplicateVideo + "（" + duplicate.曲名 + "）");
     r.発売日 = normalizeDate(r.発売日);
@@ -590,10 +590,12 @@ $("publish").onclick = () => {
   $("auditAll").onchange = () => paint(total);
   $("auditOpen").onclick = () => {
     last();
+    $("auditRun").disabled = !songs.some((r) => !mp4Id(r.動画URL));
     if (checkedDraft !== songs) {
       results = [];
       total = 0;
-      $("auditStatus").textContent = "チェックすると投稿チャンネルも照合します。";
+      $("auditStatus").textContent =
+        "YouTubeの投稿チャンネルも照合します。MP4は表示設定の「MP4フォルダ設定」で確認できます。";
     }
     paint(total);
     d.showModal();
@@ -611,7 +613,7 @@ $("publish").onclick = () => {
     let api = $("auditKey").value.trim();
     if (!api) return alert("APIキーを入力してください");
     checkedDraft = songs;
-    let snapshot = songs.map((r) => ({ ...r }));
+    let snapshot = songs.filter((r) => !mp4Id(r.動画URL)).map((r) => ({ ...r }));
     total = snapshot.length;
     results = [];
     controller = new AbortController();

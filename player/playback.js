@@ -70,6 +70,7 @@ function time(t) {
   return Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 }
 function position() {
+  if (current?.local) return localVideo?.currentTime || 0;
   return current?.demo ? audio.currentTime : ready ? player.getCurrentTime() || 0 : 0;
 }
 function savePlayback() {
@@ -238,7 +239,7 @@ function updateDeck() {
   $("nextTitle").textContent = upcoming?.曲名 || "";
   $("upNext").title = upcoming ? "再生順を開く ・ " + upcoming.曲名 : "";
   $("screen").hidden = isDemo(r);
-  $("video").hidden = !(current && !current.demo && active);
+  $("video").hidden = !(current && !current.demo && !current.local && active);
   $("progress").hidden = !current?.demo;
   mark($("start"), isPlaying() ? "pause" : "play", isPlaying() ? "一時停止" : "再生");
   $("repeat").setAttribute("aria-pressed", repeat > 0);
@@ -256,6 +257,7 @@ function stop() {
     audio.removeAttribute("src");
     audio.load();
   }
+  releaseLocalVideo();
   if (ready) player.stopVideo();
 }
 function single(r) {
@@ -291,6 +293,7 @@ function fail(reason) {
   const token = attempt;
   active = false;
   playing = false;
+  releaseLocalVideo();
   if (current.entry) current.entry.error = reason;
   notify("再生不可 ・ " + reason);
   render();
@@ -320,6 +323,52 @@ function paused() {
   playing = false;
   render();
 }
+let localVideo = null;
+function releaseLocalVideo() {
+  if (!localVideo) return;
+  const video = localVideo;
+  localVideo = null;
+  video.pause();
+  URL.revokeObjectURL(video.src);
+  video.removeAttribute("src");
+  video.load();
+  video.remove();
+}
+function resumeLocal(video) {
+  video.play().catch((error) => {
+    if (video !== localVideo || error.name === "AbortError") return;
+    if (error.name === "NotAllowedError") notify("動画内の再生ボタンを押してください");
+    else fail("MP4を再生できません。動画の形式を確認してください。");
+  });
+}
+async function playLocal(id, pos, start, token) {
+  const file = await localMedia.file(id);
+  if (token !== attempt) return;
+  const video = el("video");
+  localVideo = video;
+  video.id = "localVideo";
+  video.controls = video.playsInline = true;
+  video.onloadedmetadata = () => {
+    if (video !== localVideo) return;
+    if (start >= video.duration) return fail("開始秒が動画の長さ以上です");
+    video.currentTime = pos < video.duration ? pos : start;
+    resumeLocal(video);
+  };
+  video.onplaying = () => {
+    if (video === localVideo) loaded();
+  };
+  video.onpause = () => {
+    if (video === localVideo && !video.ended) paused();
+  };
+  video.onended = () => {
+    if (video === localVideo) next(true);
+  };
+  video.onerror = () => {
+    if (video === localVideo) fail("MP4を読み込めません。動画の形式や保存先を確認してください。");
+  };
+  video.src = URL.createObjectURL(file);
+  $("screen").append(video);
+}
 function youtube() {
   if (ready) return Promise.resolve();
   if (apiPromise) return apiPromise;
@@ -337,16 +386,17 @@ function youtube() {
             resolve();
           },
           onStateChange: (e) => {
-            if (!active || current?.demo) return;
+            if (!active || current?.demo || current?.local) return;
             if (e.data === 1) loaded();
             if (e.data === 2) paused();
             if (e.data === 0 && current.started) next(true);
           },
           onError: (e) => {
-            if (!current?.demo) fail("YouTube エラー " + e.data);
+            if (active && !current?.demo && !current?.local) fail("YouTube エラー " + e.data);
           },
           onAutoplayBlocked: () => {
-            if (!current?.demo) notify("動画内の再生ボタンを押してください");
+            if (active && !current?.demo && !current?.local)
+              notify("動画内の再生ボタンを押してください");
           },
         },
       });
@@ -396,7 +446,8 @@ async function play(r, entry, followRow = true) {
   const demo = isDemo(r),
     start = seconds(r.開始秒) ?? 0,
     end = seconds(r.終了秒),
-    id = vid(r.動画URL);
+    local = mp4Id(r.動画URL),
+    id = local || vid(r.動画URL);
   let pos = start;
   if (
     entry &&
@@ -407,7 +458,7 @@ async function play(r, entry, followRow = true) {
   )
     pos = resumePoint.pos;
   resumePoint = null;
-  current = { r, entry, demo, end };
+  current = { r, entry, demo, end, local };
   active = true;
   const following = sequence?.source === tab;
   const previousRow = following && $("rows").querySelectorAll(".song")[playbackOrder().cursor];
@@ -434,6 +485,7 @@ async function play(r, entry, followRow = true) {
     } else {
       if (!id || !Number.isFinite(start) || (end !== null && (!Number.isFinite(end) || end <= start)))
         return fail("URLまたは再生区間が不正です");
+      if (local) return await playLocal(local, pos, start, token);
       await youtube();
       if (token !== attempt) return;
       const opts = { videoId: id, startSeconds: pos };
@@ -455,6 +507,10 @@ function togglePlay() {
   if (current.demo) {
     if (audio.paused) audio.play().catch((e) => fail(e.message));
     else audio.pause();
+  } else if (current.local) {
+    if (!localVideo) return;
+    if (localVideo.paused) resumeLocal(localVideo);
+    else localVideo.pause();
   } else if (ready) {
     if (playing) player.pauseVideo();
     else player.playVideo();
@@ -536,7 +592,7 @@ document.addEventListener("keydown", (e) => {
     e.metaKey ||
     e.isComposing ||
     document.querySelector("dialog[open]") ||
-    e.target.closest("input,select,textarea,[role=separator]") ||
+    e.target.closest("video,input,select,textarea,[role=separator]") ||
     (e.key === " " && e.target.closest("button"))
   )
     return;
@@ -595,7 +651,7 @@ async function loadPublicLibrary() {
     if (!res.ok && res.status !== 404) throw Error("HTTP " + res.status);
     const data = res.status === 404 ? [] : await res.json();
     if (!Array.isArray(data) || data.some((r) => !r?.曲名)) throw Error("データ形式が不正です");
-    catalog = checkVideos(normalizeRows(data));
+    catalog = checkVideos(normalizeRows(data).filter((r) => !mp4Id(r.動画URL)));
     rememberRefs(data);
   } catch (e) {
     $("status").textContent = "公開曲を読み込めません（" + e.message + "）";

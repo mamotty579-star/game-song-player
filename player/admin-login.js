@@ -13,14 +13,15 @@
   const scripts = [
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
-    "library-data.js?v=36",
-    "library.js?v=37",
-    "excel.js?v=36",
+    "library-data.js?v=39",
+    "local-media.js?v=39",
+    "library.js?v=39",
+    "excel.js?v=39",
     "admin-review.js?v=34",
-    "admin.js?v=36",
+    "admin.js?v=39",
     "tabs.js?v=33",
     "positions.js?v=26",
-    "playback.js?v=38",
+    "playback.js?v=39",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
@@ -91,6 +92,13 @@
           ? "「再生」列に値がある登録済みの動画は、確認後に下書きから削除します。"
           : "動画URLで照合し、同じ動画は更新します。URLの空欄は読み飛ばし、ファイル内に重複があると取り込みを中止します。";
     }
+    for (const note of root.querySelectorAll("#auditDialog p")) {
+      if (note.firstChild?.nodeType === Node.TEXT_NODE)
+        note.firstChild.data = note.firstChild.data.replace("全登録曲を対象に", "登録したYouTube動画を対象に");
+    }
+    const tip = document.createElement("p");
+    tip.textContent = "動画URLにはYouTubeのURLまたはMP4のID（例　#00005）を入力してください。";
+    root.querySelector("#importDialog h2")?.after(tip);
     // 認証後のテンプレートにデータ管理とフッターの最新の項目を組み込む。
     const dialogs = document.getElementById("adminDialogs").content;
     const legal = root.getElementById("legal");
