@@ -338,7 +338,7 @@ function resumeLocal(video) {
   video.play().catch((error) => {
     if (video !== localVideo || error.name === "AbortError") return;
     if (error.name === "NotAllowedError") notify("動画内の再生ボタンを押してください");
-    else fail("MP4を再生できません。動画の形式を確認してください。");
+    else fail("動画を再生できません。ブラウザが対応している形式か確認してください。");
   });
 }
 async function playLocal(id, pos, start, token) {
@@ -364,7 +364,7 @@ async function playLocal(id, pos, start, token) {
     if (video === localVideo) next(true);
   };
   video.onerror = () => {
-    if (video === localVideo) fail("MP4を読み込めません。動画の形式や保存先を確認してください。");
+    if (video === localVideo) fail("動画を読み込めません。動画の形式や保存先を確認してください。");
   };
   video.src = URL.createObjectURL(file);
   $("screen").append(video);
@@ -446,7 +446,7 @@ async function play(r, entry, followRow = true) {
   const demo = isDemo(r),
     start = seconds(r.開始秒) ?? 0,
     end = seconds(r.終了秒),
-    local = mp4Id(r.動画URL),
+    local = localVideoId(r.動画URL),
     id = local || vid(r.動画URL);
   let pos = start;
   if (
@@ -651,7 +651,7 @@ async function loadPublicLibrary() {
     if (!res.ok && res.status !== 404) throw Error("HTTP " + res.status);
     const data = res.status === 404 ? [] : await res.json();
     if (!Array.isArray(data) || data.some((r) => !r?.曲名)) throw Error("データ形式が不正です");
-    catalog = checkVideos(normalizeRows(data).filter((r) => !mp4Id(r.動画URL)));
+    catalog = checkVideos(normalizeRows(data).filter((r) => !localVideoId(r.動画URL)));
     rememberRefs(data);
   } catch (e) {
     $("status").textContent = "公開曲を読み込めません（" + e.message + "）";

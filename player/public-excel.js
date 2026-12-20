@@ -131,7 +131,7 @@ $("import").onclick = () => {
     importDialog.close();
     resetLibrary();
     const message = `個人追加曲を保存しました　追加 ${added.length}曲・更新 ${updated.length}曲`;
-    const isLocal = (r) => mp4Id(r.動画URL);
+    const isLocal = (r) => localVideoId(r.動画URL);
     if (added.some(isLocal) || updated.some(isLocal)) void localMedia.rescanAfterImport(message);
     else notify(message);
   } catch (e) {

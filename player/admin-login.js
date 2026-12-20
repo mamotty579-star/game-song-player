@@ -13,15 +13,15 @@
   const scripts = [
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
-    "library-data.js?v=39",
-    "local-media.js?v=41",
-    "library.js?v=39",
+    "library-data.js?v=42",
+    "local-media.js?v=42",
+    "library.js?v=42",
     "excel.js?v=39",
     "admin-review.js?v=40",
-    "admin.js?v=41",
+    "admin.js?v=42",
     "tabs.js?v=33",
     "positions.js?v=26",
-    "playback.js?v=39",
+    "playback.js?v=42",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
@@ -116,7 +116,7 @@
         note.firstChild.data = note.firstChild.data.replace("全登録曲を対象に", "登録したYouTube動画を対象に");
     }
     const tip = document.createElement("p");
-    tip.textContent = "動画URLにはYouTubeのURLまたはMP4のID（例　#00005）を入力してください。";
+    tip.textContent = "動画URLにはYouTubeのURLまたはMP4・WebMのID（例　#00005）を入力してください。";
     root.querySelector("#importDialog h2")?.after(tip);
     // 認証後のテンプレートにデータ管理とフッターの最新の項目を組み込む。
     const dialogs = document.getElementById("adminDialogs").content;

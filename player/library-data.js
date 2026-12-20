@@ -39,7 +39,7 @@ const norm = (x) =>
       .toLowerCase(),
   legacyKey = (r) => ["ブランド名", "ゲーム名", "曲名", "歌手名"].map((c) => norm(r[c])).join("\u001f");
 // 通常URL・短縮URL・開始位置の違いを吸収する。動画IDの大文字小文字は区別する。
-function mp4Id(value) {
+function localVideoId(value) {
   return (
     String(value ?? "")
       .trim()
@@ -47,10 +47,10 @@ function mp4Id(value) {
   );
 }
 function mediaId(value) {
-  return mp4Id(value) || vid(value);
+  return localVideoId(value) || vid(value);
 }
 function validPersonalVideo(value) {
-  return mp4Id(value) || (/^https:\/\//i.test(value) && vid(value));
+  return localVideoId(value) || (/^https:\/\//i.test(value) && vid(value));
 }
 function key(r) {
   const demo = demoSongs.indexOf(r);
@@ -74,7 +74,7 @@ function checkVideos(rows, reserved = new Set()) {
   const seen = new Set(reserved);
   for (const [i, r] of rows.entries()) {
     const id = key(r);
-    if (!id) throw Error(i + 1 + "曲目の動画URLまたはMP4のIDを確認してください。");
+    if (!id) throw Error(i + 1 + "曲目の動画URLまたはMP4・WebMのIDを確認してください。");
     if (seen.has(id)) throw Error(i + 1 + "曲目の動画が重複しています（" + id + "）。");
     seen.add(id);
   }
@@ -373,7 +373,7 @@ function parseChanges(rows) {
     if (Object.hasOwn(fields, "曲名") && !fields.曲名) throw Error("曲名を入力してください");
     if (Object.hasOwn(fields, "発売日")) fields.発売日 = normalizeDate(fields.発売日);
     if (Object.hasOwn(fields, "動画URL") && !validPersonalVideo(fields.動画URL))
-      throw Error("動画URLにはYouTubeのHTTPS URLまたはMP4のID（例　#00005）を入力してください");
+      throw Error("動画URLにはYouTubeのHTTPS URLまたはMP4・WebMのID（例　#00005）を入力してください");
     const start = seconds(fields.開始秒),
       end = seconds(fields.終了秒);
     if (Number.isNaN(start) || Number.isNaN(end) || (end !== null && end <= (start ?? 0)))
@@ -504,7 +504,7 @@ function validatePersonal(r) {
   }
   if (!a["曲名"]) throw Error("曲名を入力してください");
   if (!validPersonalVideo(a.動画URL))
-    throw Error("動画URLにはYouTubeのHTTPS URLまたはMP4のID（例　#00005）を入力してください");
+    throw Error("動画URLにはYouTubeのHTTPS URLまたはMP4・WebMのID（例　#00005）を入力してください");
   if (a["発売日"] && !normalizeDate(a["発売日"])) throw Error("発売日が不正");
   a["発売日"] = normalizeDate(a["発売日"]);
   let x = seconds(a["開始秒"]),

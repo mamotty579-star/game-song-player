@@ -1,6 +1,7 @@
 // 公開・管理で共用する、このブラウザ専用の索引。動画の中身は保存しない。
 const localMedia = (() => {
-  const guide = "表示設定の「MP4フォルダ設定」";
+  // 旧版のフォルダ設定と索引を引き継ぐため、ブラウザの保存名と選択ダイアログのIDは維持する。
+  const guide = "表示設定の「動画フォルダ設定」";
   const supported = () => typeof window.showDirectoryPicker === "function";
   const permission = guide + "でフォルダの読み取りを許可してください。";
   const unsupported = "フォルダの読み取りにはパソコン版ChromeまたはEdgeをご利用ください。";
@@ -83,7 +84,7 @@ const localMedia = (() => {
           pending.push([handle, prefix + name + "/"]);
           continue;
         }
-        const id = /\.mp4$/i.test(name) && name.match(/^(#\d+)-/)?.[1];
+        const id = /\.(?:mp4|webm)$/i.test(name) && name.match(/^(#\d+)-/)?.[1];
         if (!id) continue;
         if (!files.has(id)) files.set(id, []);
         files.get(id).push(prefix + name);
@@ -100,7 +101,7 @@ const localMedia = (() => {
   async function rescanAfterImport(saved = "曲を保存しました") {
     const report = (message) => notify(saved + "　" + message);
     if (!supported()) return report(unsupported);
-    report("MP4を再検索中…");
+    report("動画を再検索中…");
     try {
       await withIndexLock(async () => {
         const meta = await access("readonly", (store) => {
@@ -111,16 +112,16 @@ const localMedia = (() => {
         if ((await meta.root.queryPermission()) !== "granted")
           return report(guide + "で「再検索」を押し、読み取りを許可してください。");
         const count = await scan(meta.root);
-        report("MP4の再検索が完了しました（" + count + "ファイル）");
+        report("動画の再検索が完了しました（" + count + "ファイル）");
       });
     } catch {
-      report("MP4の再検索に失敗しました。" + guide + "で保存先と読み取り許可を確認してください。");
+      report("動画の再検索に失敗しました。" + guide + "で保存先と読み取り許可を確認してください。");
     }
   }
   function summarize(files) {
     const tracks = new Map();
     for (const song of songs) {
-      const id = mp4Id(song.動画URL);
+      const id = localVideoId(song.動画URL);
       if (id) tracks.set(id, song);
     }
     const ids = new Set([...tracks.keys(), ...files.keys()]);
@@ -156,13 +157,16 @@ const localMedia = (() => {
     ]);
     sheet["!cols"] = [16, 14, 34, 34, 65].map((wch) => ({ wch }));
     sheet["!autofilter"] = { ref: sheet["!ref"] };
-    XLSX.utils.book_append_sheet(book, sheet, "MP4検索結果");
-    XLSX.writeFile(book, "mp4-index.xlsx");
+    XLSX.utils.book_append_sheet(book, sheet, "動画検索結果");
+    XLSX.writeFile(book, "video-index.xlsx");
   }
   function open() {
-    const d = modal("MP4フォルダ設定");
+    const d = modal("動画フォルダ設定");
     d.className = "mp4Settings";
-    d.append(el("p", "例　#00005-アイの庭OP.mp4 → 動画URLに #00005 と入力。「#」と半角数字がIDです。先頭のゼロも含みます。"));
+    d.append(
+      el("p", "MP4とWebMを同じフォルダに保存できます。ファイル名の先頭に「#」と半角数字、続けて「-」を付けてください。"),
+      el("p", "例　#00005-アイの庭OP.webm → 動画URLに #00005 と入力。先頭のゼロもIDに含みます。"),
+    );
     if (!supported()) {
       d.append(el("p", unsupported));
       return;
@@ -213,7 +217,7 @@ const localMedia = (() => {
       list,
       el(
         "p",
-        "Excel入力でMP4の曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。同じIDが複数ある場合は再生できません。",
+        "Excel入力でMP4・WebMの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画は再生できません。",
       ),
       el(
         "p",
