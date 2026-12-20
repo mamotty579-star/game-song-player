@@ -102,6 +102,148 @@ with sync_playwright() as pw:
     assert not p.locator('#adminPassword').count() and '保存した曲' not in p.inner_text('#rows')
     context.close()
     print("admin login, wrong password, session, logout, saved draft and public access passed")
+    # MP4 lookup uses the browser's real directory handles and IndexedDB, with a test picker.
+    import subprocess
+    sample = subprocess.check_output(['ffmpeg','-loglevel','error','-f','lavfi','-i',
+        'color=c=blue:s=160x90:r=10:d=5','-c:v','libx264','-pix_fmt','yuv420p',
+        '-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'])
+    remote = dict(曲名='公開曲',ゲーム名='作品',公式区分='公式',動画URL='https://youtu.be/abcdefghijk')
+    p = create(1280, [remote, dict(remote,動画URL='#00001')])
+    assert p.evaluate('catalog.length===1 && !resolveKey("#00001")')
+    p.evaluate("""async bytes => {
+        const root = await navigator.storage.getDirectory();
+        const sub = await root.getDirectoryHandle("テスト",{create:true});
+        window.showDirectoryPicker = async () => sub;
+        const nested = await sub.getDirectoryHandle('作品',{create:true});
+        const write = async (folder, name) => {
+          const file = await folder.getFileHandle(name,{create:true});
+          const writer = await file.createWritable();
+          await writer.write(new Uint8Array(bytes));
+          await writer.close();
+        };
+        await write(nested,'#00005-曲-A.MP4');
+        await write(nested,'#00006-未登録.mp4');
+        await write(sub,'#00005-a.txt');
+        await write(sub,'#00005x-無効.mp4');
+        await write(sub,'別名.mp4');
+        window.duplicate = () => write(sub,'#00005-曲-B.mp4');
+    }""",list(sample))
+    def media_settings():
+        p.click('#settings')
+        p.get_by_text('MP4フォルダ設定',exact=True).click()
+        p.wait_for_selector('.mp4Settings .primary:enabled')
+    def close_settings():
+        p.click('.mp4Settings .close')
+        p.click('dialog[open] .close')
+    def import_local():
+        if not p.evaluate('management'): p.evaluate('loadExcel()')
+        sheet=p.evaluate("""() => {
+          const book=XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([
+            ["動画URL","ゲーム名","曲名","公式区分","開始秒","終了秒"],
+            ["#00005","作品","ローカル","公式",1,3],["#00007","作品","未検出の曲","",0,2]]),"曲");
+          return Array.from(new Uint8Array(XLSX.write(book,{bookType:"xlsx",type:"array"})));
+        }""")
+        transfer(p,'#openImport')
+        p.set_input_files('#file',dict(name='曲.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=bytes(sheet)))
+        p.click('#import')
+        p.wait_for_function('!$("importDialog").open && resolveKey("#00005")?.曲名==="ローカル"')
+        assert p.evaluate('!vid("#00005") && key(resolveKey("#00005"))==="#00005" && !resolveKey("#5")')
+        assert p.evaluate("""async () => {
+          try {await readSongSheet(new File(["曲名,URL\\nA,#00005\\nB,#00005"],"a.csv"));return false;}
+          catch(e) {return e.message.includes("2行目と3行目");}
+        }""")
+        with p.expect_download() as book:
+            transfer(p,'#export')
+        assert p.evaluate("""data => {
+          const wb=XLSX.read(new Uint8Array(data));
+          const row=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]).find(r=>r.曲名==="ローカル");
+          return row.動画URL==="#00005" && !JSON.stringify(row).includes(".MP4");
+        }""",list(book.value.path().read_bytes()))
+        p.click('#dataMenu')
+        with p.expect_download() as backup:
+            p.click('#adminBackup' if p.evaluate('management') else '#personalBackup')
+        raw=backup.value.path().read_text()
+        assert '#00005' in raw and '曲-A.MP4' not in raw
+        p.click('#data .close')
+    import_local()
+    media_settings()
+    p.click('.mp4Settings .primary')
+    p.wait_for_function('document.querySelector(".mp4Settings").innerText.includes("検出 2 ファイル")')
+    assert p.locator('.mp4Item').count()==3
+    assert '作品/#00005-曲-A.MP4' in p.inner_text('.mp4List')
+    assert '未登録 1 ID' in p.inner_text('.mp4Settings')
+    assert '未検出 1 件' in p.inner_text('.mp4Settings')
+    with p.expect_download() as report:
+        p.get_by_text('結果をExcel出力',exact=True).click()
+    assert p.evaluate("""data => {
+        const wb=XLSX.read(new Uint8Array(data));
+        return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]])[0].相対パス==="作品/#00005-曲-A.MP4";
+    }""",list(report.value.path().read_bytes()))
+    p.set_viewport_size({'width':320,'height':720})
+    assert p.evaluate('document.querySelector(".mp4Settings").scrollWidth<=document.querySelector(".mp4Settings").clientWidth')
+    p.set_viewport_size({'width':1280,'height':880})
+    close_settings()
+    assert p.evaluate("""async () => {
+      const proto = FileSystemHandle.prototype;
+      const query = proto.queryPermission;
+      try {
+        proto.queryPermission = async () => "prompt";
+        await localMedia.file("#00005");
+        return false;
+      } catch(e) {return e.message.includes("許可");}
+      finally {proto.queryPermission=query;}
+    }""")
+    p.evaluate('duplicate()')
+    p.reload()
+    wait_ready(p)
+    p.route('**/iframe_api',lambda r:r.fulfill(content_type='text/javascript',body="""window.YT={Player:class {
+      constructor(el,o){this.events=o.events;setTimeout(o.events.onReady,5)}
+      loadVideoById(){this.events.onStateChange({data:1})}
+      stopVideo(){} getCurrentTime(){return 1}
+    }};window.onYouTubeIframeAPIReady()"""))
+    p.evaluate('startList([resolveKey("#00005"),resolveKey("abcdefghijk"),resolveKey("#00005")])')
+    p.wait_for_function('localVideo && playing && position()>=1')
+    p.click('#start')
+    p.wait_for_function('!playing && localVideo.paused')
+    assert p.evaluate('history.get("#00005").count===1 && $("video").hidden')
+    p.click('#start')
+    p.wait_for_function('current?.r.曲名==="公開曲" && playing && !localVideo && !$("video").hidden')
+    p.evaluate('player.events.onStateChange({data:0})')
+    p.wait_for_function('localVideo && playing')
+    p.evaluate('player.events.onError({data:100})')
+    assert p.evaluate('current?.local==="#00005" && active')
+    p.evaluate('stop()')
+    media_settings()
+    p.get_by_text("再検索",exact=True).click()
+    p.wait_for_function('document.querySelector(".mp4List").innerText.includes("ID重複")')
+    close_settings()
+    p.evaluate('single(resolveKey("#00005"))')
+    p.wait_for_function('!active && current.entry.error.includes("重複")')
+    p.evaluate("""async () => {
+      const root=await navigator.storage.getDirectory();
+      const sub=await root.getDirectoryHandle("テスト");
+      await sub.removeEntry("作品",{recursive:true});
+    }""")
+    media_settings()
+    p.get_by_text("再検索",exact=True).click()
+    p.wait_for_function('document.querySelector(".mp4Settings").innerText.includes("検出 1 ファイル")')
+    close_settings()
+    open_admin(p)
+    import_local()
+    p.evaluate('single(resolveKey("#00005"))')
+    p.wait_for_function('localVideo && playing')
+    assert p.evaluate('!isOfficial(current.r) && songs.filter(isOfficial).length===1')
+    p.evaluate('stop()')
+    transfer(p,'#publish')
+    assert 'ローカル' not in p.inner_text('#officialExport')
+    p.click('#officialExport .close')
+    media_settings()
+    p.get_by_text("設定を解除",exact=True).click()
+    p.wait_for_function('document.querySelector(".mp4Folder").innerText.includes("未設定")')
+    assert p.evaluate('!!resolveKey("#00005")')
+    p.close()
+    print('MP4 index, playback, duplicates, rescan, Excel, privacy and admin handoff passed')
     # Video ID migration. Preserve repeated plays in tabs, never create duplicate library songs.
     for admin in [False,True]:
         p = create(1280, [])
@@ -1116,18 +1258,18 @@ with sync_playwright() as pw:
             return d.scrollWidth===d.clientWidth && b.top>=d.getBoundingClientRect().top && b.bottom<=d.getBoundingClientRect().bottom;
         }""")
         clear.click()
-        for c in ['歌手名','発売日','タグ']:
+        for c in ['楽曲区分','歌手名','タグ']:
             section.get_by_label(c+'を選択',exact=True).check()
         assert section.locator('input:enabled:checked').count()==3
         up.click()
-        assert p.inner_text('#credits') == '曲　OP　歌手　2021　作品　会社'
-        assert p.evaluate('columns.order.slice(0,6)')==['楽曲区分','歌手名','発売日','ゲーム名','タグ','ブランド名']
+        assert p.inner_text('#credits') == '曲　会社　OP　歌手　作品　2021'
+        assert p.evaluate('columns.order.slice(0,6)')==['ブランド名','楽曲区分','歌手名','ゲーム名','タグ','発売日']
         assert p.locator('#rows .meta').first.inner_text().index('歌手')<p.locator('#rows .meta').first.inner_text().index('作品')
         down.click()
         assert p.evaluate('columns')==initial
         up.click()
         up.click()
-        assert p.evaluate('columns.order.slice(0,6)')==['歌手名','発売日','楽曲区分','タグ','ゲーム名','ブランド名']
+        assert p.evaluate('columns.order.slice(0,6)')==['楽曲区分','歌手名','ブランド名','タグ','ゲーム名','発売日']
         assert section.locator('input:enabled:checked').count()==3
         settings_button('完了').click()
         assert not section.get_by_label('タグ',exact=True).is_checked()

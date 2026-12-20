@@ -1,4 +1,5 @@
 const aliases = {
+  URL: "動画URL",
   ブランドカナ: "ブランド名カナ",
   ゲームタイトルカナ: "ゲーム名カナ",
   歌手カナ: "歌手名カナ",
@@ -59,7 +60,7 @@ async function readSongSheet(file) {
   const firstRow = first.r + 2;
   const seen = new Map();
   for (const [index, row] of rows.entries()) {
-    const id = vid(String(row[headers.indexOf("動画URL")] ?? "").trim());
+    const id = mediaId(String(row[headers.indexOf("動画URL")] ?? "").trim());
     if (!id) continue;
     if (seen.has(id))
       throw Error(
