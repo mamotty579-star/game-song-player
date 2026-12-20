@@ -64,7 +64,7 @@ async function readSongSheet(file) {
     if (!id) continue;
     if (seen.has(id))
       throw Error(
-        seen.get(id) + "行目と" + (firstRow + index) + "行目で動画が重複しています（" + id + "）。",
+        seen.get(id) + "行目と" + (firstRow + index) + "行目で動画または音声が重複しています（" + id + "）。",
       );
     seen.set(id, firstRow + index);
   }

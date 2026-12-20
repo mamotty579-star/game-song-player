@@ -1,10 +1,12 @@
-// 公開・管理で共用する、このブラウザ専用の索引。動画の中身は保存しない。
+// 公開・管理で共用する、このブラウザ専用の索引。ファイルの中身は保存しない。
 const localMedia = (() => {
-  // 旧版のフォルダ設定と索引を引き継ぐため、ブラウザの保存名と選択ダイアログのIDは維持する。
-  const guide = "表示設定の「動画フォルダ設定」";
+  const audioFile = /\.(?:mp3|m4a|flac)$/i;
+  const imageFile = /^(#\d+)(?:-.*)?\.(?:jpe?g|png|webp|gif|bmp|avif)$/i;
+  const guide = "表示設定の「動画・音声フォルダ設定」";
   const supported = () => typeof window.showDirectoryPicker === "function";
   const permission = guide + "でフォルダの読み取りを許可してください。";
   const unsupported = "フォルダの読み取りにはパソコン版ChromeまたはEdgeをご利用ください。";
+  // 旧版のフォルダ設定と索引を引き継ぐため、ブラウザの保存名と選択ダイアログのIDは維持する。
   // 設定（空キー）とIDごとの相対パスを同じトランザクションで読み書きする。
   async function access(mode, run) {
     const db = await new Promise((resolve, reject) => {
@@ -29,12 +31,28 @@ const localMedia = (() => {
       db.close();
     }
   }
-  function save(meta, files) {
+  function save(meta, files, images) {
     return access("readwrite", (store) => {
       store.clear();
       if (!meta) return;
       store.put(meta, "");
-      for (const [id, paths] of files) store.put({ id, paths }, id);
+      for (const [id, paths] of files) {
+        const row = { id, paths };
+        if (paths.length === 1 && audioFile.test(paths[0])) {
+          const split = paths[0].lastIndexOf("/") + 1;
+          const folder = paths[0].slice(0, split);
+          const stem = paths[0].slice(split).replace(audioFile, "");
+          // 同じフォルダに複数ある場合は同名、IDのみ、その他の同一ID画像の順。
+          const rank = (name) => {
+            const base = name.slice(0, name.lastIndexOf("."));
+            return base === stem ? 0 : base === id ? 1 : 2;
+          };
+          row.images = (images.get(folder + id) || []).sort(
+            (a, b) => rank(a) - rank(b) || a.localeCompare(b, "ja"),
+          );
+        }
+        store.put(row, id);
+      }
     });
   }
   function readIndex() {
@@ -43,7 +61,7 @@ const localMedia = (() => {
       return () => request.result;
     });
   }
-  async function file(id) {
+  async function source(id) {
     if (!supported()) throw Error(unsupported);
     const [meta, row] = await access("readonly", (store) => {
       const folder = store.get("");
@@ -61,7 +79,7 @@ const localMedia = (() => {
     try {
       for (const part of parts) dir = await dir.getDirectoryHandle(part);
       const handle = await dir.getFileHandle(name);
-      return await handle.getFile();
+      return { file: await handle.getFile(), audioOnly: audioFile.test(name), dir, images: row.images || [] };
     } catch (e) {
       if (e.name === "NotAllowedError") throw Error(permission);
       throw Error(id + " を開けません。" + guide + "で再検索してください。");
@@ -75,6 +93,7 @@ const localMedia = (() => {
     if (dialog && !dialog.open) return;
     const pending = [[root, ""]];
     const files = new Map();
+    const images = new Map();
     let count = 0;
     while (pending.length) {
       const [dir, prefix] = pending.pop();
@@ -84,7 +103,14 @@ const localMedia = (() => {
           pending.push([handle, prefix + name + "/"]);
           continue;
         }
-        const id = /\.(?:mp4|webm)$/i.test(name) && name.match(/^(#\d+)-/)?.[1];
+        const picture = name.match(imageFile);
+        if (picture) {
+          const key = prefix + picture[1];
+          if (!images.has(key)) images.set(key, []);
+          images.get(key).push(name);
+          continue;
+        }
+        const id = (audioFile.test(name) || /\.(?:mp4|webm)$/i.test(name)) && name.match(/^(#\d+)-/)?.[1];
         if (!id) continue;
         if (!files.has(id)) files.set(id, []);
         files.get(id).push(prefix + name);
@@ -93,7 +119,7 @@ const localMedia = (() => {
       if (status) status.textContent = "検索中… " + count + " ファイル";
     }
     if (dialog && !dialog.open) return;
-    await save({ root, count, scanned: Date.now() }, files);
+    await save({ root, count, scanned: Date.now() }, files, images);
     return count;
   }
 
@@ -101,7 +127,7 @@ const localMedia = (() => {
   async function rescanAfterImport(saved = "曲を保存しました") {
     const report = (message) => notify(saved + "　" + message);
     if (!supported()) return report(unsupported);
-    report("動画を再検索中…");
+    report("動画・音声を再検索中…");
     try {
       await withIndexLock(async () => {
         const meta = await access("readonly", (store) => {
@@ -112,10 +138,10 @@ const localMedia = (() => {
         if ((await meta.root.queryPermission()) !== "granted")
           return report(guide + "で「再検索」を押し、読み取りを許可してください。");
         const count = await scan(meta.root);
-        report("動画の再検索が完了しました（" + count + "ファイル）");
+        report("動画・音声の再検索が完了しました（" + count + "ファイル）");
       });
     } catch {
-      report("動画の再検索に失敗しました。" + guide + "で保存先と読み取り許可を確認してください。");
+      report("動画・音声の再検索に失敗しました。" + guide + "で保存先と読み取り許可を確認してください。");
     }
   }
   function summarize(files) {
@@ -157,15 +183,15 @@ const localMedia = (() => {
     ]);
     sheet["!cols"] = [16, 14, 34, 34, 65].map((wch) => ({ wch }));
     sheet["!autofilter"] = { ref: sheet["!ref"] };
-    XLSX.utils.book_append_sheet(book, sheet, "動画検索結果");
-    XLSX.writeFile(book, "video-index.xlsx");
+    XLSX.utils.book_append_sheet(book, sheet, "動画・音声検索結果");
+    XLSX.writeFile(book, "media-index.xlsx");
   }
   function open() {
-    const d = modal("動画フォルダ設定");
+    const d = modal("動画・音声フォルダ設定");
     d.className = "mp4Settings";
     d.append(
-      el("p", "MP4とWebMを同じフォルダに保存できます。ファイル名の先頭に「#」と半角数字、続けて「-」を付けてください。"),
-      el("p", "例　#00005-アイの庭OP.webm → 動画URLに #00005 と入力。先頭のゼロもIDに含みます。"),
+      el("p", "MP4・WebM・MP3・M4A・FLAC に対応。ファイル名の先頭に「#」と半角数字、続けて「-」を付けてください。"),
+      el("p", "例　#00005-アイの庭.mp3 → 動画URLに #00005 と入力。先頭のゼロもIDに含みます。"),
     );
     if (!supported()) {
       d.append(el("p", unsupported));
@@ -195,7 +221,7 @@ const localMedia = (() => {
     const forget = btn("設定を解除", () => {
       if (
         confirm(
-          "公開・管理画面で共通のフォルダ設定と検索結果を削除しますか？ 動画ファイルと登録曲は残ります。",
+          "公開・管理画面で共通のフォルダ設定と検索結果を削除しますか？ ファイルと登録曲は残ります。",
         )
       )
         run(() => withIndexLock(() => save(null)));
@@ -215,13 +241,14 @@ const localMedia = (() => {
       summary,
       results,
       list,
+      el("p", "音声は埋め込み画像を優先します。なければ同じフォルダの同じIDの画像（#00005-アイの庭.jpg や #00005.png など）を表示し、どちらもなければ無地になります。"),
       el(
         "p",
-        "Excel入力でMP4・WebMの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画は再生できません。",
+        "Excel入力で動画・音声ファイルの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画・音声は再生できません。",
       ),
       el(
         "p",
-        "フォルダ設定と検索結果はこのブラウザ内で公開・管理画面に共通です。動画は送信されません。検索結果のExcelには相対パスが含まれます。",
+        "フォルダ設定と検索結果はこのブラウザ内で公開・管理画面に共通です。動画・音声・画像は送信されません。検索結果のExcelには相対パスが含まれます。",
       ),
     );
     async function authorize() {
@@ -288,5 +315,5 @@ const localMedia = (() => {
     }
     run();
   }
-  return { file, open, rescanAfterImport };
+  return { source, open, rescanAfterImport };
 })();

@@ -326,48 +326,50 @@ function paused() {
 let localVideo = null;
 function releaseLocalVideo() {
   if (!localVideo) return;
-  const video = localVideo;
+  const media = localVideo;
   localVideo = null;
-  video.pause();
-  URL.revokeObjectURL(video.src);
-  video.removeAttribute("src");
-  video.load();
-  video.remove();
+  $("audioArtwork")?.remove();
+  media.pause();
+  URL.revokeObjectURL(media.src);
+  media.removeAttribute("src");
+  media.load();
+  media.remove();
 }
-function resumeLocal(video) {
-  video.play().catch((error) => {
-    if (video !== localVideo || error.name === "AbortError") return;
-    if (error.name === "NotAllowedError") notify("動画内の再生ボタンを押してください");
-    else fail("動画を再生できません。ブラウザが対応している形式か確認してください。");
+function resumeLocal(media) {
+  media.play().catch((error) => {
+    if (media !== localVideo || error.name === "AbortError") return;
+    if (error.name === "NotAllowedError") notify("プレイヤー内の再生ボタンを押してください");
+    else fail("ファイルを再生できません。ブラウザが対応している形式か確認してください。");
   });
 }
 async function playLocal(id, pos, start, token) {
-  const file = await localMedia.file(id);
+  const source = await localMedia.source(id);
   if (token !== attempt) return;
-  const video = el("video");
-  localVideo = video;
-  video.id = "localVideo";
-  video.controls = video.playsInline = true;
-  video.onloadedmetadata = () => {
-    if (video !== localVideo) return;
-    if (start >= video.duration) return fail("開始秒が動画の長さ以上です");
-    video.currentTime = pos < video.duration ? pos : start;
-    resumeLocal(video);
+  const media = el(source.audioOnly ? "audio" : "video");
+  localVideo = media;
+  media.id = source.audioOnly ? "localAudio" : "localVideo";
+  media.controls = media.playsInline = true;
+  media.onloadedmetadata = () => {
+    if (media !== localVideo) return;
+    if (start >= media.duration) return fail("開始秒がファイルの長さ以上です");
+    media.currentTime = pos < media.duration ? pos : start;
+    resumeLocal(media);
   };
-  video.onplaying = () => {
-    if (video === localVideo) loaded();
+  media.onplaying = () => {
+    if (media === localVideo) loaded();
   };
-  video.onpause = () => {
-    if (video === localVideo && !video.ended) paused();
+  media.onpause = () => {
+    if (media === localVideo && !media.ended) paused();
   };
-  video.onended = () => {
-    if (video === localVideo) next(true);
+  media.onended = () => {
+    if (media === localVideo) next(true);
   };
-  video.onerror = () => {
-    if (video === localVideo) fail("動画を読み込めません。動画の形式や保存先を確認してください。");
+  media.onerror = () => {
+    if (media === localVideo) fail("ファイルを読み込めません。形式や保存先を確認してください。");
   };
-  video.src = URL.createObjectURL(file);
-  $("screen").append(video);
+  media.src = URL.createObjectURL(source.file);
+  $("screen").append(media);
+  if (source.audioOnly) void audioArtwork.show(source, media);
 }
 function youtube() {
   if (ready) return Promise.resolve();
@@ -592,7 +594,7 @@ document.addEventListener("keydown", (e) => {
     e.metaKey ||
     e.isComposing ||
     document.querySelector("dialog[open]") ||
-    e.target.closest("video,input,select,textarea,[role=separator]") ||
+    e.target.closest("video,audio,input,select,textarea,[role=separator]") ||
     (e.key === " " && e.target.closest("button"))
   )
     return;

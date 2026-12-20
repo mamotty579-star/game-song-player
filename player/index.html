@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=39" />
+    <link rel="stylesheet" href="player.css?v=43" />
   </head>
   <body>
     <header>
@@ -194,7 +194,7 @@
       <h2>Excel入力</h2>
       <p>このブラウザの個人追加曲に保存します。公開曲と管理画面の下書きは変わりません。</p>
       <p>「再生」列が空欄の行だけを取り込みます。値がある行は既存曲を残して読み飛ばします。</p>
-      <p>動画が一致する個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
+      <p>YouTubeの動画またはファイルIDが一致する個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
       <label>Excel・CSVファイル<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
       <details>
         <summary>入力形式と重複の扱い</summary>
@@ -202,7 +202,7 @@
           先頭シートの1行目に「曲名」「動画URL」などの列名を入れてください。Excel出力のファイルをひな形にできます。
         </p>
         <p>
-          動画URLにはYouTubeのURLまたはMP4・WebMのID（例　#00005）を入力してください。短縮URLも同じ動画として照合します。ファイル内で動画が重複すると取り込みを中止します。
+          動画URLにはYouTubeのURLまたは動画・音声ファイルのID（例　#00005）を入力してください。短縮URLも同じ動画として照合します。ファイル内で動画または音声が重複すると取り込みを中止します。
         </p>
         <p>「再生」列がない場合は旧「公開」列を同じ条件で扱います。どちらもなければ全行を対象にします。</p>
         <p>公開曲と動画が同じ行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
@@ -232,7 +232,7 @@
       <div id="resetDetails">
         <p>このブラウザで追加した曲やタグ、公開曲の編集・非表示設定、作成したタブ、保留中の曲をすべて削除します。</p>
         <p><strong>再生履歴・統計とお気に入りは管理画面と共通のため、両方から削除されます。</strong></p>
-        <p>公開曲の元データ、表示設定と動画フォルダ設定は残ります。このブラウザで開いているプレイヤーは再読み込みされます。</p>
+        <p>公開曲の元データ、表示設定と動画・音声フォルダ設定は残ります。このブラウザで開いているプレイヤーは再読み込みされます。</p>
         <p><strong>この操作は取り消せません。</strong>必要なデータは先にバックアップし、保留中の曲は別途Excelに出力してください。</p>
       </div>
       <div class="row">
@@ -254,13 +254,14 @@
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js?v=34"></script>
-    <script src="library-data.js?v=42"></script>
-    <script src="local-media.js?v=42"></script>
-    <script src="library.js?v=42"></script>
-    <script src="excel.js?v=39"></script>
+    <script src="library-data.js?v=43"></script>
+    <script src="local-media.js?v=43"></script>
+    <script src="audio-artwork.js?v=43"></script>
+    <script src="library.js?v=43"></script>
+    <script src="excel.js?v=43"></script>
     <script src="public-excel.js?v=42"></script>
     <script src="tabs.js?v=33"></script>
     <script src="positions.js?v=26"></script>
-    <script src="playback.js?v=42"></script>
+    <script src="playback.js?v=43"></script>
   </body>
 </html>

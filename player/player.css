@@ -269,6 +269,21 @@ aside {
   border: 0;
   background: #000;
 }
+/* 音声再生時も同じ枠を保ち、曲の画像と操作部が重ならないようにする。 */
+#localAudio {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 54px;
+}
+#audioArtwork {
+  position: absolute;
+  inset: 0 0 54px;
+  width: 100%;
+  height: calc(100% - 54px);
+  object-fit: contain;
+}
 #deck:has(#screen[hidden]) .caption {
   padding-top: 0;
 }
