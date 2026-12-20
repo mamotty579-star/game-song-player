@@ -616,3 +616,47 @@ async function init() {
   setTab(tab);
 }
 init();
+
+if ($("personalReset") && !management) {
+  const dialog = $("resetDialog");
+  $("personalReset").onclick = () => {
+    $("resetError").textContent = "";
+    dialog.showModal();
+  };
+  $("cancelReset").onclick = () => dialog.close();
+
+  function reloadAfterReset() {
+    // pagehide の flush でリセット前の再生位置や時間を書き戻さない。
+    initialized = false;
+    playing = active = false;
+    elapsedSeconds = 0;
+    location.reload();
+  }
+
+  $("confirmReset").onclick = () => {
+    // 旧版のタブ移行元や保留曲も消し、表示設定・管理用データには触れない。
+    const keys = [
+      personalStorage,
+      personalStorage + ".videoConflicts",
+      changesStorage,
+      prefStore,
+      "gameSongPlayer.metrics",
+      "gameSongPlayer.playlists.v1",
+      "gameSongPlayer.queue.public.v1",
+      ...[targetKey, sessionKey, manualKey, orderKey].map((k) => "gameSongPlayer." + k),
+      plStorage,
+    ];
+    try {
+      for (const key of keys) localStorage.removeItem(key);
+    } catch {
+      $("resetError").textContent = "リセットを完了できませんでした。ブラウザの保存設定をご確認ください。";
+      return;
+    }
+    reloadAfterReset();
+  };
+
+  // 通常のタブ編集では空でも [] を保存し、リセット時だけキー自体を最後に削除する。
+  window.addEventListener("storage", (event) => {
+    if (event.key === plStorage && event.newValue === null) reloadAfterReset();
+  });
+}

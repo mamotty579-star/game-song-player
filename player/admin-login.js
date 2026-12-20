@@ -14,7 +14,7 @@
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
     "library-data.js?v=36",
-    "library.js?v=36",
+    "library.js?v=37",
     "excel.js?v=36",
     "admin-review.js?v=34",
     "admin.js?v=36",

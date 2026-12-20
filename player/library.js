@@ -132,6 +132,7 @@ $("theme").onclick = () => {
 for (const [id, dialog] of [
   ["dataMenu", "data"],
   ["terms", "legal"],
+  ["contactMenu", "contact"],
 ])
   if ($(id)) $(id).onclick = () => $(dialog).showModal();
 const isDemo = (r) => demoSongs.includes(r);
@@ -186,18 +187,18 @@ const orders = loadOrders();
 const oldColKey = management ? "columns.admin.v2" : "columns.index.v2";
 const colKey = management ? "columns.admin.v3" : "columns.index.v3";
 const base = [
-  "楽曲区分",
+  "ブランド名",
   "ゲーム名",
+  "楽曲区分",
   "歌手名",
   "発売日",
-  "ブランド名",
   "タグ",
   ...extraColumns,
   ...(management ? ["公開"] : []),
 ];
 const initialCols = {
   order: base.slice(),
-  shown: ["楽曲区分", "ゲーム名", "歌手名", "発売日", "ブランド名"],
+  shown: base.slice(0, 5),
 };
 function loadColumns() {
   // 旧設定の2番目がライブラリ。表示列と並び順をそのまま全タブで使う。

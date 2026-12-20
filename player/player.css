@@ -1687,3 +1687,25 @@ dialog.statsDialog[open] {
     font-size: 14px;
   }
 }
+
+#data > .row {
+  display: grid;
+  grid-template-columns: 1.45fr 0.85fr 1fr;
+  gap: 6px;
+}
+#data > .row button {
+  padding-inline: 2px;
+}
+#personalReset,
+#resetError {
+  color: light-dark(#b42332, #ff9fa9);
+}
+#confirmReset {
+  background: #b42332;
+}
+#confirmReset:hover {
+  background: #961c29;
+}
+#resetDialog .row {
+  justify-content: flex-end;
+}
