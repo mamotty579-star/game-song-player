@@ -56,7 +56,7 @@ function key(r) {
   const demo = demoSongs.indexOf(r);
   return demo >= 0 ? "id:demo-" + demo : mediaId(r.動画URL);
 }
-const duplicateVideo = "同じ動画がすでに登録されています。";
+const duplicateVideo = "同じ動画または音声がすでに登録されています。";
 // 旧版の「任意の接頭辞-動画ID」を末尾から読む。動画ID内のハイフンも保持する。
 function videoRef(ref) {
   if (typeof ref !== "string" || ref.includes("\u001f")) return ref;
@@ -74,8 +74,8 @@ function checkVideos(rows, reserved = new Set()) {
   const seen = new Set(reserved);
   for (const [i, r] of rows.entries()) {
     const id = key(r);
-    if (!id) throw Error(i + 1 + "曲目の動画URLまたはMP4・WebMのIDを確認してください。");
-    if (seen.has(id)) throw Error(i + 1 + "曲目の動画が重複しています（" + id + "）。");
+    if (!id) throw Error(i + 1 + "曲目の動画URLまたは動画・音声ファイルのIDを確認してください。");
+    if (seen.has(id)) throw Error(i + 1 + "曲目の動画または音声が重複しています（" + id + "）。");
     seen.add(id);
   }
   return rows;
@@ -373,7 +373,7 @@ function parseChanges(rows) {
     if (Object.hasOwn(fields, "曲名") && !fields.曲名) throw Error("曲名を入力してください");
     if (Object.hasOwn(fields, "発売日")) fields.発売日 = normalizeDate(fields.発売日);
     if (Object.hasOwn(fields, "動画URL") && !validPersonalVideo(fields.動画URL))
-      throw Error("動画URLにはYouTubeのHTTPS URLまたはMP4・WebMのID（例　#00005）を入力してください");
+      throw Error("動画URLにはYouTubeのHTTPS URLまたは動画・音声ファイルのID（例　#00005）を入力してください");
     const start = seconds(fields.開始秒),
       end = seconds(fields.終了秒);
     if (Number.isNaN(start) || Number.isNaN(end) || (end !== null && end <= (start ?? 0)))
@@ -504,7 +504,7 @@ function validatePersonal(r) {
   }
   if (!a["曲名"]) throw Error("曲名を入力してください");
   if (!validPersonalVideo(a.動画URL))
-    throw Error("動画URLにはYouTubeのHTTPS URLまたはMP4・WebMのID（例　#00005）を入力してください");
+    throw Error("動画URLにはYouTubeのHTTPS URLまたは動画・音声ファイルのID（例　#00005）を入力してください");
   if (a["発売日"] && !normalizeDate(a["発売日"])) throw Error("発売日が不正");
   a["発売日"] = normalizeDate(a["発売日"]);
   let x = seconds(a["開始秒"]),

@@ -150,7 +150,7 @@ with sync_playwright() as pw:
     }""",[list(sample),list(webm)])
     def media_settings():
         p.click('#settings')
-        p.get_by_text('動画フォルダ設定',exact=True).click()
+        p.get_by_text('動画・音声フォルダ設定',exact=True).click()
         p.wait_for_selector('.mp4Settings .primary:enabled')
     def close_settings():
         p.click('.mp4Settings .close')
@@ -200,7 +200,7 @@ with sync_playwright() as pw:
         p.get_by_text('結果をExcel出力',exact=True).click()
     assert p.evaluate("""data => {
         const wb=XLSX.read(new Uint8Array(data));
-        const rows=XLSX.utils.sheet_to_json(wb.Sheets["動画検索結果"]);
+        const rows=XLSX.utils.sheet_to_json(wb.Sheets["動画・音声検索結果"]);
         return rows[0].相対パス==="作品/#00005-曲-A.MP4" &&
             rows.some(r=>r.動画URL==="#00008" && r.相対パス==="作品/#00008-映像.WeBM");
     }""",list(report.value.path().read_bytes()))
@@ -213,7 +213,7 @@ with sync_playwright() as pw:
       const query = proto.queryPermission;
       try {
         proto.queryPermission = async () => "prompt";
-        await localMedia.file("#00005");
+        await localMedia.source("#00005");
         return false;
       } catch(e) {return e.message.includes("許可");}
       finally {proto.queryPermission=query;}
@@ -318,25 +318,107 @@ with sync_playwright() as pw:
         assert p.evaluate('scans===1 && !resolveKey("#01")')
         import_table(local_rows)
         check_scan(2)
-        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-旧.mp4'
+        assert p.evaluate('localMedia.source("#01").then(f=>f.file.name)')=='#01-旧.mp4'
         p.evaluate('moveMovie()')
         import_table([['https://youtu.be/12345678901','作品','YouTube'],['#03','作品','除外','×'],*local_rows])
         p.evaluate('navigator.locks.request("gameSongPlayer.mp4",()=>{})')
         assert p.evaluate('scans===2 && !resolveKey("#03") && !!resolveKey("12345678901")')
         import_table([['#01','作品','更新']])
         check_scan(3)
-        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-新.WEBM'
+        assert p.evaluate('localMedia.source("#01").then(f=>f.file.name)')=='#01-新.WEBM'
         p.evaluate('failScan=true')
         import_table([['#01','作品','保存成功']])
         check_scan(4,'再検索に失敗')
         assert p.evaluate('resolveKey("#01").曲名==="保存成功"')
-        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-新.WEBM'
+        assert p.evaluate('localMedia.source("#01").then(f=>f.file.name)')=='#01-新.WEBM'
         p.evaluate('FileSystemHandle.prototype.queryPermission=async()=>"prompt"')
         import_table([['#02','作品','許可待ち']])
         check_scan(4,'読み取りを許可')
         assert p.evaluate('resolveKey("#02").曲名==="許可待ち"')
         p.close()
     print('Automatic local video rescan after import, skip conditions, permission and failure recovery passed')
+    # Audio files and artwork: local files only. Use a temporary picker and real ID3, covr and FLAC tags.
+    import base64, subprocess
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as folder:
+        work = Path(folder)
+        def ff(*args):
+            subprocess.run(['ffmpeg','-hide_banner','-loglevel','error',*args],check=True)
+        def encoded(path):
+            return base64.b64encode(path.read_bytes()).decode()
+        cover = work/'cover.jpg'
+        side = work/'side.png'
+        ff('-f','lavfi','-i','color=c=orange:s=144x144','-frames:v','1','-threads','1',str(cover))
+        ff('-f','lavfi','-i','color=c=purple:s=120x96','-frames:v','1','-threads','1',str(side))
+        files={}
+        for i, (ext,enc) in enumerate([('MP3','libmp3lame'),('m4a','aac'),('FLAC','flac')],1):
+            src=work/('sample.'+ext)
+            tagged=work/('tagged.'+ext)
+            ff('-f','lavfi','-i','sine=frequency=440:duration=5','-c:a',enc,str(src))
+            ff('-i',str(src),'-i',str(cover),'-map','0:a','-map','1:v','-c','copy','-disposition:v:0','attached_pic',
+               '-metadata:s:v:0','comment=Cover (front)',str(tagged))
+            files[f'#00{i}-埋込.{ext}']=encoded(tagged)
+            files[f'#00{i+3}-音声.{ext}']=encoded(src)
+        files.update({'#001-埋込.png':encoded(side),'#002.png':encoded(side),'#003-別名.png':encoded(side),
+                      '#004-別名.PNG':encoded(side),'#005.jpg':encoded(cover),'#005-音声.png':encoded(side),
+                      '#0060-別ID.png':encoded(side),'cover.jpg':encoded(cover),'folder.png':encoded(side)})
+    for admin in [False,True]:
+        p=create(1280,[])
+        if admin: open_admin(p)
+        p.evaluate("""async files=>{
+          const root=await navigator.storage.getDirectory();
+          const folder=await root.getDirectoryHandle("楽曲",{create:true});
+          window.showDirectoryPicker=async()=>folder;
+          const sub=await folder.getDirectoryHandle("作品",{create:true});
+          const write = async (dir,name,data) => {
+            const handle=await dir.getFileHandle(name,{create:true});
+            const w=await handle.createWritable();
+            await w.write(Uint8Array.from(atob(data),c=>c.charCodeAt(0)));
+            await w.close();
+          };
+          await write(folder,"#006-別フォルダ.png",files["#001-埋込.png"]);
+          for(const [name,data] of Object.entries(files))await write(sub,name,data);
+        }""",files)
+        p.click('#settings')
+        p.get_by_text('動画・音声フォルダ設定',exact=True).click()
+        p.click('.mp4Settings .primary')
+        p.wait_for_function('document.querySelector(".mp4Settings").innerText.includes("検出 6 ファイル")')
+        assert p.locator('.mp4Item').count()==6 and 'ID重複' not in p.inner_text('.mp4List')
+        p.click('.mp4Settings .close')
+        p.click('dialog[open] .close')
+        transfer(p,'#openImport')
+        csv='動画URL,ゲーム名,曲名,開始秒,終了秒,公式区分\n'+''.join(f'#00{i},作品,音声{i},1,4,公式\n' for i in range(1,7))
+        p.set_input_files('#file',dict(name='楽曲.csv',mimeType='text/csv',buffer=csv.encode()))
+        p.click('#import')
+        p.wait_for_function('$("toast").textContent.includes("再検索が完了") && songs.filter(s=>localVideoId(s.動画URL)).length===6')
+        assert p.evaluate('!management || (!songs.some(isOfficial) && songs.every(s=>!vid(s.動画URL)))')
+        for i,width in enumerate([144,144,144,120,120,0],1):
+            p.evaluate('id=>single(resolveKey(id))',f'#00{i}')
+            p.wait_for_function('playing && $("localAudio") && position()>=1')
+            if width:
+                p.wait_for_function('width=>$("audioArtwork")?.naturalWidth===width',arg=width)
+                assert p.evaluate('''() => {
+                  const art = $("audioArtwork"), controls = $("localAudio");
+                  return getComputedStyle(art).objectFit === "contain" &&
+                    art.getBoundingClientRect().bottom<=controls.getBoundingClientRect().top+1;
+                }''')
+            else:
+                p.wait_for_function('position()>1.35')
+                assert not p.locator('#audioArtwork').count()
+                assert p.evaluate('$("video").hidden && !$("screen").hidden && $("localAudio").controls')
+        p.evaluate('startList([resolveKey("#002"),resolveKey("#006")])')
+        p.wait_for_function('playing && $("audioArtwork") && current.local==="#002"')
+        p.click('#start')
+        p.wait_for_function('!playing && $("localAudio").paused')
+        p.click('#start')
+        p.wait_for_function('playing')
+        p.evaluate('$("localAudio").currentTime=4.1')
+        p.wait_for_function('current?.local==="#006" && playing')
+        assert not p.locator('#audioArtwork').count()
+        p.evaluate('stop()')
+        assert not p.locator('#localAudio, #audioArtwork').count()
+        p.close()
+    print("MP3, M4A, FLAC playback, embedded and same-ID fallback artwork, blank, pause and next passed")
     # Video ID migration. Preserve repeated plays in tabs, never create duplicate library songs.
     for admin in [False,True]:
         p = create(1280, [])

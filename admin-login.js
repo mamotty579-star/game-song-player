@@ -13,15 +13,16 @@
   const scripts = [
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
-    "library-data.js?v=42",
-    "local-media.js?v=42",
-    "library.js?v=42",
-    "excel.js?v=39",
+    "library-data.js?v=43",
+    "local-media.js?v=43",
+    "audio-artwork.js?v=43",
+    "library.js?v=43",
+    "excel.js?v=43",
     "admin-review.js?v=40",
-    "admin.js?v=42",
+    "admin.js?v=43",
     "tabs.js?v=33",
     "positions.js?v=26",
-    "playback.js?v=42",
+    "playback.js?v=43",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
@@ -108,15 +109,15 @@
       if (!node.textContent.includes("曲ID")) continue;
       node.textContent =
         node.tagName === "LI"
-          ? "「再生」列に値がある登録済みの動画は、確認後に下書きから削除します。"
-          : "動画URLで照合し、同じ動画は更新します。URLの空欄は読み飛ばし、ファイル内に重複があると取り込みを中止します。";
+          ? "「再生」列に値がある登録済みの曲は、確認後に下書きから削除します。"
+          : "「動画URL」列のURLまたはファイルIDで照合し、一致する曲は更新します。URLの空欄は読み飛ばし、ファイル内に重複があると取り込みを中止します。";
     }
     for (const note of root.querySelectorAll("#auditDialog p")) {
       if (note.firstChild?.nodeType === Node.TEXT_NODE)
         note.firstChild.data = note.firstChild.data.replace("全登録曲を対象に", "登録したYouTube動画を対象に");
     }
     const tip = document.createElement("p");
-    tip.textContent = "動画URLにはYouTubeのURLまたはMP4・WebMのID（例　#00005）を入力してください。";
+    tip.textContent = "動画URLにはYouTubeのURLまたは動画・音声ファイルのID（例　#00005）を入力してください。";
     root.querySelector("#importDialog h2")?.after(tip);
     // 認証後のテンプレートにデータ管理とフッターの最新の項目を組み込む。
     const dialogs = document.getElementById("adminDialogs").content;

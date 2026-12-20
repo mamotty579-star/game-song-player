@@ -834,7 +834,7 @@ $("settings").onclick = () => {
   panel.append(section);
   d.append(
     captionSetting(),
-    action("動画フォルダ設定", localMedia.open),
+    action("動画・音声フォルダ設定", localMedia.open),
     panel,
     action("列を初期設定に戻す", () => {
       columns = structuredClone(initialCols);

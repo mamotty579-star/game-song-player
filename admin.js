@@ -140,7 +140,7 @@ function adminPool(source) {
     channel.status.textContent = "";
   });
   option(output, $("export"), "楽曲", "Excel", "非公式曲を含む下書き全曲を保存");
-  option(output, $("publish"), "公開曲", "JSON", "YouTube公式曲のみ。MP4・WebMは対象外");
+  option(output, $("publish"), "公開曲", "JSON", "YouTube公式曲のみ。端末内の動画・音声は対象外");
   option(
     output,
     channel.output,
@@ -279,7 +279,7 @@ $("editform").onsubmit = (e) => {
       ...Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim()])),
     };
     if (!r.ゲーム名 || !r.曲名) throw Error("ゲーム名・曲名を入力してください");
-    if (!key(r)) throw Error("YouTubeの動画URLまたはMP4・WebMのID（例　#00005）を確認してください");
+    if (!key(r)) throw Error("YouTubeの動画URLまたは動画・音声ファイルのID（例　#00005）を確認してください");
     const duplicate = songs.find((x) => x !== editing && key(x) === key(r));
     if (duplicate) throw Error(duplicateVideo + "（" + duplicate.曲名 + "）");
     r.発売日 = normalizeDate(r.発売日);
@@ -598,7 +598,7 @@ $("publish").onclick = () => {
       results = [];
       total = 0;
       $("auditStatus").textContent =
-        "YouTubeの投稿チャンネルも照合します。MP4・WebMは表示設定の「動画フォルダ設定」で確認できます。";
+        "YouTubeの投稿チャンネルも照合します。端末内の動画・音声は表示設定の「動画・音声フォルダ設定」で確認できます。";
     }
     paint(total);
     d.showModal();
