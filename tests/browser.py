@@ -255,6 +255,73 @@ with sync_playwright() as pw:
     assert p.evaluate('!!resolveKey("#00005")')
     p.close()
     print('MP4 index, playback, duplicates, rescan, Excel, privacy and admin handoff passed')
+    # Automatic MP4 rescan runs once after a successful song import in either library.
+    for admin in [False,True]:
+        p=create(1280,[])
+        if admin: open_admin(p)
+        else: p.evaluate('loadExcel()')
+        p.evaluate("""async () => {
+          const root=await navigator.storage.getDirectory();
+          const folder=await root.getDirectoryHandle('テスト',{create:true});
+          window.showDirectoryPicker=async()=>folder;
+          const nested=await folder.getDirectoryHandle('作品',{create:true});
+          const entries=FileSystemDirectoryHandle.prototype.entries;
+          window.scans=0;
+          window.failScan=false;
+          FileSystemDirectoryHandle.prototype.entries=function(){
+            if(this.name==='テスト') ++window.scans;
+            if(window.failScan && this.name==='作品') throw Error('read error');
+            return entries.call(this);
+          };
+          window.moveMovie=async () => {
+            await folder.removeEntry('#01-旧.mp4');
+            await nested.getFileHandle('#01-新.MP4',{create:true});
+          };
+          await folder.getFileHandle('#01-旧.mp4',{create:true});
+        }""")
+        media_settings()
+        p.click('.mp4Settings .primary')
+        p.wait_for_selector('.mp4Item')
+        close_settings()
+        def import_table(rows, cancel=False):
+            data=p.evaluate("""rows=>{
+              const wb=XLSX.utils.book_new();
+              const data=[["動画URL","ゲーム名","曲名","再生"],...rows];
+              XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(data),"楽曲");
+              return Array.from(new Uint8Array(XLSX.write(wb,{bookType:"xlsx",type:"array"})));
+            }""",rows)
+            transfer(p,'#openImport')
+            p.set_input_files('#file',dict(name='入力.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=bytes(data)))
+            p.wait_for_selector('#import:enabled')
+            p.click('#cancelImport' if cancel else '#import')
+            p.wait_for_function('!$("importDialog").open')
+        def check_scan(number, message='再検索が完了'):
+            p.wait_for_function('message=>$("toast").textContent.includes(message)',arg=message)
+            assert p.evaluate('scans')==number
+        local_rows=[['#01','作品','A'],['#02','作品','B']]
+        import_table(local_rows,True)
+        assert p.evaluate('scans===1 && !resolveKey("#01")')
+        import_table(local_rows)
+        check_scan(2)
+        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-旧.mp4'
+        p.evaluate('moveMovie()')
+        import_table([['https://youtu.be/12345678901','作品','YouTube'],['#03','作品','除外','×'],*local_rows])
+        p.evaluate('navigator.locks.request("gameSongPlayer.mp4",()=>{})')
+        assert p.evaluate('scans===2 && !resolveKey("#03") && !!resolveKey("12345678901")')
+        import_table([['#01','作品','更新']])
+        check_scan(3)
+        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-新.MP4'
+        p.evaluate('failScan=true')
+        import_table([['#01','作品','保存成功']])
+        check_scan(4,'再検索に失敗')
+        assert p.evaluate('resolveKey("#01").曲名==="保存成功"')
+        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-新.MP4'
+        p.evaluate('FileSystemHandle.prototype.queryPermission=async()=>"prompt"')
+        import_table([['#02','作品','許可待ち']])
+        check_scan(4,'読み取りを許可')
+        assert p.evaluate('resolveKey("#02").曲名==="許可待ち"')
+        p.close()
+    print('Automatic MP4 rescan after import, skip conditions, permission and failure recovery passed')
     # Video ID migration. Preserve repeated plays in tabs, never create duplicate library songs.
     for admin in [False,True]:
         p = create(1280, [])

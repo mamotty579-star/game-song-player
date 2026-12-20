@@ -66,14 +66,19 @@ const localMedia = (() => {
       throw Error(id + " を開けません。" + guide + "で再検索してください。");
     }
   }
+  // 公開・管理の別タブからの再検索とフォルダ変更が互いに上書きしないよう直列化する。
+  function withIndexLock(job) {
+    return navigator.locks ? navigator.locks.request("gameSongPlayer.mp4", job) : job();
+  }
   async function scan(root, dialog, status) {
+    if (dialog && !dialog.open) return;
     const pending = [[root, ""]];
     const files = new Map();
     let count = 0;
     while (pending.length) {
       const [dir, prefix] = pending.pop();
       for await (const [name, handle] of dir.entries()) {
-        if (!dialog.open) return;
+        if (dialog && !dialog.open) return;
         if (handle.kind === "directory") {
           pending.push([handle, prefix + name + "/"]);
           continue;
@@ -84,9 +89,33 @@ const localMedia = (() => {
         files.get(id).push(prefix + name);
         count++;
       }
-      status.textContent = "検索中… " + count + " ファイル";
+      if (status) status.textContent = "検索中… " + count + " ファイル";
     }
-    if (dialog.open) await save({ root, count, scanned: Date.now() }, files);
+    if (dialog && !dialog.open) return;
+    await save({ root, count, scanned: Date.now() }, files);
+    return count;
+  }
+
+  // 楽曲の保存が成功した後だけ実行する。検索失敗時も登録曲と前回の索引は保持する。
+  async function rescanAfterImport(saved = "曲を保存しました") {
+    const report = (message) => notify(saved + "　" + message);
+    if (!supported()) return report(unsupported);
+    report("MP4を再検索中…");
+    try {
+      await withIndexLock(async () => {
+        const meta = await access("readonly", (store) => {
+          const request = store.get("");
+          return () => request.result;
+        });
+        if (!meta) return report(guide + "でフォルダを選択してください。");
+        if ((await meta.root.queryPermission()) !== "granted")
+          return report(guide + "で「再検索」を押し、読み取りを許可してください。");
+        const count = await scan(meta.root);
+        report("MP4の再検索が完了しました（" + count + "ファイル）");
+      });
+    } catch {
+      report("MP4の再検索に失敗しました。" + guide + "で保存先と読み取り許可を確認してください。");
+    }
   }
   function summarize(files) {
     const tracks = new Map();
@@ -148,7 +177,7 @@ const localMedia = (() => {
     const pick = btn("フォルダを選択", () =>
       run(async () => {
         const root = await window.showDirectoryPicker({ mode: "read", id: "game-song-mp4" });
-        await scan(root, d, status);
+        await withIndexLock(() => scan(root, d, status));
       }),
     );
     pick.className = "primary";
@@ -156,7 +185,7 @@ const localMedia = (() => {
     const search = btn("再検索", () =>
       run(async () => {
         await authorize();
-        await scan(meta.root, d, status);
+        await withIndexLock(() => scan(meta.root, d, status));
       }),
     );
     const forget = btn("設定を解除", () => {
@@ -165,7 +194,7 @@ const localMedia = (() => {
           "公開・管理画面で共通のフォルダ設定と検索結果を削除しますか？ 動画ファイルと登録曲は残ります。",
         )
       )
-        run(() => save(null));
+        run(() => withIndexLock(() => save(null)));
     });
     const download = btn("結果をExcel出力", () => run(() => exportIndex(rows)));
     const controls = div("row", pick, allow, search, forget);
@@ -184,7 +213,7 @@ const localMedia = (() => {
       list,
       el(
         "p",
-        "フォルダ選択時と再検索時にサブフォルダも調べます。ファイルの追加・移動・改名後は再検索してください。同じIDが複数ある場合は再生できません。",
+        "Excel入力でMP4の曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。同じIDが複数ある場合は再生できません。",
       ),
       el(
         "p",
@@ -240,7 +269,7 @@ const localMedia = (() => {
       try {
         if (job) await job();
         status.textContent = "";
-        if (d.open) await refresh();
+        if (d.open) await withIndexLock(refresh);
       } catch (e) {
         const message = {
           AbortError: "",
@@ -255,5 +284,5 @@ const localMedia = (() => {
     }
     run();
   }
-  return { file, open };
+  return { file, open, rescanAfterImport };
 })();

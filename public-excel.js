@@ -130,7 +130,10 @@ $("import").onclick = () => {
       throw Error("保存できません。ブラウザの空き容量と保存設定を確認してください。");
     importDialog.close();
     resetLibrary();
-    notify(`個人追加曲を保存しました　追加 ${added.length}曲・更新 ${updated.length}曲`);
+    const message = `個人追加曲を保存しました　追加 ${added.length}曲・更新 ${updated.length}曲`;
+    const isLocal = (r) => mp4Id(r.動画URL);
+    if (added.some(isLocal) || updated.some(isLocal)) void localMedia.rescanAfterImport(message);
+    else notify(message);
   } catch (e) {
     $("importError").textContent = e.message;
   }
