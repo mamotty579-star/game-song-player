@@ -113,23 +113,30 @@ with sync_playwright() as pw:
     assert not p.locator('#adminPassword').count() and '保存した曲' not in p.inner_text('#rows')
     context.close()
     print("admin login, wrong password, session, logout, saved draft and public access passed")
-    # MP4 lookup uses the browser's real directory handles and IndexedDB, with a test picker.
+    # MP4 and WebM lookup uses the browser's real directory handles and IndexedDB, with a test picker.
     import subprocess
     sample = subprocess.check_output(['ffmpeg','-loglevel','error','-f','lavfi','-i',
         'color=c=blue:s=160x90:r=10:d=5','-c:v','libx264','-pix_fmt','yuv420p',
         '-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'])
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as folder:
+        path=Path(folder)/'test.webm'
+        subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','color=c=green:s=192x108:r=12:d=5',
+            '-f','lavfi','-i','sine=frequency=440:duration=5','-c:v','libvpx-vp9','-c:a','libopus',
+            '-b:a','16k',str(path)],check=True)
+        webm=path.read_bytes()
     remote = dict(曲名='公開曲',ゲーム名='作品',公式区分='公式',動画URL='https://youtu.be/abcdefghijk')
     p = create(1280, [remote, dict(remote,動画URL='#00001')])
     assert p.evaluate('catalog.length===1 && !resolveKey("#00001")')
-    p.evaluate("""async bytes => {
+    p.evaluate("""async ([bytes,webm]) => {
         const root = await navigator.storage.getDirectory();
         const sub = await root.getDirectoryHandle("テスト",{create:true});
         window.showDirectoryPicker = async () => sub;
         const nested = await sub.getDirectoryHandle('作品',{create:true});
-        const write = async (folder, name) => {
+        const write = async (folder, name, data=bytes) => {
           const file = await folder.getFileHandle(name,{create:true});
           const writer = await file.createWritable();
-          await writer.write(new Uint8Array(bytes));
+          await writer.write(new Uint8Array(data));
           await writer.close();
         };
         await write(nested,'#00005-曲-A.MP4');
@@ -137,11 +144,13 @@ with sync_playwright() as pw:
         await write(sub,'#00005-a.txt');
         await write(sub,'#00005x-無効.mp4');
         await write(sub,'別名.mp4');
-        window.duplicate = () => write(sub,'#00005-曲-B.mp4');
-    }""",list(sample))
+        await write(nested,'#00008-映像.WeBM',webm);
+        await write(sub,'#00008-無効.webm.tmp');
+        window.duplicate = () => write(sub,'#00005-曲-B.webm',webm);
+    }""",[list(sample),list(webm)])
     def media_settings():
         p.click('#settings')
-        p.get_by_text('MP4フォルダ設定',exact=True).click()
+        p.get_by_text('動画フォルダ設定',exact=True).click()
         p.wait_for_selector('.mp4Settings .primary:enabled')
     def close_settings():
         p.click('.mp4Settings .close')
@@ -152,7 +161,8 @@ with sync_playwright() as pw:
           const book=XLSX.utils.book_new();
           XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([
             ["動画URL","ゲーム名","曲名","公式区分","開始秒","終了秒"],
-            ["#00005","作品","ローカル","公式",1,3],["#00007","作品","未検出の曲","",0,2]]),"曲");
+            ["#00005","作品","ローカル","公式",1,3],["#00007","作品","未検出の曲","",0,2],
+            ["#00008","作品","WebM曲","公式",1,3]]),"曲");
           return Array.from(new Uint8Array(XLSX.write(book,{bookType:"xlsx",type:"array"})));
         }""")
         transfer(p,'#openImport')
@@ -180,8 +190,9 @@ with sync_playwright() as pw:
     import_local()
     media_settings()
     p.click('.mp4Settings .primary')
-    p.wait_for_function('document.querySelector(".mp4Settings").innerText.includes("検出 2 ファイル")')
-    assert p.locator('.mp4Item').count()==3
+    p.wait_for_function('document.querySelector(".mp4Settings").innerText.includes("検出 3 ファイル")')
+    assert p.locator('.mp4Item').count()==4
+    assert '作品/#00008-映像.WeBM' in p.inner_text('.mp4List')
     assert '作品/#00005-曲-A.MP4' in p.inner_text('.mp4List')
     assert '未登録 1 ID' in p.inner_text('.mp4Settings')
     assert '未検出 1 件' in p.inner_text('.mp4Settings')
@@ -189,7 +200,9 @@ with sync_playwright() as pw:
         p.get_by_text('結果をExcel出力',exact=True).click()
     assert p.evaluate("""data => {
         const wb=XLSX.read(new Uint8Array(data));
-        return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]])[0].相対パス==="作品/#00005-曲-A.MP4";
+        const rows=XLSX.utils.sheet_to_json(wb.Sheets["動画検索結果"]);
+        return rows[0].相対パス==="作品/#00005-曲-A.MP4" &&
+            rows.some(r=>r.動画URL==="#00008" && r.相対パス==="作品/#00008-映像.WeBM");
     }""",list(report.value.path().read_bytes()))
     p.set_viewport_size({'width':320,'height':720})
     assert p.evaluate('document.querySelector(".mp4Settings").scrollWidth<=document.querySelector(".mp4Settings").clientWidth')
@@ -213,12 +226,14 @@ with sync_playwright() as pw:
       loadVideoById(){this.events.onStateChange({data:1})}
       stopVideo(){} getCurrentTime(){return 1}
     }};window.onYouTubeIframeAPIReady()"""))
-    p.evaluate('startList([resolveKey("#00005"),resolveKey("abcdefghijk"),resolveKey("#00005")])')
+    p.evaluate('startList([resolveKey("#00005"),resolveKey("#00008"),resolveKey("abcdefghijk"),resolveKey("#00005")])')
     p.wait_for_function('localVideo && playing && position()>=1')
     p.click('#start')
     p.wait_for_function('!playing && localVideo.paused')
     assert p.evaluate('history.get("#00005").count===1 && $("video").hidden')
     p.click('#start')
+    p.wait_for_function('current?.local==="#00008" && playing && localVideo.videoWidth===192')
+    assert p.evaluate('position()>=1 && position()<3 && current.end===3 && $("video").hidden')
     p.wait_for_function('current?.r.曲名==="公開曲" && playing && !localVideo && !$("video").hidden')
     p.evaluate('player.events.onStateChange({data:0})')
     p.wait_for_function('localVideo && playing')
@@ -244,7 +259,7 @@ with sync_playwright() as pw:
     import_local()
     p.evaluate('single(resolveKey("#00005"))')
     p.wait_for_function('localVideo && playing')
-    assert p.evaluate('!isOfficial(current.r) && songs.filter(isOfficial).length===1')
+    assert p.evaluate('!isOfficial(current.r) && songs.filter(isOfficial).length===1 && localVideo.videoWidth===192')
     p.evaluate('stop()')
     transfer(p,'#publish')
     assert 'ローカル' not in p.inner_text('#officialExport')
@@ -254,8 +269,8 @@ with sync_playwright() as pw:
     p.wait_for_function('document.querySelector(".mp4Folder").innerText.includes("未設定")')
     assert p.evaluate('!!resolveKey("#00005")')
     p.close()
-    print('MP4 index, playback, duplicates, rescan, Excel, privacy and admin handoff passed')
-    # Automatic MP4 rescan runs once after a successful song import in either library.
+    print('Mixed MP4/WebM playback, cross-format duplicates, rescan, Excel, privacy and admin handoff passed')
+    # Automatic local video rescan runs once after a successful song import in either library.
     for admin in [False,True]:
         p=create(1280,[])
         if admin: open_admin(p)
@@ -275,7 +290,7 @@ with sync_playwright() as pw:
           };
           window.moveMovie=async () => {
             await folder.removeEntry('#01-旧.mp4');
-            await nested.getFileHandle('#01-新.MP4',{create:true});
+            await nested.getFileHandle('#01-新.WEBM',{create:true});
           };
           await folder.getFileHandle('#01-旧.mp4',{create:true});
         }""")
@@ -310,18 +325,18 @@ with sync_playwright() as pw:
         assert p.evaluate('scans===2 && !resolveKey("#03") && !!resolveKey("12345678901")')
         import_table([['#01','作品','更新']])
         check_scan(3)
-        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-新.MP4'
+        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-新.WEBM'
         p.evaluate('failScan=true')
         import_table([['#01','作品','保存成功']])
         check_scan(4,'再検索に失敗')
         assert p.evaluate('resolveKey("#01").曲名==="保存成功"')
-        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-新.MP4'
+        assert p.evaluate('localMedia.file("#01").then(f=>f.name)')=='#01-新.WEBM'
         p.evaluate('FileSystemHandle.prototype.queryPermission=async()=>"prompt"')
         import_table([['#02','作品','許可待ち']])
         check_scan(4,'読み取りを許可')
         assert p.evaluate('resolveKey("#02").曲名==="許可待ち"')
         p.close()
-    print('Automatic MP4 rescan after import, skip conditions, permission and failure recovery passed')
+    print('Automatic local video rescan after import, skip conditions, permission and failure recovery passed')
     # Video ID migration. Preserve repeated plays in tabs, never create duplicate library songs.
     for admin in [False,True]:
         p = create(1280, [])
