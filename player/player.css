@@ -1688,15 +1688,17 @@ dialog.statsDialog[open] {
   }
 }
 
-#data > .row {
+#data .row:has(> :is(#personalReset, #adminReset)) {
   display: grid;
+  width: 100%;
   grid-template-columns: 1.45fr 0.85fr 1fr;
   gap: 6px;
 }
-#data > .row button {
+#data .row:has(> :is(#personalReset, #adminReset)) > button {
   padding-inline: 2px;
 }
 #personalReset,
+#adminReset,
 #resetError {
   color: light-dark(#b42332, #ff9fa9);
 }
