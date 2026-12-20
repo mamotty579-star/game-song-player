@@ -181,6 +181,12 @@
 .draftLine:has(#status:empty) {
   display: none;
 }
+#library .search form {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
 #library .search {
   margin: 3px 0 7px;
 }
@@ -724,7 +730,22 @@ dialog.reviewPanel[open] {
   font-weight: 700;
   padding-inline: 16px;
 }
-#officialChanges .reviewBar input {
+textarea.apiKeyInput {
+  display: block;
+  resize: none;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px;
+}
+textarea.apiKeyInput:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#officialChanges .reviewBar .apiKeyInput {
   flex: 1 1 140px;
   min-width: 0;
   font-size: 16px;

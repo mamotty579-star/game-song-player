@@ -67,6 +67,7 @@ with sync_playwright() as pw:
     assert not p.evaluate('draftRead')
     assert '保存した曲' not in p.content()
     assert p.get_attribute('#adminPassword','type')=='password'
+    assert p.get_attribute('#adminPassword','autocomplete')=='current-password'
     p.fill('#adminPassword','incorrect')
     p.click('#showPassword')
     assert p.get_attribute('#adminPassword','type')=='text'
@@ -79,6 +80,16 @@ with sync_playwright() as pw:
     p.press('#adminPassword','Enter')
     p.wait_for_selector('#rows .song')
     assert '保存した曲' in p.inner_text('#rows')
+    assert p.evaluate("""() => {
+        const q = $("query");
+        return q.type==="search" && q.autocomplete==="off" && q.form.role==="search"
+            && q.form.elements.length===1 && !document.querySelector('input[type="password"]');
+    }""")
+    p.fill('#query','該当しない曲')
+    p.press('#query','Enter')
+    p.wait_for_function('results.length===0')
+    p.fill('#query','保存した曲')
+    p.wait_for_function('results.length===1')
     assert not p.locator('#help').count() and not p.is_visible('.draftLine')
     assert p.evaluate('draftRead')
     assert admin_password not in p.evaluate('JSON.stringify([sessionStorage,localStorage])')
@@ -525,11 +536,21 @@ with sync_playwright() as pw:
     first=changes.locator('.reviewCard').filter(has_text='歌1')
     first.get_by_text('投稿元を取得',exact=True).click()
     assert not requests and 'APIキーを入力' in changes.inner_text()
-    changes.locator('input').fill('failure')
+    def check_key(field):
+        assert field.evaluate("""el => el.tagName==="TEXTAREA" && el.rows===1 &&
+            el.autocomplete==="off" && !el.spellcheck && getComputedStyle(el).webkitTextSecurity==="disc" """)
+        field.fill("test-key")
+        field.press("End")
+        field.press("Enter")
+        assert field.input_value()=="test-key"
+        assert field.evaluate("""el=>!el.dispatchEvent(new Event("copy",{cancelable:true}))""")
+    key_input=changes.get_by_label("APIキー",exact=True)
+    check_key(key_input)
+    key_input.fill('failure')
     first.get_by_text('投稿元を取得',exact=True).click()
     changes.get_by_text('取得に失敗',exact=False).wait_for()
     assert not changes.get_by_text('公式チャンネルに登録').count()
-    changes.locator('input').fill('temporary-key')
+    key_input.fill('temporary-key')
     first.get_by_text('投稿元を取得',exact=True).click()
     first.get_by_text('公式チャンネルに登録',exact=True).click()
     assert '登録済み' in first.inner_text() and p.evaluate('songs.length===0')
@@ -548,6 +569,7 @@ with sync_playwright() as pw:
     changes.get_by_text('確認して取り込む').click()
     p.wait_for_function('songs.length===3')
     p.click('#auditOpen')
+    check_key(p.locator('#auditKey'))
     p.fill('#auditKey','temporary-key')
     p.click('#auditRun')
     p.wait_for_function('!$("auditRun").disabled && $("auditStatus").textContent.includes("完了")')

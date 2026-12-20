@@ -514,13 +514,13 @@ const officialReview = (() => {
 
   // 投稿元の取得とチャンネル登録は別の操作。登録は曲ごとのボタンからのみ行う。
   function importChannels(d, entries, submit) {
-    const api = field("APIキー", "YouTube Data API");
-    api.input.type = "password";
-    api.input.autocomplete = "off";
+    const api = createApiKeyInput("YouTube Data API");
+    const label = el("label", "APIキー");
+    label.append(api);
     const status = el("span");
     status.setAttribute("role", "status");
     const batch = btn("投稿元を一括取得", () => lookup(missing()));
-    const tools = div("reviewBar", api.label, batch, status);
+    const tools = div("reviewBar", label, batch, status);
     let request;
     function missing() {
       const ids = entries.map(({ r }) => inspect(r)).filter((info) => info.id && !info.channel);
@@ -530,7 +530,7 @@ const officialReview = (() => {
       const pending = missing().length;
       tools.hidden = !pending;
       batch.disabled = submit.disabled = !!request;
-      api.input.disabled = !!request;
+      api.disabled = !!request;
       for (const { r, target } of entries) {
         const info = inspect(r);
         const state = el("span", info.trusted ? "登録済み" : info.problem);
@@ -544,10 +544,10 @@ const officialReview = (() => {
     }
     async function lookup(ids) {
       if (request || !ids.length) return;
-      const key = api.input.value.trim();
+      const key = api.value.trim();
       if (!key) {
         status.textContent = "投稿元の取得にはAPIキーを入力してください。";
-        api.input.focus();
+        api.focus();
         return;
       }
       request = new AbortController();
@@ -574,7 +574,7 @@ const officialReview = (() => {
       "close",
       () => {
         request?.abort();
-        api.input.value = "";
+        api.value = "";
       },
       { once: true },
     );

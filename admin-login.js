@@ -17,7 +17,7 @@
     "local-media.js?v=39",
     "library.js?v=39",
     "excel.js?v=39",
-    "admin-review.js?v=34",
+    "admin-review.js?v=40",
     "admin.js?v=39",
     "tabs.js?v=33",
     "positions.js?v=26",
@@ -79,6 +79,25 @@
     page.innerHTML = markup.replaceAll("関連ブランド", "関係ブランド");
     // 保存済みの管理画面テンプレートに残る旧ボタンを挿入前に除く。
     const root = page.content;
+
+    // 検索をログインやAPIキーとは別のフォームとして、DOMに挿入する前に定義する。
+    const query = root.getElementById("query");
+    const search = document.createElement("form");
+    search.setAttribute("role", "search");
+    search.autocomplete = "off";
+    search.onsubmit = (e) => e.preventDefault();
+    query.type = "search";
+    query.name = "q";
+    query.autocomplete = "off";
+    const label = query.closest("label") || query;
+    label.before(search);
+    search.append(label);
+
+    const oldKey = root.getElementById("auditKey");
+    const keyInput = createApiKeyInput(oldKey.placeholder);
+    keyInput.id = oldKey.id;
+    oldKey.replaceWith(keyInput);
+
     for (const node of root.querySelectorAll("#addNow, #help, #guide")) node.remove();
     root.querySelector("#filterId")?.closest("label")?.remove();
     for (const option of root.querySelectorAll("#sort option")) {
@@ -207,3 +226,33 @@
   }
   restore();
 })();
+
+// パスワード管理の対象になりにくい単一行のキー欄を両方のダイアログで使う。
+function createApiKeyInput(placeholder) {
+  const masked = CSS.supports("-webkit-text-security", "disc");
+  const input = document.createElement(masked ? "textarea" : "input");
+  if (masked) {
+    input.rows = 1;
+    input.wrap = "off";
+    // スタイルシートの読み込みに失敗しても入力値を隠す。
+    input.style.webkitTextSecurity = "disc";
+    input.addEventListener("beforeinput", (e) => {
+      if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") e.preventDefault();
+    });
+    input.addEventListener("input", () => {
+      if (input.value.includes("\n")) input.value = input.value.replaceAll("\n", "");
+    });
+    for (const event of ["copy", "cut", "dragstart"])
+      input.addEventListener(event, (e) => e.preventDefault());
+  } else {
+    // 伏せ字に対応しない環境ではブラウザ標準のマスクを優先。
+    input.type = "password";
+  }
+  input.className = "apiKeyInput";
+  input.placeholder = placeholder;
+  input.autocomplete = "off";
+  input.autocapitalize = "off";
+  input.setAttribute("autocorrect", "off");
+  input.spellcheck = false;
+  return input;
+}
