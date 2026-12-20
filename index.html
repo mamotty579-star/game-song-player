@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=35" />
+    <link rel="stylesheet" href="player.css?v=38" />
   </head>
   <body>
     <header>
@@ -133,12 +133,7 @@
     <footer>
       <span id="status" role="status"></span><button id="dataMenu" disabled>バックアップ・復元</button
       ><button id="terms">利用規約</button
-      ><a
-        href="https://github.com/mamotty579-star/game-song-player/issues"
-        target="_blank"
-        rel="noopener"
-        >お問い合わせ</a
-      >
+      ><button id="contactMenu">お問い合わせ</button>
     </footer>
     <datalist id="officialOptions">
       <option>公式</option>
@@ -225,26 +220,46 @@
         個人追加曲、公開曲の編集・非表示設定、作成したタブ、履歴などを保存します。復元時は現在のデータに追加し、同じ公開曲の設定はこのブラウザのものを優先します。
       </p>
       <div class="row">
-        <button id="personalBackup">バックアップ</button><button id="personalRestore">復元</button
-        ><input hidden id="personalFile" type="file" accept=".json,application/json" />
+        <button id="personalBackup">バックアップ</button>
+        <button id="personalRestore">復元</button>
+        <button id="personalReset">リセット</button>
+        <input hidden id="personalFile" type="file" accept=".json,application/json" />
       </div>
       <p id="personalStatus" role="status"></p>
+    </dialog>
+    <dialog id="resetDialog" aria-labelledby="resetTitle" aria-describedby="resetDetails">
+      <h2 id="resetTitle">個人データをリセットしますか？</h2>
+      <div id="resetDetails">
+        <p>このブラウザで追加した曲やタグ、公開曲の編集・非表示設定、作成したタブ、保留中の曲をすべて削除します。</p>
+        <p><strong>再生履歴・統計とお気に入りは管理画面と共通のため、両方から削除されます。</strong></p>
+        <p>公開曲の元データと表示設定は残ります。このブラウザで開いているプレイヤーは再読み込みされます。</p>
+        <p><strong>この操作は取り消せません。</strong>必要なデータは先にバックアップし、保留中の曲は別途Excelに出力してください。</p>
+      </div>
+      <div class="row">
+        <button id="cancelReset" autofocus>キャンセル</button>
+        <button id="confirmReset" class="primary">リセットする</button>
+      </div>
+      <p id="resetError" role="alert"></p>
+    </dialog>
+    <dialog id="contact" aria-labelledby="contactTitle">
+      <h2 id="contactTitle">お問い合わせ</h2>
+      <p>掲載の取り下げ・修正のご依頼、不具合のご報告、ご意見・ご要望は、下記のメールアドレスまでお寄せください。</p>
+      <p>マモ　<a href="mailto:mamotty4@hotmail.com">mamotty4@hotmail.com</a></p>
     </dialog>
     <dialog id="legal">
       <h2>利用規約</h2>
       <p>
         個人追加曲の登録・バックアップは個人の楽曲情報管理を目的とします。著作権その他の権利を侵害するコンテンツへのリンクの登録・配布を禁止します。登録・復元する情報の適法性を利用者自身で確認してください。個人追加データと公開曲への変更はブラウザ内に保存され、運営者への送信・公開は行いません。YouTube動画の再生時はYouTubeに接続します。
       </p>
-      <a href="https://x.com/mamo_jap" target="_blank" rel="noopener">@mamo_jap</a>
     </dialog>
     <div id="toast" role="status" hidden></div>
     <script src="demo.js?v=34"></script>
     <script src="library-data.js?v=36"></script>
-    <script src="library.js?v=36"></script>
+    <script src="library.js?v=37"></script>
     <script src="excel.js?v=36"></script>
     <script src="public-excel.js?v=34"></script>
     <script src="tabs.js?v=33"></script>
     <script src="positions.js?v=26"></script>
-    <script src="playback.js?v=35"></script>
+    <script src="playback.js?v=38"></script>
   </body>
 </html>

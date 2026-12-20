@@ -616,3 +616,63 @@ async function init() {
   setTab(tab);
 }
 init();
+
+// 履歴は公開・管理で共通。別画面のリセット前の再生時間を次の保存に含めない。
+window.addEventListener("storage", (event) => {
+  if (event.key === prefStore && event.newValue === null) {
+    elapsedSeconds = 0;
+    progressTime = performance.now();
+  }
+});
+
+const resetButton = $(management ? "adminReset" : "personalReset");
+if (resetButton) {
+  const dialog = $("resetDialog");
+  resetButton.onclick = () => {
+    $("resetError").textContent = "";
+    dialog.showModal();
+  };
+  $("cancelReset").onclick = () => dialog.close();
+
+  function reloadAfterReset() {
+    // pagehide の flush でリセット前の再生位置や時間を書き戻さない。
+    initialized = false;
+    playing = active = false;
+    elapsedSeconds = 0;
+    location.reload();
+  }
+
+  $("confirmReset").onclick = () => {
+    // 再生履歴・統計だけが共通。下書きと公開プレイヤーの個人曲は別々に扱う。
+    const keys = management
+      ? [
+          storage,
+          storage + ".empty",
+          storage + ".videoConflicts",
+          "gameSongPlayer.officialReview.v1",
+          "gameSongPlayer.audit.last",
+        ]
+      : [personalStorage, personalStorage + ".videoConflicts", changesStorage, "gameSongPlayer.playlists.v1"];
+    keys.push(
+      prefStore,
+      "gameSongPlayer.metrics",
+      "gameSongPlayer.queue." + mode + ".v1",
+      ...[targetKey, sessionKey, manualKey, orderKey].map((k) => "gameSongPlayer." + k),
+      plStorage,
+    );
+    try {
+      for (const key of keys) localStorage.removeItem(key);
+      // 公開側の旧プレイリストを管理用タブとして再移行させない。
+      if (management) localStorage.setItem(plStorage, "[]");
+    } catch {
+      $("resetError").textContent = "リセットを完了できませんでした。ブラウザの保存設定をご確認ください。";
+      return;
+    }
+    reloadAfterReset();
+  };
+
+  // 通常のタブ編集では空でも [] を保存し、リセット時だけキー自体を最後に削除する。
+  window.addEventListener("storage", (event) => {
+    if (event.key === plStorage && event.newValue === null) reloadAfterReset();
+  });
+}

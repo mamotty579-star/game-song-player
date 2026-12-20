@@ -14,13 +14,13 @@
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
     "library-data.js?v=36",
-    "library.js?v=36",
+    "library.js?v=37",
     "excel.js?v=36",
     "admin-review.js?v=34",
     "admin.js?v=36",
     "tabs.js?v=33",
     "positions.js?v=26",
-    "playback.js?v=35",
+    "playback.js?v=38",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
@@ -91,6 +91,40 @@
           ? "「再生」列に値がある登録済みの動画は、確認後に下書きから削除します。"
           : "動画URLで照合し、同じ動画は更新します。URLの空欄は読み飛ばし、ファイル内に重複があると取り込みを中止します。";
     }
+    // 認証後のテンプレートにデータ管理とフッターの最新の項目を組み込む。
+    const dialogs = document.getElementById("adminDialogs").content;
+    const legal = root.getElementById("legal");
+    if (legal) {
+      legal.querySelectorAll('a[href*="mamo_jap"]').forEach((link) => link.remove());
+      legal.innerHTML = legal.innerHTML.replaceAll("@mamo_jap", "");
+      dialogs.getElementById("legal").remove();
+    }
+    root.getElementById("contact")?.remove();
+    root.append(dialogs);
+    function button(id, label) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.id = id;
+      b.textContent = label;
+      return b;
+    }
+    const menu = root.getElementById("dataMenu");
+    menu.textContent = "バックアップ・復元";
+    for (const item of root.querySelectorAll("#terms, #contactMenu, footer a, footer button")) {
+      if (item.matches("#terms, #contactMenu") || /^(利用規約|お問い合わせ)/.test(item.textContent.trim()))
+        item.remove();
+    }
+    menu.after(button("terms", "利用規約"), button("contactMenu", "お問い合わせ"));
+    const backup = root.getElementById("adminBackup");
+    const restore = root.getElementById("adminRestore");
+    const actions = document.createElement("div");
+    actions.className = "row";
+    backup.before(actions);
+    const file = root.getElementById("adminFile");
+    if (backup.contains(file) || restore.contains(file)) actions.after(file);
+    backup.textContent = "バックアップ";
+    restore.textContent = "復元";
+    actions.append(backup, restore, button("adminReset", "リセット"));
     document.body.replaceChildren(root);
     document.body.dataset.admin = "";
     document.title = "ゲームソング管理画面";
