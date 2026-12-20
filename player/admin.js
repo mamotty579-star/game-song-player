@@ -317,6 +317,7 @@ $("import").onclick = async () => {
       skipped = 0;
     const byVideo = new Map(draft.map((r) => [key(r), r]));
     const excluded = new Set();
+    let mp4Changed = false;
     for (const [j, row] of a.entries()) {
       if (!row.some((x) => String(x ?? "").trim())) continue;
       const r = fieldsAt(row);
@@ -346,6 +347,7 @@ $("import").onclick = async () => {
         draft.push(merged);
         added++;
       }
+      if (mp4Id(r.動画URL)) mp4Changed = true;
     }
     const deleted = excluded.size;
     draft = draft.filter((r) => !excluded.has(key(r)));
@@ -367,6 +369,7 @@ $("import").onclick = async () => {
     );
     $("importDialog").close();
     resetLibrary();
+    if (mp4Changed) void localMedia.rescanAfterImport();
   } catch (e) {
     $("importError").textContent = e.message;
   } finally {
