@@ -173,9 +173,7 @@ const officialReview = (() => {
     const channel = snippet?.channelId;
     videos.set(
       id,
-      validChannel(channel)
-        ? { id: channel, name: String(snippet.channelTitle || channel) }
-        : { id: "" },
+      validChannel(channel) ? { id: channel, name: String(snippet.channelTitle || channel) } : { id: "" },
     );
   }
   function link(text, path) {
@@ -398,8 +396,7 @@ const officialReview = (() => {
     function showLink() {
       preview.replaceChildren();
       const value = channelId();
-      if (validChannel(value))
-        preview.append(channelLink({ id: value, name: "YouTubeで投稿元を確認 ↗" }));
+      if (validChannel(value)) preview.append(channelLink({ id: value, name: "YouTubeで投稿元を確認 ↗" }));
     }
     id.input.oninput = showLink;
     function fill(value, title, company) {
@@ -423,7 +420,14 @@ const officialReview = (() => {
     function draw() {
       count.textContent = "登録済み　" + channels.size + "件";
       list.replaceChildren();
-      for (const [value, info] of channels) {
+      const { compare } = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
+      const sorted = [...channels].sort(
+        ([idA, a], [idB, b]) =>
+          compare(a.name || idA, b.name || idB) ||
+          compare(a.brand, b.brand) ||
+          idA.localeCompare(idB, "en"),
+      );
+      for (const [value, info] of sorted) {
         const editButton = btn("編集", () => {
           fill(value, info.name, info.brand);
           id.input.focus();

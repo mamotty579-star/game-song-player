@@ -284,6 +284,37 @@
   width: 100%;
   accent-color: var(--accent);
 }
+#auditDelete {
+  margin: 6px 0 8px 12px;
+}
+#auditDelete:enabled {
+  color: var(--danger, #b32635);
+  border-color: currentColor;
+}
+#auditList :is(th, td):first-child {
+  text-align: center;
+  white-space: nowrap;
+  width: 48px;
+}
+#auditList td:first-child label {
+  display: inline-flex;
+  gap: 5px;
+  cursor: pointer;
+  align-items: center;
+  min-height: 30px;
+}
+#auditList input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+#auditList td:first-child span {
+  display: none;
+}
+#auditList tr:has(input:checked) {
+  background: color-mix(in srgb, var(--danger, #c03845) 8%, transparent);
+}
 #auditList {
   max-height: 42vh;
   overflow: auto;
@@ -307,7 +338,7 @@
 #auditList :is(th, td):last-child {
   width: 42%;
 }
-#auditList td:nth-child(4) {
+#auditList td:nth-child(5) {
   white-space: nowrap;
   font-weight: 600;
 }
@@ -371,10 +402,16 @@
     padding: 0;
     display: block;
   }
-  #auditList td:nth-child(1) {
+  #auditList td:first-child {
+    width: auto;
+  }
+  #auditList td:first-child span {
+    display: inline;
+  }
+  #auditList td:nth-child(2) {
     color: var(--muted);
   }
-  #auditList td:nth-child(3) {
+  #auditList td:nth-child(4) {
     width: 100%;
     font-weight: bold;
   }

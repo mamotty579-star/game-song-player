@@ -554,7 +554,9 @@ $("publish").onclick = () => {
     ["判定", (x) => x.state],
     ["理由", (x) => x.reason],
   ];
+  const selected = new Set();
   const labels = el("tr");
+  labels.append(el("th", "削除"));
   for (const [title] of columns) labels.append(el("th", title));
   body.closest("table").createTHead().replaceChildren(labels);
   const manage = officialReview.manageButton(() => paint(total));
@@ -570,6 +572,48 @@ $("publish").onclick = () => {
     const reason = [x.reason, "公式区分 " + (x.r.公式区分 || "空欄"), info.problem].join(" / ");
     return { info, state, reason };
   }
+  const remove = btn("選択した曲を削除", () => {
+    if (controller || !selected.size) return;
+    if (checkedDraft !== songs) return alert("曲が更新されました。もう一度チェックしてください。");
+    const targets = songs.filter((r) => selected.has(key(r)));
+    if (targets.length !== selected.size)
+      return alert("曲が更新されました。もう一度チェックしてください。");
+    const names = targets.slice(0, 5).map((r) => "・" + r.曲名 + "（" + r.ゲーム名 + "）");
+    if (targets.length > 5) names.push("ほか " + (targets.length - 5) + " 曲");
+    if (
+      !confirm(
+        "下書きから " +
+          targets.length +
+          " 曲を削除しますか？\n" +
+          names.join("\n") +
+          "\n\n元のExcelや動画ファイルは削除されません。",
+      )
+    )
+      return;
+    try {
+      const message = targets.length + " 曲を削除しました";
+      applyDraft(
+        songs.filter((r) => !selected.has(key(r))),
+        message,
+      );
+      checkedDraft = songs;
+      results = results.filter((x) => !selected.has(key(x.r)));
+      total -= targets.length;
+      selected.clear();
+      $("auditStatus").textContent = message;
+      $("auditRun").disabled = !total;
+      paint(total);
+    } catch (e) {
+      $("auditStatus").textContent = e.message;
+    }
+  });
+  remove.type = "button";
+  remove.id = "auditDelete";
+  $("auditList").before(remove);
+  function updateDelete() {
+    remove.disabled = !!controller || !selected.size;
+    remove.textContent = selected.size ? "選択した " + selected.size + " 曲を削除" : "選択した曲を削除";
+  }
   function paint(total) {
     let counts = { 問題なし: 0, 再生不可: 0, 要確認: 0 };
     const report = results.map((x) => ({ ...x, ...assessment(x) }));
@@ -582,8 +626,27 @@ $("publish").onclick = () => {
       `${results.length} / ${total}曲　問題なし ${counts["問題なし"]}　再生不可 ${counts["再生不可"]}　要確認 ${counts["要確認"]}`;
     body.replaceChildren();
     for (let x of report) {
-      if (x.state === "問題なし" && !$("auditAll").checked) continue;
+      const id = key(x.r);
+      if (x.state === "問題なし" && !$("auditAll").checked) {
+        selected.delete(id);
+        continue;
+      }
       let tr = el("tr");
+      const box = el("input");
+      box.type = "checkbox";
+      box.disabled = !!controller;
+      box.checked = selected.has(id);
+      box.setAttribute("aria-label", x.r.曲名 + " を削除対象に選択");
+      box.onchange = () => {
+        if (box.checked) selected.add(id);
+        else selected.delete(id);
+        updateDelete();
+      };
+      const cell = el("td");
+      const label = el("label");
+      label.append(box, el("span", "削除"));
+      cell.append(label);
+      tr.append(cell);
       for (const [, value] of columns) tr.append(el("td", value(x)));
       const reason = tr.lastElementChild;
       if (x.info.id) {
@@ -593,6 +656,7 @@ $("publish").onclick = () => {
       }
       body.append(tr);
     }
+    updateDelete();
     $("auditExport").disabled = !results.length || !!controller;
   }
   let total = 0,
@@ -611,6 +675,7 @@ $("publish").onclick = () => {
     d.showModal();
   };
   d.onclose = () => {
+    selected.clear();
     $("auditKey").value = "";
   };
   $("auditClose").onclick = () => d.close();
@@ -622,6 +687,7 @@ $("publish").onclick = () => {
     if (controller) return;
     let api = $("auditKey").value.trim();
     if (!api) return alert("APIキーを入力してください");
+    selected.clear();
     checkedDraft = songs;
     let snapshot = songs.filter((r) => !localVideoId(r.動画URL)).map((r) => ({ ...r }));
     total = snapshot.length;
