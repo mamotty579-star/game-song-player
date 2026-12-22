@@ -79,7 +79,12 @@ const localMedia = (() => {
     try {
       for (const part of parts) dir = await dir.getDirectoryHandle(part);
       const handle = await dir.getFileHandle(name);
-      return { file: await handle.getFile(), audioOnly: audioFile.test(name), dir, images: row.images || [] };
+      return {
+        file: await handle.getFile(),
+        audioOnly: audioFile.test(name),
+        dir,
+        images: row.images || [],
+      };
     } catch (e) {
       if (e.name === "NotAllowedError") throw Error(permission);
       throw Error(id + " を開けません。" + guide + "で再検索してください。");
@@ -89,8 +94,8 @@ const localMedia = (() => {
   function withIndexLock(job) {
     return navigator.locks ? navigator.locks.request("gameSongPlayer.mp4", job) : job();
   }
-  async function scan(root, dialog, status) {
-    if (dialog && !dialog.open) return;
+  async function collect(root, dialog, status, lookup) {
+    if ((dialog && !dialog.open) || (lookup && !lookup.active())) return;
     const pending = [[root, ""]];
     const files = new Map();
     const images = new Map();
@@ -98,7 +103,7 @@ const localMedia = (() => {
     while (pending.length) {
       const [dir, prefix] = pending.pop();
       for await (const [name, handle] of dir.entries()) {
-        if (dialog && !dialog.open) return;
+        if ((dialog && !dialog.open) || (lookup && !lookup.active())) return;
         if (handle.kind === "directory") {
           pending.push([handle, prefix + name + "/"]);
           continue;
@@ -114,30 +119,73 @@ const localMedia = (() => {
         if (!id) continue;
         if (!files.has(id)) files.set(id, []);
         files.get(id).push(prefix + name);
+        if (lookup?.ids.has(id) && /\.mp3$/i.test(name)) lookup.handles.set(id, handle);
         count++;
       }
       if (status) status.textContent = "検索中… " + count + " ファイル";
     }
-    if (dialog && !dialog.open) return;
-    await save({ root, count, scanned: Date.now() }, files, images);
-    return count;
+    if ((dialog && !dialog.open) || (lookup && !lookup.active())) return;
+    return { meta: { root, count, scanned: Date.now() }, files, images };
+  }
+  async function scan(root, dialog, status) {
+    const index = await collect(root, dialog, status);
+    if (!index) return;
+    await save(index.meta, index.files, index.images);
+    return index.meta.count;
+  }
+
+  function savedFolder() {
+    return access("readonly", (store) => {
+      const request = store.get("");
+      return () => request.result;
+    });
+  }
+
+  // 追加直後や移動後のMP3も検索。確定するまでは既存の索引を変更しない。
+  async function tagsForImport(ids, active) {
+    const tags = new Map();
+    if (!ids.size || !supported()) return { tags };
+    try {
+      return await withIndexLock(async () => {
+        const saved = await savedFolder();
+        if (!saved || (await saved.root.queryPermission()) !== "granted") return { tags };
+        const handles = new Map();
+        const index = await collect(saved.root, null, null, { ids, handles, active });
+        if (!index) return { tags };
+        for (const [id, handle] of handles) {
+          if (!active()) return { tags };
+          if (index.files.get(id).length !== 1) continue;
+          try {
+            const file = await handle.getFile();
+            tags.set(id, await audioArtwork.mp3Tags(file));
+          } catch {
+            // 他の曲とExcelの内容はそのまま取り込む。
+          }
+        }
+        return { tags, index, previous: saved.scanned };
+      });
+    } catch {
+      return { tags };
+    }
   }
 
   // 楽曲の保存が成功した後だけ実行する。検索失敗時も登録曲と前回の索引は保持する。
-  async function rescanAfterImport(saved = "曲を保存しました") {
+  async function rescanAfterImport(saved = "曲を保存しました", prepared) {
     const report = (message) => notify(saved + "　" + message);
     if (!supported()) return report(unsupported);
     report("動画・音声を再検索中…");
     try {
       await withIndexLock(async () => {
-        const meta = await access("readonly", (store) => {
-          const request = store.get("");
-          return () => request.result;
-        });
+        const meta = await savedFolder();
         if (!meta) return report(guide + "でフォルダを選択してください。");
         if ((await meta.root.queryPermission()) !== "granted")
           return report(guide + "で「再検索」を押し、読み取りを許可してください。");
-        const count = await scan(meta.root);
+        let count;
+        const index = prepared?.index;
+        if (index && prepared.previous === meta.scanned && (await meta.root.isSameEntry(index.meta.root))) {
+          await save(index.meta, index.files, index.images);
+          count = index.meta.count;
+        } else count = await scan(meta.root);
         report("動画・音声の再検索が完了しました（" + count + "ファイル）");
       });
     } catch {
@@ -173,13 +221,7 @@ const localMedia = (() => {
     const book = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet([
       ["動画URL", "判定", "曲名", "ゲーム名", "相対パス"],
-      ...rows.map(({ id, state, song, path }) => [
-        id,
-        state,
-        song?.曲名 || "",
-        song?.ゲーム名 || "",
-        path,
-      ]),
+      ...rows.map(({ id, state, song, path }) => [id, state, song?.曲名 || "", song?.ゲーム名 || "", path]),
     ]);
     sheet["!cols"] = [16, 14, 34, 34, 65].map((wch) => ({ wch }));
     sheet["!autofilter"] = { ref: sheet["!ref"] };
@@ -190,7 +232,10 @@ const localMedia = (() => {
     const d = modal("動画・音声フォルダ設定");
     d.className = "mp4Settings";
     d.append(
-      el("p", "MP4・WebM・MP3・M4A・FLAC に対応。ファイル名の先頭に「#」と半角数字、続けて「-」を付けてください。"),
+      el(
+        "p",
+        "MP4・WebM・MP3・M4A・FLAC に対応。ファイル名の先頭に「#」と半角数字、続けて「-」を付けてください。",
+      ),
       el("p", "例　#00005-アイの庭.mp3 → 動画URLに #00005 と入力。先頭のゼロもIDに含みます。"),
     );
     if (!supported()) {
@@ -220,9 +265,7 @@ const localMedia = (() => {
     );
     const forget = btn("設定を解除", () => {
       if (
-        confirm(
-          "公開・管理画面で共通のフォルダ設定と検索結果を削除しますか？ ファイルと登録曲は残ります。",
-        )
+        confirm("公開・管理画面で共通のフォルダ設定と検索結果を削除しますか？ ファイルと登録曲は残ります。")
       )
         run(() => withIndexLock(() => save(null)));
     });
@@ -241,7 +284,10 @@ const localMedia = (() => {
       summary,
       results,
       list,
-      el("p", "音声は埋め込み画像を優先します。なければ同じフォルダの同じIDの画像（#00005-アイの庭.jpg や #00005.png など）を表示し、どちらもなければ無地になります。"),
+      el(
+        "p",
+        "音声は埋め込み画像を優先します。なければ同じフォルダの同じIDの画像（#00005-アイの庭.jpg や #00005.png など）を表示し、どちらもなければ無地になります。",
+      ),
       el(
         "p",
         "Excel入力で動画・音声ファイルの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画・音声は再生できません。",
@@ -315,5 +361,5 @@ const localMedia = (() => {
     }
     run();
   }
-  return { source, open, rescanAfterImport };
+  return { source, open, tagsForImport, rescanAfterImport };
 })();

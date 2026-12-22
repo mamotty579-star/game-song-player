@@ -64,11 +64,74 @@ async function readSongSheet(file) {
     if (!id) continue;
     if (seen.has(id))
       throw Error(
-        seen.get(id) + "行目と" + (firstRow + index) + "行目で動画または音声が重複しています（" + id + "）。",
+        seen.get(id) +
+          "行目と" +
+          (firstRow + index) +
+          "行目で動画または音声が重複しています（" +
+          id +
+          "）。",
       );
     seen.set(id, firstRow + index);
   }
   return { headers, rows, fieldsAt, dateAt, skipRow, playHeader, firstRow };
+}
+
+if (localMedia.tagsForImport && $("importDialog")) {
+  const help = el("details");
+  help.append(
+    el("summary", "MP3の空欄はタグから自動補完します"),
+    el("p", "表示設定で動画・音声フォルダを選び、動画URLにファイルID（例　#00005）を入力してください。"),
+    el(
+      "p",
+      "タイトル → 曲名、アーティスト → 歌手名、アルバム → ゲーム名、アルバムアーティスト → ブランド名、年 → 発売日（年のみ）、ジャンル → 楽曲区分、コメント → タグ",
+    ),
+    el(
+      "p",
+      "Excelの入力値が優先されます。既存曲では列を省くと元の値を保持します。IDが重複する場合やタグを読めない場合、空欄はそのまま取り込みます。",
+    ),
+  );
+  $("importDialog").querySelector("h2")?.after(help);
+}
+
+// 列を省いた既存曲の更新では、その項目の保存値を維持する。
+// 新規曲なら列がない項目も補える。必須チェックは補完後に行う。
+async function prepareMp3Import(sheet, existing, active) {
+  const ids = new Set();
+  const known = new Set(existing.map(key));
+  const origin = sheet.headers.indexOf("登録元");
+  for (const row of sheet.rows) {
+    if (sheet.skipRow(row) || (!management && String(row[origin] ?? "").trim() === "公開曲")) continue;
+    const fields = sheet.fieldsAt(row);
+    const id = localVideoId(fields.動画URL);
+    if (!id) continue;
+    const fresh = !known.has(id);
+    if (audioArtwork.tagColumns.some((c) => fields[c] === "" || (fresh && fields[c] == null))) ids.add(id);
+  }
+  const result = localMedia.tagsForImport
+    ? await localMedia.tagsForImport(ids, active)
+    : { tags: new Map() };
+  let tracks = 0,
+    cells = 0;
+  function fill(fields, old) {
+    const tags = result.tags.get(fields.動画URL);
+    if (!tags) return;
+    const before = cells;
+    for (const [name, value] of Object.entries(tags)) {
+      if (fields[name] || (old && !Object.hasOwn(fields, name))) continue;
+      fields[name] = value;
+      cells++;
+    }
+    if (cells !== before) tracks++;
+  }
+  return {
+    fill,
+    get summary() {
+      return tracks ? "　MP3タグで補完 " + tracks + "曲・" + cells + "項目" : "";
+    },
+    rescan(message) {
+      return localMedia.rescanAfterImport(message, result);
+    },
+  };
 }
 
 // 「再生」は入力時の判定専用。出力時は空欄にして、同じファイルを再入力できるようにする。

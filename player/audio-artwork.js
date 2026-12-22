@@ -1,4 +1,4 @@
-// 音声本体を丸ごと読み込まず、画像のあるタグ・ブロックだけを切り出す。
+// 音声本体を丸ごと読み込まず、必要なタグ・ブロックだけを切り出す。
 // タグに書かれた外部画像のURLにはアクセスしない。
 const audioArtwork = (() => {
   const limit = 32 * 1024 * 1024;
@@ -30,7 +30,7 @@ const audioArtwork = (() => {
     return null;
   }
   // ID3v2.2 PIC / ID3v2.3・2.4 APIC。表ジャケット（種類3）を優先。
-  async function mp3(file) {
+  async function* id3Frames(file) {
     const h = await read(file, 0, 10);
     const version = h[3];
     if (text(h, 0, 3) !== "ID3" || ![2, 3, 4].includes(version)) return;
@@ -39,8 +39,7 @@ const audioArtwork = (() => {
     const unsync = h[5] & 128;
     let data = await read(file, 10, Math.min(limit, uint(h, 6, 4, 128)));
     if (unsync && !sync) data = decodeUnsync(data);
-    let pos = 0,
-      first;
+    let pos = 0;
     if (h[5] & 64) {
       if (short) return;
       pos = sync ? uint(data, 0, 4, 128) : 4 + uint(data, 0);
@@ -54,16 +53,103 @@ const audioArtwork = (() => {
       if (!size || pos + size > data.length) break;
       let frame = data.subarray(pos, pos + size);
       pos += size;
-      if (id !== (short ? "PIC" : "APIC")) continue;
       if (flags & (sync ? 12 : 192)) continue; // 圧縮・暗号化フレーム
       if (sync && (unsync || flags & 2)) frame = decodeUnsync(frame);
       if (flags & (sync ? 64 : 32)) frame = frame.subarray(1);
       if (sync && flags & 1) frame = frame.subarray(4);
-      const image = picture(frame, short);
+      yield { id, frame };
+    }
+  }
+  // 画像表示とExcel入力で同じフレーム解析を使う。画像の後ろにある文字情報も読む。
+  async function mp3(file) {
+    let first;
+    for await (const { id, frame } of id3Frames(file)) {
+      if (id !== "PIC" && id !== "APIC") continue;
+      const image = picture(frame, id === "PIC");
       if (image?.type === 3) return image.blob;
       first ??= image?.blob;
     }
     return first;
+  }
+  const tagNames = new Map([
+    ["TIT2", "曲名"],
+    ["TT2", "曲名"],
+    ["TPE1", "歌手名"],
+    ["TP1", "歌手名"],
+    ["TALB", "ゲーム名"],
+    ["TAL", "ゲーム名"],
+    ["TPE2", "ブランド名"],
+    ["TP2", "ブランド名"],
+    ["TDRL", "発売日"],
+    ["TDRC", "発売日"],
+    ["TYER", "発売日"],
+    ["TYE", "発売日"],
+    ["TCON", "楽曲区分"],
+    ["TCO", "楽曲区分"],
+    ["COMM", "タグ"],
+    ["COM", "タグ"],
+  ]);
+  const tagColumns = [...new Set(tagNames.values())];
+  function decodeText(bytes, encoding) {
+    // 古い国内向けのタグでは、文字コード0にShift_JISが入っている場合がある。
+    if (encoding === 0) {
+      if (bytes.some((b) => b >= 128)) {
+        try {
+          const value = new TextDecoder("shift_jis", { fatal: true }).decode(bytes);
+          if (/[ぁ-んァ-ン一-龠]/u.test(value)) return value;
+        } catch {}
+      }
+      return new TextDecoder("iso-8859-1").decode(bytes);
+    }
+    const format =
+      encoding === 3
+        ? "utf-8"
+        : encoding === 2 || (bytes[0] === 254 && bytes[1] === 255)
+          ? "utf-16be"
+          : "utf-16le";
+    return new TextDecoder(format, { fatal: true }).decode(bytes);
+  }
+  function tagText(frame, id) {
+    if (frame.length < 2 || frame.length > 16384 || frame[0] > 3) return "";
+    // COMMの言語コードと説明欄を除き、コメント本文だけを使う。
+    const comment = id === "COMM" || id === "COM";
+    const parts = decodeText(frame.subarray(comment ? 4 : 1), frame[0]).split("\0");
+    if (comment && /^iTun/i.test(parts.shift().trim())) return "";
+    if ((id === "TXXX" || id === "TXX") && !/^comment$/i.test(parts.shift().trim())) return "";
+    return parts
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(" / ");
+  }
+  async function mp3Tags(file) {
+    const result = {};
+    function add(column, value, priority = false) {
+      if (column === "発売日") value = value.match(/^([1-9]\d{3})(?:$|[-/.年 ])/u)?.[1];
+      if (!value || value.length > 4096 || (!priority && result[column])) return;
+      result[column] = value;
+    }
+    for await (const { id, frame } of id3Frames(file)) {
+      const column = id === "TXXX" || id === "TXX" ? "タグ" : tagNames.get(id);
+      if (!column) continue;
+      try {
+        add(column, tagText(frame, id), id === "TDRL");
+      } catch {
+        // 壊れた文字列は項目ごとに読み飛ばす。
+      }
+    }
+    // 末尾のID3v1/1.1は、ID3v2に値がない項目だけに使用する。
+    if (file.size >= 128) {
+      const tail = await read(file, file.size - 128, 128);
+      if (text(tail, 0, 3) === "TAG") {
+        const field = (start, end) => decodeText(tail.subarray(start, end), 0).split("\0")[0].trim();
+        add("曲名", field(3, 33));
+        add("歌手名", field(33, 63));
+        add("ゲーム名", field(63, 93));
+        add("発売日", field(93, 97));
+        add("タグ", field(97, 127));
+      }
+    }
+    return result;
   }
   // FLAC の PICTURE ブロック。MIME、説明と解像度の後ろに画像が続く。
   async function flac(file) {
@@ -150,5 +236,5 @@ const audioArtwork = (() => {
       }
     }
   }
-  return { show };
+  return { show, mp3Tags, tagColumns };
 })();

@@ -141,13 +141,7 @@ function adminPool(source) {
   });
   option(output, $("export"), "楽曲", "Excel", "非公式曲を含む下書き全曲を保存");
   option(output, $("publish"), "公開曲", "JSON", "YouTube公式曲のみ。端末内の動画・音声は対象外");
-  option(
-    output,
-    channel.output,
-    "公式チャンネル",
-    "Excel",
-    "チャンネルID・チャンネル名・ブランド名を保存",
-  );
+  option(output, channel.output, "公式チャンネル", "Excel", "チャンネルID・チャンネル名・ブランド名を保存");
 })();
 function updateAdminControls() {
   $("auditOpen").disabled = !songs.length;
@@ -279,7 +273,8 @@ $("editform").onsubmit = (e) => {
       ...Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim()])),
     };
     if (!r.ゲーム名 || !r.曲名) throw Error("ゲーム名・曲名を入力してください");
-    if (!key(r)) throw Error("YouTubeの動画URLまたは動画・音声ファイルのID（例　#00005）を確認してください");
+    if (!key(r))
+      throw Error("YouTubeの動画URLまたは動画・音声ファイルのID（例　#00005）を確認してください");
     const duplicate = songs.find((x) => x !== editing && key(x) === key(r));
     if (duplicate) throw Error(duplicateVideo + "（" + duplicate.曲名 + "）");
     r.発売日 = normalizeDate(r.発売日);
@@ -310,7 +305,14 @@ $("import").onclick = async () => {
     if (!window.XLSX) throw Error("Excelライブラリの読み込み失敗");
     let f = $("file").files[0];
     if (!f) throw Error("ファイルを選択してください");
-    const { rows: a, fieldsAt, dateAt, skipRow, playHeader, firstRow } = await readSongSheet(f);
+    const active = () => $("importDialog").open && $("file").files[0] === f;
+    $("importError").textContent = "";
+    const sheet = await readSongSheet(f);
+    if (!active()) return;
+    $("import").setAttribute("aria-busy", "true");
+    const mp3 = await prepareMp3Import(sheet, songs, active);
+    if (!active()) return;
+    const { rows: a, fieldsAt, dateAt, skipRow, playHeader, firstRow } = sheet;
     let draft = songs.map((r) => ({ ...r })),
       added = 0,
       updated = 0,
@@ -336,9 +338,15 @@ $("import").onclick = async () => {
           throw Error(`${firstRow + j}行目：${e.message}`);
         }
       }
+      mp3.fill(r, old);
       const merged = { ...old, ...r };
       if (!merged["ゲーム名"] || !merged["曲名"])
-        throw Error(`${firstRow + j}行目：曲情報またはURLが不正です`);
+        throw Error(
+          `${firstRow + j}行目：曲名とゲーム名が必要です。` +
+            (localVideoId(r.動画URL)
+              ? "MP3の場合はフォルダの読み取り許可、IDの重複、タイトルとアルバムを確認してください。"
+              : ""),
+        );
       if (old) {
         if (Object.keys(merged).every((c) => String(merged[c] ?? "") === String(old[c] ?? ""))) continue;
         Object.assign(old, merged);
@@ -365,14 +373,15 @@ $("import").onclick = async () => {
     if (!(await officialReview.changes(songs, draft))) return;
     applyDraft(
       draft,
-      "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + " ／ 削除 " + deleted,
+      "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + " ／ 削除 " + deleted + mp3.summary,
     );
     $("importDialog").close();
     resetLibrary();
-    if (localVideoChanged) void localMedia.rescanAfterImport();
+    if (localVideoChanged) void mp3.rescan("曲を保存しました" + mp3.summary);
   } catch (e) {
     $("importError").textContent = e.message;
   } finally {
+    $("import").removeAttribute("aria-busy");
     $("import").disabled = false;
   }
 };
@@ -381,9 +390,7 @@ $("export").onclick = () => {
   writeSongSheet(songs, "eroge_songs.xlsx");
 };
 function downloadJson(data, name) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
-  );
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
   const link = el("a");
   link.href = url;
   link.download = name;

@@ -37,7 +37,7 @@ $("export").onclick = async () => {
   }
 };
 
-function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow }) {
+function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow }, mp3) {
   const personal = new Map(personalSongs.map((r) => [key(r), r]));
   const protectedKeys = publicVideoIds();
   const added = [],
@@ -59,6 +59,7 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow
       }
       const old = personal.get(ref);
       if (fields.発売日) fields.発売日 = dateAt(index, fields.発売日);
+      mp3.fill(fields, old);
       const song = validatePersonal({ ...old, ...fields });
       if (old && cols.every((c) => song[c] === old[c])) {
         skipped++;
@@ -100,9 +101,13 @@ $("file").onchange = async () => {
     const sheet = await readSongSheet(file);
     if (!stillSelected()) return;
     ensurePersonalData();
-    const plan = planPersonalImport(sheet);
+    const mp3 = await prepareMp3Import(sheet, personalSongs, stillSelected);
+    if (!stillSelected()) return;
+    ensurePersonalData();
+    const plan = planPersonalImport(sheet, mp3);
     const { added, updated, skipped } = plan;
-    preview.textContent = `追加 ${added.length}曲　更新 ${updated.length}曲　スキップ ${skipped}曲`;
+    preview.textContent =
+      `追加 ${added.length}曲　更新 ${updated.length}曲　スキップ ${skipped}曲` + mp3.summary;
     if (!added.length && !updated.length) {
       preview.append(el("p", "追加・更新する曲がありません。"));
       return;
@@ -113,7 +118,7 @@ $("file").onchange = async () => {
       for (const r of updated) detail.append(el("div", r.曲名 + "　" + r.動画URL));
       preview.append(detail);
     }
-    pendingImport = plan;
+    pendingImport = { ...plan, mp3 };
     $("import").disabled = false;
   } catch (e) {
     if (!stillSelected()) return;
@@ -125,14 +130,14 @@ $("import").onclick = () => {
   if (!pendingImport) return;
   try {
     ensurePersonalData();
-    const { songs, added, updated } = pendingImport;
+    const { songs, added, updated, mp3 } = pendingImport;
     if (!personalCommit(songs))
       throw Error("保存できません。ブラウザの空き容量と保存設定を確認してください。");
     importDialog.close();
     resetLibrary();
     const message = `個人追加曲を保存しました　追加 ${added.length}曲・更新 ${updated.length}曲`;
     const isLocal = (r) => localVideoId(r.動画URL);
-    if (added.some(isLocal) || updated.some(isLocal)) void localMedia.rescanAfterImport(message);
+    if (added.some(isLocal) || updated.some(isLocal)) void mp3.rescan(message + mp3.summary);
     else notify(message);
   } catch (e) {
     $("importError").textContent = e.message;
