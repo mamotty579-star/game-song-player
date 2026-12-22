@@ -5,6 +5,12 @@
 :root[data-theme="dark"] {
   --danger: #ff9baf;
 }
+/* 動画幅の再計算でページの縦スクロールバーが出入りし続けるのを防ぐ。 */
+@media (min-width: 981px) {
+  :root:has(body[data-admin]) {
+    scrollbar-gutter: stable;
+  }
+}
 .layout {
   margin-bottom: 24px;
 }
