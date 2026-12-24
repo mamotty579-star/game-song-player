@@ -1,6 +1,5 @@
 const management = document.body.hasAttribute("data-admin");
 const paths = {
-  info: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 11v6M12 7v.5",
   edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
@@ -25,7 +24,6 @@ const paths = {
   moon: "M21 14A9 9 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z",
   sun: "M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
   gear: "M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0M10 2h4l1 3 2 1 3-.5 2 4-2 2v2l2 2-2 4-3-.5-2 1-1 2h-4l-1-2-2-1-3 .5-2-4 2-2v-2l-2-2 2-4 3 .5 2-1Z",
-  list: "M3 6h18M3 12h12M3 18h7m9-8v8a3 2 0 1 1-3-2h3",
   listPlus: "M3 5h16M3 11h10M3 17h7m8-4v8m-4-4h8",
   more: "M4 12h.3m7.7 0h.3m7.7 0h.3",
   chevron: "m6 9 6 6 6-6",
@@ -33,7 +31,6 @@ const paths = {
   up: "M12 20V4m-6 6 6-6 6 6",
   screen: "M2 5h20v14H2z",
   repeat: "M4 11V9q0-3 3-3h13l-3-3m3 3-3 3M20 13v2q0 3-3 3H4l3 3m-3-3 3-3",
-  shuffle: "M3 6h3c6 0 6 12 12 12h3l-3-3m3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3l-3-3m3 3-3 3",
 };
 function icon(n) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -589,9 +586,12 @@ function trackInfo(r) {
   if (meta.childElementCount) d.append(meta);
   return d;
 }
+function isCurrentRow(entry) {
+  return sequence?.source === tab && (tab === "all" ? current?.r === entry.song : current?.entry === entry);
+}
 function songRow(entry, index) {
   const r = entry.song;
-  const live = sequence?.source === tab && (tab === "all" ? current?.r === r : current?.entry === entry);
+  const live = isCurrentRow(entry);
   const playButton = ib(live && isPlaying() ? "pause" : "play", r.曲名 + " を再生／一時停止", () => {
     if (live && active) togglePlay();
     else startList(tabSongs, r, tab, index);
@@ -605,9 +605,6 @@ function songRow(entry, index) {
     if (moving) info.parentElement.querySelector(".moveCheck input")?.click();
     else if (!live || !isPlaying()) playButton.click();
   };
-  const moreInfo = ib("info", "曲の詳細・次に再生", () => details(r));
-  moreInfo.className = "songDetails";
-  info.firstChild.append(moreInfo);
   const row = div(
     "song" + (live ? " live" : ""),
     playButton,
@@ -686,16 +683,6 @@ function setTab(id) {
   drawTabs(true);
   refresh();
 }
-$("upNext").onclick = () => {
-  const order = playbackOrder().entries.slice();
-  const songs = order.map((e) => e.song);
-  showTracks("再生順", songs, (i) => {
-    const index = sequence?.entries.indexOf(order[i]) ?? -1;
-    if (index >= 0) playAt(index);
-    else if (!sequence && tabEntries[i] === order[i]) startList(tabSongs, songs[i], tab, i);
-    else startList(songs, songs[i], null, i);
-  });
-};
 $("more").onclick = () => {
   limit += 60;
   render();
@@ -705,12 +692,16 @@ $("query").oninput = () => {
   clearTimeout(delay);
   delay = setTimeout(refresh, 110);
 };
+// 選択中の値をもう一度選んでも change が起きないため、シャッフル時だけ再実行用の項目を出す。
+const shuffleAgain = new Option("再シャッフル", "reshuffle");
+shuffleAgain.hidden = true;
+$("sort").add(shuffleAgain, $("sort").querySelector('[value="manual"]'));
 function syncOrder() {
   const list = getTab(tab);
   const { column, direction } = list ? list.order || { column: "", direction: 1 } : orders.all;
   $("sort").options[0].textContent = list ? "元の順番" : "登録順";
   $("sort").querySelector('[value="manual"]').hidden = !!list || !Array.isArray(manualOrders.all);
-  $("sort").querySelector('[value="shuffle"]').hidden = column !== "shuffle";
+  shuffleAgain.hidden = column !== "shuffle";
   $("direction").hidden = column === "shuffle";
   $("sort").value = column;
   showDirection($("direction"), direction);
@@ -719,15 +710,42 @@ function showDirection(button, direction) {
   button.dataset.icon = direction === 1 ? "down" : "up";
   mark(button, button.dataset.icon, direction === 1 ? "昇順（降順に変更）" : "降順（昇順に変更）");
 }
-function setOrder(column, direction) {
-  if (tab !== "all") return sortTab(column, direction);
-  orders.all = { column, direction };
-  write(orderKey, orders);
-  syncOrder();
-  refresh();
+function revealCurrentRow() {
+  if (!current || sequence?.source !== tab) return;
+  const index = tabEntries.findIndex(isCurrentRow);
+  if (index < 0) return;
+  // 60曲ずつの追加表示をまたいでも、再生行と次の行まで表示できるようにする。
+  if (index + 1 >= limit && limit < tabEntries.length) {
+    limit = Math.ceil((index + 2) / 60) * 60;
+    render();
+  }
+  const playingEntry = current.entry;
+  requestAnimationFrame(() => {
+    if (current?.entry !== playingEntry || document.querySelector("dialog[open]")) return;
+    const row = $("rows").querySelector(".song.live");
+    if (!row || !row.getClientRects().length) return;
+    const rect = row.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > innerHeight) row.scrollIntoView({ block: "center" });
+  });
 }
-$("sort").onchange = () =>
-  setOrder($("sort").value, tab !== "all" && !$("sort").value ? 1 : initialDirection($("sort").value));
+function setOrder(column, direction) {
+  clearTimeout(delay);
+  if (column === "shuffle" || column === "reshuffle") {
+    shuffleTab();
+  } else if (tab !== "all") {
+    sortTab(column, direction);
+  } else {
+    orders.all = { column, direction };
+    write(orderKey, orders);
+    refresh();
+  }
+  syncOrder();
+  revealCurrentRow();
+}
+$("sort").onchange = () => {
+  const column = $("sort").value;
+  setOrder(column, tab !== "all" && !column ? 1 : initialDirection(column));
+};
 $("direction").onclick = () => setOrder($("sort").value, $("direction").dataset.icon === "down" ? -1 : 1);
 function fill(f) {
   const kind = $("kind");

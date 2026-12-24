@@ -17,13 +17,13 @@
     "local-media.js?v=46",
     "audio-artwork.js?v=46",
     "media-tools.js?v=46",
-    "library.js?v=46",
+    "library.js?v=47",
     "excel.js?v=46",
     "admin-review.js?v=46",
     "admin.js?v=46",
     "tabs.js?v=33",
     "positions.js?v=26",
-    "playback.js?v=43",
+    "playback.js?v=47",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
@@ -100,11 +100,15 @@
     keyInput.id = oldKey.id;
     oldKey.replaceWith(keyInput);
 
-    for (const node of root.querySelectorAll("#addNow, #help, #guide")) node.remove();
+    for (const node of root.querySelectorAll("#addNow, #help, #guide, #shuffle, #upNext")) node.remove();
     root.querySelector("#filterId")?.closest("label")?.remove();
     for (const option of root.querySelectorAll("#sort option")) {
       if (!option.value) option.textContent = "登録順";
       else if (option.value === "曲ID") option.remove();
+      else if (option.value === "shuffle") {
+        option.hidden = option.disabled = false;
+        option.textContent = "シャッフル";
+      }
     }
     for (const node of root.querySelectorAll("#importDialog p, #importDialog li")) {
       if (!node.textContent.includes("曲ID")) continue;

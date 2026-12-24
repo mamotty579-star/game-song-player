@@ -344,11 +344,13 @@ aside {
   width: 24px;
   height: 24px;
 }
-#shuffle,
-#repeat {
-  color: var(--muted);
+/* リピートと同じ幅の余白を左側に取り、再生ボタンを中央に保つ。 */
+#transport::before {
+  content: "";
+  width: 40px;
 }
 #repeat {
+  color: var(--muted);
   position: relative;
 }
 #repeat[data-mode="2"]:after {
@@ -455,31 +457,6 @@ dialog .row > button,
 #filter {
   height: 44px;
 }
-#upNext {
-  width: 100%;
-  padding: 11px 14px;
-  gap: 10px;
-  font-size: 13px;
-  text-align: left;
-}
-#upNext span,
-#upNext svg {
-  color: var(--accent);
-  flex: none;
-}
-#upNext strong {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-#upNext:hover {
-  background: var(--soft);
-}
-.theater #upNext {
-  display: none;
-}
-
 #notice:not(:empty) {
   margin-top: 11px;
 }
@@ -1356,29 +1333,6 @@ body:not([data-admin]) #importDialog .row {
   }
 }
 
-#library .songDetails {
-  padding: 3px;
-  min-height: 24px;
-  margin-left: auto;
-  color: var(--muted);
-  flex: none;
-}
-#library .songDetails svg {
-  width: 16px;
-  height: 16px;
-}
-@media (min-width: 781px) {
-  #library .trackInfo {
-    position: relative;
-    padding-right: 26px;
-  }
-  #library .songDetails {
-    position: absolute;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
-  }
-}
 .tabBar,
 #tabStrip,
 .addTools,

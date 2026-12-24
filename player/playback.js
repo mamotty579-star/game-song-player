@@ -179,11 +179,12 @@ function saveShuffle(source, entries) {
   if (!list.order) list.entries.forEach((e, i) => (e.originalIndex = i));
   return changeList(list, replaceVisible(list.entries, rows), { column: "shuffle", direction: 1 });
 }
-$("shuffle").onclick = () => {
+function shuffleTab() {
   if (!initialized) return;
-  clearTimeout(delay);
   render();
-  const { entries, cursor } = playbackOrder();
+  // 並べ替えは開いているタブが対象。別タブでの再生順はそのままにする。
+  const here = sequence?.source === tab;
+  const { entries, cursor } = !sequence || here ? playbackOrder() : { entries: tabEntries, cursor: -1 };
   const rest = entries.slice(cursor + 1);
   if (rest.length < 2) return notify("残りの曲が2曲以上必要です");
   mix(rest);
@@ -193,16 +194,16 @@ $("shuffle").onclick = () => {
     if (other < 0) return notify("残りはすべて同じ曲です");
     [rest[0], rest[other]] = [rest[other], rest[0]];
   }
-  const source = sequence ? sequence.source : tab;
+  const source = tab;
   const order = entries.slice(0, cursor + 1).concat(rest);
-  if (source && !saveShuffle(source, order)) return;
+  if (!saveShuffle(source, order)) return;
 
   if (!sequence) {
     // 再生開始前は並べ替え後の一覧から開始。再開位置があればその曲を保つ。
     const index = Math.max(0, cursor);
     startList(tabSongs, tabSongs[index], tab, index);
-  } else {
-    // 関連曲一覧や「次に再生」の一時的な行も含め、現在の曲は読み込み直さない。
+  } else if (here) {
+    // 「次に再生」の一時的な行も含め、現在の曲は読み込み直さない。
     if (!sequence.follow) sequence.entries = order;
     sequence.cursor = cursor;
     updateDeck();
@@ -210,7 +211,7 @@ $("shuffle").onclick = () => {
   }
   const name = source === "all" ? "すべて" : getTab(source)?.name || "再生順";
   notify("「" + name + "」の残り" + rest.length + "曲をシャッフルしました");
-};
+}
 let captionSong, captionLayout;
 function updateCredits(r) {
   const fields = r ? displayedFields(r) : [];
@@ -229,15 +230,7 @@ function updateDeck() {
   const { entries, cursor } = playbackOrder();
   const index = current ? cursor : Math.max(0, cursor);
   const r = current?.r || entries[index]?.song;
-  const upcoming =
-    repeat === 2 && current && active && !current.detached
-      ? r
-      : entries[index + 1]?.song ||
-        (repeat === 1 && entries.some((e) => !e.error) ? entries[0]?.song : null);
   updateCredits(r);
-  $("upNext").hidden = !upcoming;
-  $("nextTitle").textContent = upcoming?.曲名 || "";
-  $("upNext").title = upcoming ? "再生順を開く ・ " + upcoming.曲名 : "";
   $("screen").hidden = isDemo(r);
   $("video").hidden = !(current && !current.demo && !current.local && active);
   $("progress").hidden = !current?.demo;
