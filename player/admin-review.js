@@ -423,9 +423,7 @@ const officialReview = (() => {
       const { compare } = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
       const sorted = [...channels].sort(
         ([idA, a], [idB, b]) =>
-          compare(a.name || idA, b.name || idB) ||
-          compare(a.brand, b.brand) ||
-          idA.localeCompare(idB, "en"),
+          compare(a.name || idA, b.name || idB) || compare(a.brand, b.brand) || idA.localeCompare(idB, "en"),
       );
       for (const [value, info] of sorted) {
         const editButton = btn("編集", () => {
@@ -493,9 +491,14 @@ const officialReview = (() => {
     const box = div("reviewChannel");
     if (info.channel) {
       box.append(channelLink(info.video), el("small", info.channel));
-      if (isOfficial(r) && !info.trusted) {
+      if (info.registration && !info.trusted) {
+        box.append(el("small", "登録ブランド　" + info.registration.brand));
+      }
+      if (info.warning && (info.registration || isOfficial(r))) {
         const button = info.registration
-          ? btn("登録内容を確認", () => manage(refresh, info.video, info.registration.brand))
+          ? btn("登録内容を確認", () =>
+              manage(refresh, { id: info.channel, name: info.registration.name }, info.registration.brand),
+            )
           : btn("公式チャンネルに登録", () => {
               if (saveChannel(info.channel, { name: info.video.name, brand: brand(r) })) refresh();
             });

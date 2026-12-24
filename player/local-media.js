@@ -31,13 +31,13 @@ const localMedia = (() => {
       db.close();
     }
   }
-  function save(meta, files, images) {
+  function save(meta, files, images, originals) {
     return access("readwrite", (store) => {
       store.clear();
       if (!meta) return;
       store.put(meta, "");
       for (const [id, paths] of files) {
-        const row = { id, paths };
+        const row = { id, paths, original: originals?.get(id) };
         if (paths.length === 1 && audioFile.test(paths[0])) {
           const split = paths[0].lastIndexOf("/") + 1;
           const folder = paths[0].slice(0, split);
@@ -74,7 +74,8 @@ const localMedia = (() => {
     let dir = meta.root;
     if ((await dir.queryPermission()) !== "granted") throw Error(permission);
     // 再生時は保存済みの1パスだけを開き、フォルダを列挙しない。
-    const parts = row.paths[0].split("/");
+    const selected = row.original && !read("preferConverted", true) ? row.original : row.paths[0];
+    const parts = selected.split("/");
     const name = parts.pop();
     try {
       for (const part of parts) dir = await dir.getDirectoryHandle(part);
@@ -99,6 +100,8 @@ const localMedia = (() => {
     const pending = [[root, ""]];
     const files = new Map();
     const images = new Map();
+    const copies = [],
+      originals = new Map();
     let count = 0;
     while (pending.length) {
       const [dir, prefix] = pending.pop();
@@ -106,6 +109,15 @@ const localMedia = (() => {
         if ((dialog && !dialog.open) || (lookup && !lookup.active())) return;
         if (handle.kind === "directory") {
           pending.push([handle, prefix + name + "/"]);
+          continue;
+        }
+        const converted = name.match(/^(#\d+)_(.*)\(変換済み\)\.mp4$/i);
+        if (converted) {
+          copies.push({
+            id: converted[1],
+            path: prefix + name,
+            stem: prefix + converted[1] + "-" + converted[2],
+          });
           continue;
         }
         const picture = name.match(imageFile);
@@ -125,12 +137,27 @@ const localMedia = (() => {
       if (status) status.textContent = "検索中… " + count + " ファイル";
     }
     if ((dialog && !dialog.open) || (lookup && !lookup.active())) return;
-    return { meta: { root, count, scanned: Date.now() }, files, images };
+    // 元動画と同じフォルダ・同じ名前の変換版だけを組にする。別の曲とのID衝突は残す。
+    for (const { id, path, stem } of copies) {
+      const paths = files.get(id) || [];
+      const index = paths.findIndex(
+        (p) => /\.(?:mp4|webm)$/i.test(p) && p.slice(0, p.lastIndexOf(".")) === stem,
+      );
+      if (index >= 0) {
+        originals.set(id, paths[index]);
+        paths[index] = path;
+      } else {
+        paths.push(path);
+        count++;
+      }
+      files.set(id, paths);
+    }
+    return { meta: { root, count, scanned: Date.now() }, files, images, originals };
   }
   async function scan(root, dialog, status) {
     const index = await collect(root, dialog, status);
     if (!index) return;
-    await save(index.meta, index.files, index.images);
+    await save(index.meta, index.files, index.images, index.originals);
     return index.meta.count;
   }
 
@@ -142,7 +169,7 @@ const localMedia = (() => {
   }
 
   // 追加直後や移動後のMP3も検索。確定するまでは既存の索引を変更しない。
-  async function tagsForImport(ids, active) {
+  async function tagsForImport(ids, active, mapping) {
     const tags = new Map();
     if (!ids.size || !supported()) return { tags };
     try {
@@ -157,7 +184,7 @@ const localMedia = (() => {
           if (index.files.get(id).length !== 1) continue;
           try {
             const file = await handle.getFile();
-            tags.set(id, await audioArtwork.mp3Tags(file));
+            tags.set(id, await audioArtwork.mp3Tags(file, mapping));
           } catch {
             // 他の曲とExcelの内容はそのまま取り込む。
           }
@@ -183,7 +210,7 @@ const localMedia = (() => {
         let count;
         const index = prepared?.index;
         if (index && prepared.previous === meta.scanned && (await meta.root.isSameEntry(index.meta.root))) {
-          await save(index.meta, index.files, index.images);
+          await save(index.meta, index.files, index.images, index.originals);
           count = index.meta.count;
         } else count = await scan(meta.root);
         report("動画・音声の再検索が完了しました（" + count + "ファイル）");
@@ -277,9 +304,19 @@ const localMedia = (() => {
       filter.add(new Option(label, label));
     filter.onchange = showRows;
     const results = div("row", filter, download);
+    const prefer = el("input");
+    prefer.type = "checkbox";
+    prefer.checked = read("preferConverted", true);
+    const choice = el("label");
+    choice.append(prefer, " 元動画と変換版がある場合は変換版を優先する");
+    prefer.onchange = () => {
+      if (!write("preferConverted", prefer.checked)) prefer.checked = !prefer.checked;
+      run();
+    };
     d.append(
       folder,
       controls,
+      choice,
       status,
       summary,
       results,
@@ -316,7 +353,14 @@ const localMedia = (() => {
     async function refresh() {
       const [saved, ...entries] = await readIndex();
       meta = saved;
-      const info = summarize(new Map(entries.map((r) => [r.id, r.paths])));
+      const info = summarize(
+        new Map(
+          entries.map((r) => [
+            r.id,
+            r.original && r.paths.length === 1 && !prefer.checked ? [r.original] : r.paths,
+          ]),
+        ),
+      );
       rows = info.rows;
       search.hidden = forget.hidden = !meta;
       allow.hidden = !meta || (await meta.root.queryPermission()) === "granted";

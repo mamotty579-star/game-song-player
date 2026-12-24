@@ -1770,3 +1770,44 @@ dialog.mp4Settings {
   color: light-dark(#a14b00, #ffbe76);
   font-weight: bold;
 }
+
+dialog.mediaTools {
+  width: min(570px, 94vw);
+  overflow-wrap: anywhere;
+}
+.mediaTools p {
+  color: var(--muted);
+  font-size: .92em;
+  white-space: pre-line;
+  line-height: 1.65;
+}
+.mediaTools .row { gap: 10px; flex-wrap: wrap; }
+.mediaTools :is(input, select, progress) { width: 100%; min-width: 0; }
+.mediaTools > input, .mediaTools > select { margin: 6px 0; }
+.mediaTools progress { accent-color: var(--accent); }
+.mediaTools a.primary {
+  display: block;
+  text-decoration: none;
+  text-align: center;
+  border-radius: 12px;
+  padding: 12px;
+}
+.mediaTools [hidden] { display: none !important; }
+.mappingGrid {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: center;
+  gap: 10px 14px;
+  font-size: .93em;
+}
+.mappingGrid > div { min-width: 0; }
+.mappingGrid input { margin-top: 6px; }
+.mappingActions {
+  position: sticky;
+  bottom: -24px;
+  padding: 12px 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+}
+.mp4Settings input[type=checkbox] { width: auto; accent-color: var(--accent); }

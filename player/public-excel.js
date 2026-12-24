@@ -61,7 +61,7 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow
       if (fields.発売日) fields.発売日 = dateAt(index, fields.発売日);
       mp3.fill(fields, old);
       const song = validatePersonal({ ...old, ...fields });
-      if (old && cols.every((c) => song[c] === old[c])) {
+      if (old && songColumns.every((c) => song[c] === old[c])) {
         skipped++;
         continue;
       }
@@ -75,8 +75,10 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow
 }
 
 const importDialog = $("importDialog");
-let pendingImport = null;
+let pendingImport = null,
+  previewVersion = 0;
 function clearImport() {
+  previewVersion++;
   pendingImport = null;
   $("import").disabled = true;
   $("importError").textContent = "";
@@ -93,7 +95,8 @@ $("file").onchange = async () => {
   clearImport();
   const file = $("file").files[0];
   if (!file) return;
-  const stillSelected = () => importDialog.open && $("file").files[0] === file;
+  const version = previewVersion;
+  const stillSelected = () => version === previewVersion && importDialog.open && $("file").files[0] === file;
   const preview = $("importPreview");
   preview.textContent = "内容を確認しています…";
   try {

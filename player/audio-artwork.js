@@ -71,25 +71,29 @@ const audioArtwork = (() => {
     }
     return first;
   }
-  const tagNames = new Map([
-    ["TIT2", "曲名"],
-    ["TT2", "曲名"],
-    ["TPE1", "歌手名"],
-    ["TP1", "歌手名"],
-    ["TALB", "ゲーム名"],
-    ["TAL", "ゲーム名"],
-    ["TPE2", "ブランド名"],
-    ["TP2", "ブランド名"],
-    ["TDRL", "発売日"],
-    ["TDRC", "発売日"],
-    ["TYER", "発売日"],
-    ["TYE", "発売日"],
-    ["TCON", "楽曲区分"],
-    ["TCO", "楽曲区分"],
-    ["COMM", "タグ"],
-    ["COM", "タグ"],
-  ]);
-  const tagColumns = [...new Set(tagNames.values())];
+  const shortFrames = {
+    TT2: "TIT2",
+    TP1: "TPE1",
+    TAL: "TALB",
+    TP2: "TPE2",
+    TYE: "TYER",
+    TCO: "TCON",
+    COM: "COMM",
+    TXT: "TEXT",
+    TCM: "TCOM",
+    TXX: "TXXX",
+    TRK: "TRCK",
+    TPA: "TPOS",
+    TPB: "TPUB",
+    TT1: "TIT1",
+    TT3: "TIT3",
+    TP3: "TPE3",
+    TP4: "TPE4",
+    TCR: "TCOP",
+    TLA: "TLAN",
+    TBP: "TBPM",
+    TOR: "TORY",
+  };
   function decodeText(bytes, encoding) {
     // 古い国内向けのタグでは、文字コード0にShift_JISが入っている場合がある。
     if (encoding === 0) {
@@ -109,44 +113,63 @@ const audioArtwork = (() => {
           : "utf-16le";
     return new TextDecoder(format, { fatal: true }).decode(bytes);
   }
-  function tagText(frame, id) {
-    if (frame.length < 2 || frame.length > 16384 || frame[0] > 3) return "";
-    // COMMの言語コードと説明欄を除き、コメント本文だけを使う。
-    const comment = id === "COMM" || id === "COM";
-    const parts = decodeText(frame.subarray(comment ? 4 : 1), frame[0]).split("\0");
-    if (comment && /^iTun/i.test(parts.shift().trim())) return "";
-    if ((id === "TXXX" || id === "TXX") && !/^comment$/i.test(parts.shift().trim())) return "";
-    return parts
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join(" / ");
-  }
-  async function mp3Tags(file) {
-    const result = {};
-    function add(column, value, priority = false) {
-      if (column === "発売日") value = value.match(/^([1-9]\d{3})(?:$|[-/.年 ])/u)?.[1];
-      if (!value || value.length > 4096 || (!priority && result[column])) return;
-      result[column] = value;
+  async function readTags(file) {
+    const tags = new Map();
+    function add(name, value) {
+      if (value && value.length <= 4096 && !tags.has(name)) tags.set(name, value);
     }
     for await (const { id, frame } of id3Frames(file)) {
-      const column = id === "TXXX" || id === "TXX" ? "タグ" : tagNames.get(id);
-      if (!column) continue;
+      const code = shortFrames[id] || id;
+      if (!/^T[A-Z0-9]{3}$|^COMM$/.test(code) || frame.length < 2 || frame.length > 16384 || frame[0] > 3)
+        continue;
       try {
-        add(column, tagText(frame, id), id === "TDRL");
+        const comment = code === "COMM";
+        const parts = decodeText(frame.subarray(comment ? 4 : 1), frame[0]).split("\0");
+        const desc = comment || code === "TXXX" ? parts.shift().trim() : "";
+        if (comment && /^iTun/i.test(desc)) continue;
+        const value = parts
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join(" / ");
+        if (code === "TXXX") {
+          if (desc && desc.length <= 128) add("TXXX:" + desc.toUpperCase(), value);
+        } else add(code, value);
       } catch {
-        // 壊れた文字列は項目ごとに読み飛ばす。
+        // 壊れたフレームは他の項目に影響させない。
       }
     }
-    // 末尾のID3v1/1.1は、ID3v2に値がない項目だけに使用する。
     if (file.size >= 128) {
       const tail = await read(file, file.size - 128, 128);
       if (text(tail, 0, 3) === "TAG") {
         const field = (start, end) => decodeText(tail.subarray(start, end), 0).split("\0")[0].trim();
-        add("曲名", field(3, 33));
-        add("歌手名", field(33, 63));
-        add("ゲーム名", field(63, 93));
-        add("発売日", field(93, 97));
-        add("タグ", field(97, 127));
+        add("TIT2", field(3, 33));
+        add("TPE1", field(33, 63));
+        add("TALB", field(63, 93));
+        if (!tags.has("TDRC") && !tags.has("TDRL")) add("TYER", field(93, 97));
+        if (!tags.has("TXXX:COMMENT")) add("COMM", field(97, 127));
+        if (!tail[125] && tail[126]) add("TRCK", String(tail[126]));
+      }
+    }
+    return tags;
+  }
+  async function mp3Tags(file, mapping = mediaTools.currentMapping()) {
+    const tags = await readTags(file);
+    const result = {};
+    for (const [column, source] of Object.entries(mapping)) {
+      const codes =
+        source === "YEAR"
+          ? ["TDRL", "TDRC", "TYER"]
+          : source === "COMM"
+            ? ["COMM", "TXXX:COMMENT"]
+            : source === "TEXT"
+              ? ["TEXT", "TXXX:LYRICIST"]
+              : [source];
+      for (const code of codes) {
+        let value = tags.get(code);
+        if (column === "発売日") value = value?.match(/^([1-9]\d{3})(?:$|[-/.年 ])/u)?.[1];
+        if (!value) continue;
+        result[column] = value;
+        break;
       }
     }
     return result;
@@ -236,5 +259,5 @@ const audioArtwork = (() => {
       }
     }
   }
-  return { show, mp3Tags, tagColumns };
+  return { show, mp3Tags, readTags };
 })();

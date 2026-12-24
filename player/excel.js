@@ -6,6 +6,8 @@ const aliases = {
   ブランド: "ブランド名",
   ゲームタイトル: "ゲーム名",
   歌手: "歌手名",
+  作詞: "作詞者",
+  作曲: "作曲者",
 };
 async function readWorkbook(file) {
   const buffer = await file.arrayBuffer();
@@ -37,12 +39,12 @@ async function readSongSheet(file) {
       if (name === "公開") headers[i] = "再生";
     });
   }
-  for (const name of [...cols, "再生", "登録元"]) {
+  for (const name of [...songColumns, "再生", "登録元"]) {
     if (headers.indexOf(name) !== headers.lastIndexOf(name))
       throw Error(`「${name}」の列が重複しています。`);
   }
   // 見出しのある列は空のセルも取り込む。ファイルにない列は更新しない。
-  const columns = headers.map((name, index) => [name, index]).filter(([name]) => cols.includes(name));
+  const columns = headers.map((name, index) => [name, index]).filter(([name]) => songColumns.includes(name));
   function fieldsAt(row) {
     return Object.fromEntries(columns.map(([name, i]) => [name, String(row[i] ?? "").trim()]));
   }
@@ -81,10 +83,7 @@ if (localMedia.tagsForImport && $("importDialog")) {
   help.append(
     el("summary", "MP3の空欄はタグから自動補完します"),
     el("p", "表示設定で動画・音声フォルダを選び、動画URLにファイルID（例　#00005）を入力してください。"),
-    el(
-      "p",
-      "タイトル → 曲名、アーティスト → 歌手名、アルバム → ゲーム名、アルバムアーティスト → ブランド名、年 → 発売日（年のみ）、ジャンル → 楽曲区分、コメント → タグ",
-    ),
+    action("MP3タグの割り当て", mediaTools.mapping),
     el(
       "p",
       "Excelの入力値が優先されます。既存曲では列を省くと元の値を保持します。IDが重複する場合やタグを読めない場合、空欄はそのまま取り込みます。",
@@ -97,6 +96,7 @@ if (localMedia.tagsForImport && $("importDialog")) {
 // 新規曲なら列がない項目も補える。必須チェックは補完後に行う。
 async function prepareMp3Import(sheet, existing, active) {
   const ids = new Set();
+  const mapping = mediaTools.currentMapping();
   const known = new Set(existing.map(key));
   const origin = sheet.headers.indexOf("登録元");
   for (const row of sheet.rows) {
@@ -105,10 +105,10 @@ async function prepareMp3Import(sheet, existing, active) {
     const id = localVideoId(fields.動画URL);
     if (!id) continue;
     const fresh = !known.has(id);
-    if (audioArtwork.tagColumns.some((c) => fields[c] === "" || (fresh && fields[c] == null))) ids.add(id);
+    if (Object.keys(mapping).some((c) => fields[c] === "" || (fresh && fields[c] == null))) ids.add(id);
   }
   const result = localMedia.tagsForImport
-    ? await localMedia.tagsForImport(ids, active)
+    ? await localMedia.tagsForImport(ids, active, mapping)
     : { tags: new Map() };
   let tracks = 0,
     cells = 0;
@@ -136,7 +136,7 @@ async function prepareMp3Import(sheet, existing, active) {
 
 // 「再生」は入力時の判定専用。出力時は空欄にして、同じファイルを再入力できるようにする。
 function writeSongSheet(songs, filename) {
-  const headers = [...cols.filter((c) => !videoColumns.includes(c)), "再生", ...videoColumns];
+  const headers = [...songColumns.filter((c) => !videoColumns.includes(c)), "再生", ...videoColumns];
   if (!management) headers.push("登録元");
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
@@ -147,6 +147,8 @@ function writeSongSheet(songs, filename) {
     曲名: 34,
     ゲーム名: 34,
     歌手名: 24,
+    作詞者: 24,
+    作曲者: 24,
     ブランド名: 22,
     動画URL: 44,
     発売日: 15,

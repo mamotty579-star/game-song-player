@@ -1,3 +1,4 @@
+const creditColumns = ["作詞者", "作曲者"];
 const videoColumns = ["公式区分", "映像種別"];
 const extraColumns = ["流通", "年齢", "媒体", "関係ブランド", ...videoColumns];
 // 旧ファイルと保存済みの編集内容を読み込む際に列名だけを移行する。
@@ -10,7 +11,7 @@ function migrateBrandColumn(row) {
   return fields;
 }
 const $ = (x) => document.getElementById(x),
-  cols = [
+  songColumns = [
     "発売日",
     "ブランド名",
     "ブランド名カナ",
@@ -20,6 +21,7 @@ const $ = (x) => document.getElementById(x),
     "曲名カナ",
     "歌手名",
     "歌手名カナ",
+    ...creditColumns,
     "動画URL",
     "開始秒",
     "終了秒",
@@ -27,6 +29,8 @@ const $ = (x) => document.getElementById(x),
     "タグ",
     ...extraColumns,
   ];
+// GameSongHome 2.5.0 以前の拡張機能は cols のみ読み取る。未対応の列を送ると同期全体が失敗する。
+const cols = songColumns.filter((c) => !creditColumns.includes(c));
 let songs = [],
   current = null,
   player,
@@ -366,7 +370,7 @@ function parseChanges(rows) {
       throw Error("公開曲の設定が不正です");
     const fields = {};
     for (const [c, value] of Object.entries(migrateBrandColumn(row.fields))) {
-      if (!cols.includes(c) || typeof value !== "string" || value.length > 4096)
+      if (!songColumns.includes(c) || typeof value !== "string" || value.length > 4096)
         throw Error("公開曲の項目が不正です");
       fields[c] = value.trim();
     }
@@ -496,7 +500,7 @@ function validatePersonal(r) {
   if (!r || typeof r !== "object" || Array.isArray(r)) throw Error("曲データ形式が不正");
   r = migrateBrandColumn(r);
   let a = {};
-  for (let c of cols) {
+  for (let c of songColumns) {
     let v = r[c] ?? (c === "ブランド名カナ" ? r["ブランドカナ"] : "") ?? "";
     if (typeof v !== "string" && typeof v !== "number") throw Error(c + "が不正");
     a[c] = String(v).trim();
@@ -581,7 +585,7 @@ function personalEdit(old = null) {
   if (editingPublic)
     d.append(el("small", "変更はこのブラウザだけに保存されます。公開曲の元データは変わりません。"));
   let fields = {};
-  for (const c of cols) {
+  for (const c of songColumns) {
     let l = el("label", c),
       i = el("input");
     i.value = old?.[c] ?? "";

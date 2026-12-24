@@ -217,6 +217,7 @@ function edit(r = null) {
     "ゲーム名カナ",
     "歌手名",
     "歌手名カナ",
+    ...creditColumns,
     "ブランド名",
     "ブランド名カナ",
     "発売日",
@@ -344,7 +345,7 @@ $("import").onclick = async () => {
         throw Error(
           `${firstRow + j}行目：曲名とゲーム名が必要です。` +
             (localVideoId(r.動画URL)
-              ? "MP3の場合はフォルダの読み取り許可、IDの重複、タイトルとアルバムを確認してください。"
+              ? "MP3の場合はフォルダの読み取り許可、IDの重複、MP3タグの割り当てを確認してください。"
               : ""),
         );
       if (old) {
@@ -441,7 +442,7 @@ $("adminFile").onchange = async () => {
     if (
       rows.some(
         (r) =>
-          cols.some((field) => r[field] != null && !["string", "number"].includes(typeof r[field])) ||
+          songColumns.some((field) => r[field] != null && !["string", "number"].includes(typeof r[field])) ||
           !norm(r.曲名) ||
           !norm(r.ゲーム名),
       )
@@ -487,7 +488,7 @@ $("publish").onclick = () => {
     return alert(error.message);
   }
   officialReview.review(eligible, () => {
-    const published = eligible.map((r) => Object.fromEntries(cols.map((c) => [c, r[c] ?? ""])));
+    const published = eligible.map((r) => Object.fromEntries(songColumns.map((c) => [c, r[c] ?? ""])));
     downloadJson(published, "songs.json");
     notify(
       "公式曲 " + published.length + "曲を出力しました。公開には player/songs.json の更新が必要です。",
@@ -755,11 +756,11 @@ $("publish").onclick = () => {
     XLSX.utils.book_append_sheet(
       w,
       XLSX.utils.aoa_to_sheet([
-        [...cols, "判定", "理由", "投稿チャンネル", "チャンネルID"],
+        [...songColumns, "判定", "理由", "投稿チャンネル", "チャンネルID"],
         ...results.map((x) => {
           const { info, state, reason } = assessment(x);
           return [
-            ...cols.map((c) => x.r[c] ?? ""),
+            ...songColumns.map((c) => x.r[c] ?? ""),
             state,
             reason,
             info.video?.name || "",

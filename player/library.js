@@ -140,6 +140,8 @@ const fields = {
   game: "ゲーム名",
   brand: "ブランド名",
   singer: "歌手名",
+  lyricist: "作詞者",
+  composer: "作曲者",
   titleFilter: "曲名",
   tag: "タグ",
   release: "発売日",
@@ -150,6 +152,17 @@ const fields = {
   videoType: "映像種別",
   relatedBrand: "関係ブランド",
 };
+// 公開画面とログイン後の管理画面で同じ絞り込み・並べ替えを提供。
+for (const id of ["lyricist", "composer"]) {
+  const label = el("label", fields[id]);
+  const input = el("input");
+  input.id = id;
+  label.append(input);
+  const anchor = $("titleFilter")?.closest("label");
+  if (anchor) anchor.before(label);
+  else $("filterFields").append(label);
+  $("sort").add(new Option(fields[id], fields[id]), $("sort").querySelector('[value="shuffle"]'));
+}
 const inputs = [...$("filterFields").querySelectorAll("input,select")];
 const defaults = Object.fromEntries(inputs.map((i) => [i.id, i.value]));
 let filters = { ...defaults },
@@ -193,6 +206,7 @@ const base = [
   "歌手名",
   "発売日",
   "タグ",
+  ...creditColumns,
   ...extraColumns,
   ...(management ? ["公開"] : []),
 ];
@@ -255,7 +269,7 @@ function pool(source = filters.source) {
   if (source === "personal") return personalSongs;
   return demoMode() ? demoSongs : songs.filter((r) => !isDemo(r));
 }
-const searchColumns = cols;
+const searchColumns = songColumns;
 const searchIndex = new WeakMap();
 function singerText(r) {
   return String(r.歌手名 ?? "").trim() || "歌手不明";
@@ -323,7 +337,7 @@ function names(value, column) {
 function relatedValues(r, c) {
   if (c === "発売日") return [releaseYear(r)].filter(Boolean);
   if (c === "歌手名") return names(singerText(r), c);
-  if (c === "関係ブランド") return names(r[c], c);
+  if (c === "関係ブランド" || creditColumns.includes(c)) return names(r[c], c);
   if (c === "楽曲区分") return [String(category(r)).trim()].filter(Boolean);
   if (c === "タグ") return tags(r);
   if (c === "公開") return [isOfficial(r) ? "公開対象" : "対象外"];
@@ -342,12 +356,7 @@ function related(r, c, value) {
   });
   showTracks(c === "発売日" ? value + "年発売の曲" : value, rows, undefined, value);
 }
-function showTracks(
-  title,
-  rows,
-  playIndex = (i) => startList(rows, rows[i], null, i),
-  suggestedName = "",
-) {
+function showTracks(title, rows, playIndex = (i) => startList(rows, rows[i], null, i), suggestedName = "") {
   const d = modal(title);
   d.className = "trackList";
   d.querySelector("h2").append(el("small", rows.length + "曲"));
@@ -408,9 +417,7 @@ function addPublicActions(d, r) {
     action("この曲を非表示にする", () => {
       if (
         !confirm(
-          "「" +
-            r.曲名 +
-            "」を非表示にしますか？ 各タブでも非表示になります。表示設定から再表示できます。",
+          "「" + r.曲名 + "」を非表示にしますか？ 各タブでも非表示になります。表示設定から再表示できます。",
         )
       )
         return;
@@ -502,7 +509,7 @@ function details(r) {
     if (relatedValues(r, c).length) summary.append(relatedLinks(r, c));
   }
   d.append(summary);
-  for (const c of ["ゲーム名", "歌手名", "ブランド名", "関係ブランド", "発売日"])
+  for (const c of ["ゲーム名", "歌手名", ...creditColumns, "ブランド名", "関係ブランド", "発売日"])
     for (const value of relatedValues(r, c))
       d.append(
         action((c === "発売日" ? "発売年" : c) + "　" + value + "　›", () => {
@@ -553,9 +560,7 @@ function relatedLinks(r, c, values = relatedValues(r, c)) {
 function displayedFields(r) {
   // 曲名は常に先頭に表示し、残りの項目だけ表示設定に従う。
   const visible = columns.order.filter((c) => columns.shown.includes(c));
-  return ["曲名", ...visible]
-    .map((c) => [c, relatedValues(r, c)])
-    .filter(([, values]) => values.length);
+  return ["曲名", ...visible].map((c) => [c, relatedValues(r, c)]).filter(([, values]) => values.length);
 }
 function trackInfo(r) {
   const fields = displayedFields(r);
@@ -607,9 +612,7 @@ function songRow(entry, index) {
     "song" + (live ? " live" : ""),
     playButton,
     info,
-    tab === "all"
-      ? addButton(r)
-      : ib("close", "このタブから外す", () => removeEntries(new Set([entry]))),
+    tab === "all" ? addButton(r) : ib("close", "このタブから外す", () => removeEntries(new Set([entry]))),
     management
       ? ib("more", r.曲名 + " を編集", () => edit(r))
       : isPersonal(r) || (publicSongs.includes(r) && originals.has(originalKey(r)))
@@ -725,8 +728,7 @@ function setOrder(column, direction) {
 }
 $("sort").onchange = () =>
   setOrder($("sort").value, tab !== "all" && !$("sort").value ? 1 : initialDirection($("sort").value));
-$("direction").onclick = () =>
-  setOrder($("sort").value, $("direction").dataset.icon === "down" ? -1 : 1);
+$("direction").onclick = () => setOrder($("sort").value, $("direction").dataset.icon === "down" ? -1 : 1);
 function fill(f) {
   const kind = $("kind");
   const options = new Set([...kind.options].map((o) => o.value));
@@ -835,16 +837,16 @@ $("settings").onclick = () => {
   d.append(
     captionSetting(),
     action("動画・音声フォルダ設定", localMedia.open),
+    ...(typeof mediaTools === "undefined"
+      ? []
+      : [action("MP4変換", mediaTools.convert), action("MP3タグの割り当て", mediaTools.mapping)]),
     panel,
     action("列を初期設定に戻す", () => {
       columns = structuredClone(initialCols);
       setArranging(false);
       save();
     }),
-    el(
-      "p",
-      "ショートカット　Space 再生・停止 ／ ← 前の曲 ／ → 次の曲 ／ R リピート ／ F シアター ／ / 検索",
-    ),
+    el("p", "ショートカット　Space 再生・停止 ／ ← 前の曲 ／ → 次の曲 ／ R リピート ／ F シアター ／ / 検索"),
   );
   if (!management) panel.before(action("公開曲の編集・非表示を管理", managePublicChanges));
 
@@ -1083,6 +1085,7 @@ $("stats").onclick = () => {
         "ブランド名",
         "ゲーム名",
         "歌手名",
+        ...creditColumns,
         "発売日",
         "年代",
         "楽曲区分",
@@ -1191,11 +1194,7 @@ $("stats").onclick = () => {
     if (!dragging) return;
     const c = getComputedStyle(layout);
     change(
-      e.clientX -
-        layout.getBoundingClientRect().left -
-        layout.clientLeft -
-        parseFloat(c.paddingLeft) -
-        8,
+      e.clientX - layout.getBoundingClientRect().left - layout.clientLeft - parseFloat(c.paddingLeft) - 8,
     );
   });
   function finish() {
