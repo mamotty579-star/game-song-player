@@ -1765,3 +1765,81 @@ dialog.mediaTools {
   justify-content: space-between;
 }
 .mp4Settings input[type=checkbox] { width: auto; accent-color: var(--accent); }
+
+/* 歌詞はローカル動画・音声の操作バーを避ける。クリックやタップはメディアに通す。 */
+#screen:has(#localLyrics) {
+  container-type: inline-size;
+}
+#localLyrics {
+  position: absolute;
+  inset: 6px 4% 60px;
+  pointer-events: none;
+  user-select: none;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  overflow: hidden;
+  color: #fff;
+  font-size: calc(clamp(15px, 3.8cqw, 36px) * var(--lyric-scale, 1));
+  font-weight: 600;
+  line-height: 1.55;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 3px #000, 0 0 6px #0009;
+  -webkit-text-size-adjust: 100%;
+}
+#localLyrics.lyricCues > div {
+  background: rgb(9 11 24 / 72%);
+  border-radius: 0.38em;
+  padding: 0.15em 0.63em;
+}
+#localLyrics.lyricScroll {
+  top: 0;
+  bottom: 54px;
+  margin: auto;
+  max-height: 8.5em;
+  display: block;
+  line-height: 1.7;
+  background: linear-gradient(transparent, #090b1899 30%, #090b18ad 50%, #090b1899 70%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, black 32%, black 68%, transparent);
+  mask-image: linear-gradient(transparent, black 32%, black 68%, transparent);
+}
+#localLyrics.lyricScroll > div {
+  position: absolute;
+  top: 50%;
+  width: 100%;
+  padding-inline: 4%;
+}
+.lyricButtons {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+}
+.deckFoot .lyricButtons button {
+  min-height: 32px;
+  padding: 5px 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.deckFoot .lyricButtons [aria-pressed="true"] {
+  color: var(--accent);
+}
+.lyricSettings {
+  width: min(420px, 95vw);
+  overflow-wrap: anywhere;
+}
+.lyricSettings form {
+  display: grid;
+  gap: 14px;
+}
+.lyricSettings label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6em;
+  align-items: center;
+  gap: 12px;
+}
+.lyricSettings .row {
+  justify-content: space-between;
+}

@@ -321,6 +321,7 @@ function releaseLocalVideo() {
   if (!localVideo) return;
   const media = localVideo;
   localVideo = null;
+  localLyrics.clear();
   $("audioArtwork")?.remove();
   media.pause();
   URL.revokeObjectURL(media.src);
@@ -363,6 +364,7 @@ async function playLocal(id, pos, start, token) {
   media.src = URL.createObjectURL(source.file);
   $("screen").append(media);
   if (source.audioOnly) void audioArtwork.show(source, media);
+  void localLyrics.show(source, media, id, start, current.end);
 }
 function youtube() {
   if (ready) return Promise.resolve();

@@ -113,6 +113,62 @@ const audioArtwork = (() => {
           : "utf-16le";
     return new TextDecoder(format, { fatal: true }).decode(bytes);
   }
+  // ID3の説明文と歌詞は、文字コードによって終端が1バイトまたは2バイト。
+  function parseLyrics(frame, synced) {
+    const encoding = frame[0];
+    const step = encoding === 1 || encoding === 2 ? 2 : 1;
+    let pos = synced ? 6 : 4;
+    let bigEndian = encoding === 2;
+    function string() {
+      const begin = pos;
+      while (pos + step <= frame.length && (frame[pos] || (step === 2 && frame[pos + 1]))) pos += step;
+      const bytes = frame.subarray(begin, pos);
+      pos += step;
+      if (encoding === 1) {
+        if (bytes[0] === 254 && bytes[1] === 255) bigEndian = true;
+        if (bytes[0] === 255 && bytes[1] === 254) bigEndian = false;
+      }
+      return decodeText(bytes, bigEndian ? 2 : encoding);
+    }
+    string(); // 説明
+    if (!synced) return { text: string().trim() };
+    if (![0, 1].includes(frame[5]) || frame[4] !== 2) return; // ミリ秒単位の歌詞のみ
+    const cues = [];
+    while (pos < frame.length && cues.length < 10000) {
+      const text = string();
+      if (pos + 4 > frame.length) return;
+      cues.push({ text, start: uint(frame, pos) / 1000 });
+      pos += 4;
+    }
+    // 単語ごとに時刻がある場合、改行までをまとめて表示。
+    if (!cues.some((cue) => /[\r\n]/.test(cue.text))) return { cues };
+    const lines = [];
+    let line;
+    for (const cue of cues) {
+      const parts = cue.text.split(/\r\n?|\n/);
+      parts.forEach((part, i) => {
+        if (i) line = null;
+        if (!part) return;
+        if (!line) lines.push((line = { start: cue.start, text: "" }));
+        line.text += part;
+      });
+    }
+    return { cues: lines };
+  }
+  async function mp3Lyrics(file) {
+    let plain;
+    for await (const { id, frame } of id3Frames(file)) {
+      if (!["USLT", "ULT", "SYLT", "SLT"].includes(id) || frame.length > 1024 * 1024 || frame[0] > 3) continue;
+      try {
+        const data = parseLyrics(frame, id.startsWith("S"));
+        if (data?.cues?.some((cue) => cue.text.trim())) return data;
+        if (data?.text && !plain) plain = data;
+      } catch {
+        // 不正なフレームがあっても他の言語や形式の歌詞を試す。
+      }
+    }
+    return plain;
+  }
   async function readTags(file) {
     const tags = new Map();
     function add(name, value) {
@@ -259,5 +315,5 @@ const audioArtwork = (() => {
       }
     }
   }
-  return { show, mp3Tags, readTags };
+  return { show, mp3Tags, mp3Lyrics, readTags };
 })();

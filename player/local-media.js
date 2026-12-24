@@ -31,25 +31,29 @@ const localMedia = (() => {
       db.close();
     }
   }
-  function save(meta, files, images, originals) {
+  function save({ meta, files, images, originals, lyrics } = {}) {
     return access("readwrite", (store) => {
       store.clear();
       if (!meta) return;
       store.put(meta, "");
       for (const [id, paths] of files) {
         const row = { id, paths, original: originals?.get(id) };
-        if (paths.length === 1 && audioFile.test(paths[0])) {
+        if (paths.length === 1) {
           const split = paths[0].lastIndexOf("/") + 1;
           const folder = paths[0].slice(0, split);
-          const stem = paths[0].slice(split).replace(audioFile, "");
+          const stem = (row.original || paths[0]).slice(split).replace(/\.[^.]+$/, "");
           // 同じフォルダに複数ある場合は同名、IDのみ、その他の同一ID画像の順。
           const rank = (name) => {
             const base = name.slice(0, name.lastIndexOf("."));
             return base === stem ? 0 : base === id ? 1 : 2;
           };
-          row.images = (images.get(folder + id) || []).sort(
-            (a, b) => rank(a) - rank(b) || a.localeCompare(b, "ja"),
-          );
+          const byName = (a, b) => rank(a) - rank(b) || a.localeCompare(b, "ja");
+          if (audioFile.test(paths[0])) row.images = (images.get(folder + id) || []).sort(byName);
+          const candidates = lyrics.get(folder + id);
+          if (candidates) {
+            const priority = (name) => ({ lrc: 0, vtt: 1, txt: 2 })[name.slice(-3).toLowerCase()];
+            row.lyrics = candidates.sort((a, b) => priority(a) - priority(b) || byName(a, b));
+          }
         }
         store.put(row, id);
       }
@@ -85,6 +89,7 @@ const localMedia = (() => {
         audioOnly: audioFile.test(name),
         dir,
         images: row.images || [],
+        lyrics: row.lyrics || [],
       };
     } catch (e) {
       if (e.name === "NotAllowedError") throw Error(permission);
@@ -100,6 +105,7 @@ const localMedia = (() => {
     const pending = [[root, ""]];
     const files = new Map();
     const images = new Map();
+    const lyrics = new Map();
     const copies = [],
       originals = new Map();
     let count = 0;
@@ -118,6 +124,13 @@ const localMedia = (() => {
             path: prefix + name,
             stem: prefix + converted[1] + "-" + converted[2],
           });
+          continue;
+        }
+        const lyric = name.match(/^(#\d+)(?:-.*)?\.(?:lrc|vtt|txt)$/i);
+        if (lyric) {
+          const key = prefix + lyric[1];
+          if (!lyrics.has(key)) lyrics.set(key, []);
+          lyrics.get(key).push(name);
           continue;
         }
         const picture = name.match(imageFile);
@@ -152,12 +165,12 @@ const localMedia = (() => {
       }
       files.set(id, paths);
     }
-    return { meta: { root, count, scanned: Date.now() }, files, images, originals };
+    return { meta: { root, count, scanned: Date.now() }, files, images, originals, lyrics };
   }
   async function scan(root, dialog, status) {
     const index = await collect(root, dialog, status);
     if (!index) return;
-    await save(index.meta, index.files, index.images, index.originals);
+    await save(index);
     return index.meta.count;
   }
 
@@ -210,7 +223,7 @@ const localMedia = (() => {
         let count;
         const index = prepared?.index;
         if (index && prepared.previous === meta.scanned && (await meta.root.isSameEntry(index.meta.root))) {
-          await save(index.meta, index.files, index.images, index.originals);
+          await save(index);
           count = index.meta.count;
         } else count = await scan(meta.root);
         report("動画・音声の再検索が完了しました（" + count + "ファイル）");
@@ -294,7 +307,7 @@ const localMedia = (() => {
       if (
         confirm("公開・管理画面で共通のフォルダ設定と検索結果を削除しますか？ ファイルと登録曲は残ります。")
       )
-        run(() => withIndexLock(() => save(null)));
+        run(() => withIndexLock(() => save()));
     });
     const download = btn("結果をExcel出力", () => run(() => exportIndex(rows)));
     const controls = div("row", pick, allow, search, forget);
@@ -327,11 +340,15 @@ const localMedia = (() => {
       ),
       el(
         "p",
+        "歌詞は動画・音声と同じフォルダに、同じIDで保存してください（例　#00005.lrc、#00005-アイの庭.txt）。LRC、VTT、TXT、MP3の埋め込み歌詞の順に読み込みます。時刻のない歌詞は自動スクロールします。",
+      ),
+      el(
+        "p",
         "Excel入力で動画・音声ファイルの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画・音声は再生できません。",
       ),
       el(
         "p",
-        "フォルダ設定と検索結果はこのブラウザ内で公開・管理画面に共通です。動画・音声・画像は送信されません。検索結果のExcelには相対パスが含まれます。",
+        "フォルダ設定と検索結果はこのブラウザ内で公開・管理画面に共通です。動画・音声・画像・歌詞は送信されません。検索結果のExcelには相対パスが含まれます。",
       ),
     );
     async function authorize() {

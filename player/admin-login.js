@@ -14,8 +14,8 @@
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
     "library-data.js?v=46",
-    "local-media.js?v=46",
-    "audio-artwork.js?v=46",
+    "local-media.js?v=48",
+    "audio-artwork.js?v=48",
     "media-tools.js?v=46",
     "library.js?v=47",
     "excel.js?v=46",
@@ -23,7 +23,8 @@
     "admin.js?v=46",
     "tabs.js?v=33",
     "positions.js?v=26",
-    "playback.js?v=47",
+    "lyrics.js?v=48",
+    "playback.js?v=48",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
