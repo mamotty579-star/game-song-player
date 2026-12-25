@@ -822,3 +822,16 @@ textarea.apiKeyInput:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.loginCard .keepLogin, #auditDialog label:has(#showChecked) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.loginCard .keepLogin { margin: 14px 0 0; }
+#auditDialog label:has(#showChecked) { margin-left: 14px; }
+dialog#auditCorrection { width: min(520px, 94vw); }
+#auditCorrection form { grid-template-columns: 1fr; }
+#auditCorrection select { display: block; margin-top: 4px; width: 100%; }
+#auditCorrection .primary { justify-self: end; }

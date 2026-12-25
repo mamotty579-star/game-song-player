@@ -200,7 +200,7 @@ const hints = {
   映像種別: "例　ムービー、静止画",
   開始秒: "先頭から",
   終了秒: "最後まで",
-  動画URL: "YouTubeのURL または #00005",
+  動画URL: "YouTubeのURL、#00005、#Key/曲.mp3",
 };
 let editing = null;
 function edit(r = null) {
@@ -275,7 +275,7 @@ $("editform").onsubmit = (e) => {
     };
     if (!r.ゲーム名 || !r.曲名) throw Error("ゲーム名・曲名を入力してください");
     if (!key(r))
-      throw Error("YouTubeの動画URLまたは動画・音声ファイルのID（例　#00005）を確認してください");
+      throw Error("YouTubeの動画URLまたは動画・音声ファイルのID（例　#00005、#Key/曲.mp3）を確認してください");
     const duplicate = songs.find((x) => x !== editing && key(x) === key(r));
     if (duplicate) throw Error(duplicateVideo + "（" + duplicate.曲名 + "）");
     r.発売日 = normalizeDate(r.発売日);
@@ -566,12 +566,77 @@ $("publish").onclick = () => {
   const heading = d.querySelector("h2");
   if (heading) heading.after(tools);
   else d.prepend(tools);
+  const showChecked = el("input");
+  showChecked.type = "checkbox";
+  showChecked.id = "showChecked";
+  const checkedLabel = el("label");
+  checkedLabel.append(showChecked, " 確認済みも表示");
+  $("auditAll").closest("label")?.after(checkedLabel);
+  if (!checkedLabel.isConnected) $("auditAll").after(checkedLabel);
+  showChecked.onchange = () => paint(total);
+  // 確認済みは再生可否チェックの表示だけに使用。JSONの公開承認とは区別する。
   function assessment(x) {
     const info = officialReview.inspect(x.r);
     const mismatch = info.warning;
     const state = mismatch && x.state === "問題なし" ? "要確認" : x.state;
     const reason = [x.reason, "公式区分 " + (x.r.公式区分 || "空欄"), info.problem].join(" / ");
-    return { info, state, reason };
+    const stamp = JSON.stringify([info.fingerprint, x.r.公式区分, x.r.開始秒, x.r.終了秒,
+      info.registration?.brand, x.state, reason]);
+    const confirmed = officialReview.auditValue(info.id) === stamp;
+    const checked = confirmed || (info.checked && x.state === "問題なし" && mismatch);
+    return { info, state, reason, stamp, checked, confirmed };
+  }
+  function correctSong(x) {
+    const id = key(x.r);
+    const dialog = modal("登録内容を確認");
+    dialog.className = "reviewPanel";
+    dialog.id = "auditCorrection";
+    const type = el("select");
+    const brand = el("input");
+    const typeLabel = el("label", "この曲の公式区分");
+    const brandLabel = el("label", "この曲のブランド名");
+    for (const value of new Set(["", "公式", "非公式", x.r.公式区分 || ""])) {
+      type.add(new Option(value || "空欄", value));
+    }
+    type.value = x.r.公式区分 || "";
+    brand.value = x.r.ブランド名 || "";
+    typeLabel.append(type);
+    brandLabel.append(brand);
+    const save = btn("曲情報を保存", null);
+    save.type = "submit";
+    save.className = "primary";
+    const error = div("error");
+    const form = el("form");
+    form.append(typeLabel, brandLabel, error, save);
+    const info = x.info;
+    const scope = info.registration.brand || "全ブランド";
+    const channel = btn("チャンネル登録を編集", () => {
+      dialog.close();
+      officialReview.editChannel(info, () => paint(total));
+    });
+    dialog.append(
+      el("strong", x.r.ゲーム名 + " ／ " + x.r.曲名),
+      el("p", "投稿元　" + info.video.name + "　登録ブランド　" + scope),
+      el("p", "「公式」に変更するとJSONの出力候補になります。非公式のまま残す場合は、一覧で「確認済みにする」を押してください。"),
+      form, div("reviewFooter", channel, btn("閉じる", () => dialog.close())),
+    );
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      try {
+        const before = songs.find((r) => key(r) === id);
+        if (!before || checkedDraft !== songs) throw Error("曲が更新されました。再チェックしてください。");
+        const after = { ...before, 公式区分: type.value, ブランド名: brand.value.trim() };
+        applyDraft(songs.map((r) => r === before ? after : r), "曲情報を更新しました");
+        checkedDraft = songs;
+        results.find((entry) => key(entry.r) === id).r = { ...after };
+        selected.delete(id);
+        dialog.close();
+        paint(total);
+        $("auditStatus").textContent = "曲情報を保存しました。元のExcelは変更されません。";
+      } catch (e) {
+        error.textContent = e.message;
+      }
+    };
   }
   const remove = btn("選択した曲を削除", () => {
     if (controller || !selected.size) return;
@@ -616,19 +681,19 @@ $("publish").onclick = () => {
     remove.textContent = selected.size ? "選択した " + selected.size + " 曲を削除" : "選択した曲を削除";
   }
   function paint(total) {
-    let counts = { 問題なし: 0, 再生不可: 0, 要確認: 0 };
+    let counts = { 問題なし: 0, 再生不可: 0, 要確認: 0, 確認済み: 0 };
     const report = results.map((x) => ({ ...x, ...assessment(x) }));
-    for (let x of report) counts[x.state]++;
+    for (const x of report) counts[x.checked ? "確認済み" : x.state]++;
     manage.disabled = !!controller;
-    summary.textContent = "投稿元の照合　要確認 " + report.filter((x) => x.info.warning).length + "曲";
+    summary.textContent = "投稿元の照合　要確認 " + report.filter((x) => !x.checked && x.info.warning).length + "曲";
     $("auditProgress").max = Math.max(1, total);
     $("auditProgress").value = results.length;
     $("auditCount").textContent =
-      `${results.length} / ${total}曲　問題なし ${counts["問題なし"]}　再生不可 ${counts["再生不可"]}　要確認 ${counts["要確認"]}`;
+      `${results.length} / ${total}曲　問題なし ${counts["問題なし"]}　再生不可 ${counts["再生不可"]}　要確認 ${counts["要確認"]}　確認済み ${counts["確認済み"]}`;
     body.replaceChildren();
     for (let x of report) {
       const id = key(x.r);
-      if (x.state === "問題なし" && !$("auditAll").checked) {
+      if (x.checked ? !showChecked.checked : x.state === "問題なし" && !$("auditAll").checked) {
         selected.delete(id);
         continue;
       }
@@ -651,7 +716,14 @@ $("publish").onclick = () => {
       for (const [, value] of columns) tr.append(el("td", value(x)));
       const reason = tr.lastElementChild;
       if (x.info.id) {
-        const detail = officialReview.channelInfo(x.r, x.info, () => paint(total));
+        const detail = officialReview.channelInfo(x.r, x.info, () => paint(total), () => correctSong(x));
+        if (x.checked) detail.append(el("strong", "確認済み"));
+        if (x.confirmed || (!x.checked && x.state !== "問題なし" && !x.reason.includes("未判定"))) {
+          detail.append(btn(x.confirmed ? "確認を取り消す" : "確認済みにする", () => {
+            officialReview.markAudit(id, x.confirmed ? null : x.stamp);
+            paint(total);
+          }));
+        }
         if (controller) detail.querySelectorAll("button").forEach((b) => (b.disabled = true));
         reason.append(detail);
       }

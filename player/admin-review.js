@@ -5,6 +5,7 @@ const officialReview = (() => {
   const brand = (r) => String(r.ブランド名 ?? "").trim();
   let channels = new Map(),
     videos = new Map(),
+    audit = new Map(),
     approvals = new Map(),
     saved = null;
   let migrated = false;
@@ -13,6 +14,7 @@ const officialReview = (() => {
     const data = JSON.parse(saved || "{}");
     channels = new Map(data.channels);
     videos = new Map(data.videos);
+    audit = new Map(data.audit || []);
     const previous = new Map(data.approvals);
     approvals = migrateApprovals(previous);
     migrated = [...approvals.keys()].some((id) => !previous.has(id));
@@ -20,6 +22,7 @@ const officialReview = (() => {
     channels.clear();
     videos.clear();
     approvals.clear();
+    audit.clear();
   }
   // 旧確認は動画・ブランド・投稿元が変わっていない場合だけ引き継ぐ。
   function migrateApprovals(entries) {
@@ -45,7 +48,7 @@ const officialReview = (() => {
     }
   }
   function snapshot() {
-    return { channels: [...channels], videos: [...videos], approvals: [...approvals] };
+    return { channels: [...channels], videos: [...videos], approvals: [...approvals], audit: [...audit] };
   }
   function backup(rows) {
     if (localStorage.getItem(store) !== saved)
@@ -55,6 +58,7 @@ const officialReview = (() => {
     return {
       channels: [...channels],
       videos: [...videos].filter(([id]) => ids.has(id)),
+      audit: [...audit].filter(([ref]) => ids.has(ref)),
       approvals: [...approvals].filter(([ref]) => checked.has(ref)),
     };
   }
@@ -87,6 +91,7 @@ const officialReview = (() => {
           /^[\w-]{11}$/.test(id) &&
           ((fields(v, ["id"]) && v.id === "") || (fields(v, ["id", "name"]) && validChannel(v.id))),
       ),
+      audit: entries(data.audit ?? [], (ref, v) => /^[\w-]{11}$/.test(ref) && text(v)),
       approvals: migrateApprovals(
         entries(data?.approvals, (_, v) => {
           if (!text(v)) return false;
@@ -101,13 +106,13 @@ const officialReview = (() => {
     };
   }
   function restore(rows, state) {
-    const previous = { channels, videos, approvals };
+    const previous = { channels, videos, approvals, audit };
     try {
-      ({ channels, videos, approvals } = state);
+      ({ channels, videos, approvals, audit } = state);
       prune(rows);
       persist();
     } catch (error) {
-      ({ channels, videos, approvals } = previous);
+      ({ channels, videos, approvals, audit } = previous);
       throw error;
     }
   }
@@ -158,6 +163,7 @@ const officialReview = (() => {
       if (approvals.has(key(r)) && !inspect(r).checked) approvals.delete(key(r));
     }
     const ids = new Set(rows.map((r) => vid(r.動画URL)));
+    for (const id of audit.keys()) if (!ids.has(id)) audit.delete(id);
     for (const id of videos.keys()) if (!ids.has(id)) videos.delete(id);
   }
   function sync(rows) {
@@ -487,7 +493,19 @@ const officialReview = (() => {
     button.type = "button";
     return button;
   }
-  function channelInfo(r, info, refresh) {
+  function markAudit(id, value) {
+    const previous = audit;
+    audit = new Map(audit);
+    if (value) audit.set(id, value);
+    else audit.delete(id);
+    try {
+      persist();
+    } catch (error) {
+      audit = previous;
+      reportError(error);
+    }
+  }
+  function channelInfo(r, info, refresh, correct) {
     const box = div("reviewChannel");
     if (info.channel) {
       box.append(channelLink(info.video), el("small", info.channel));
@@ -496,9 +514,9 @@ const officialReview = (() => {
       }
       if (info.warning && (info.registration || isOfficial(r))) {
         const button = info.registration
-          ? btn("登録内容を確認", () =>
-              manage(refresh, { id: info.channel, name: info.registration.name }, info.registration.brand),
-            )
+          ? btn("登録内容を確認", correct || (() =>
+              manage(refresh, { id: info.channel, name: info.registration.name }, info.registration.brand)
+            ))
           : btn("公式チャンネルに登録", () => {
               if (saveChannel(info.channel, { name: info.video.name, brand: brand(r) })) refresh();
             });
@@ -759,6 +777,11 @@ const officialReview = (() => {
     manageButton,
     channelExcel,
     channelInfo,
+    editChannel(info, refresh) {
+      manage(refresh, { id: info.channel, name: info.registration.name }, info.registration.brand);
+    },
+    auditValue: (id) => audit.get(id),
+    markAudit,
     changes,
     review,
     fetchVideos,

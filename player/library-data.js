@@ -44,11 +44,12 @@ const norm = (x) =>
   legacyKey = (r) => ["ブランド名", "ゲーム名", "曲名", "歌手名"].map((c) => norm(r[c])).join("\u001f");
 // 通常URL・短縮URL・開始位置の違いを吸収する。動画IDの大文字小文字は区別する。
 function localVideoId(value) {
-  return (
-    String(value ?? "")
-      .trim()
-      .match(/^#\d+$/)?.[0] || null
-  );
+  const raw = String(value ?? "").trim().replace(/\\/g, "/");
+  if (/^#\d+$/.test(raw)) return raw;
+  const path = raw.replace(/^#/, "");
+  if (!/\.mp3$/i.test(path) || /[:*?"<>|\x00-\x1f]/.test(path)) return null;
+  if (path.split("/").some((s) => !s || s.startsWith(".") || /[ .]$/.test(s))) return null;
+  return "#" + path;
 }
 function mediaId(value) {
   return localVideoId(value) || vid(value);
@@ -226,6 +227,7 @@ function normalizeRows(a) {
     if (!Object.hasOwn(copy, "公式区分") && String(copy.公開 ?? "").trim() === "非公式")
       copy.公式区分 = "非公式";
     delete copy.公開;
+    if (localVideoId(copy.動画URL)) copy.動画URL = localVideoId(copy.動画URL);
     delete copy.曲ID;
     return copy;
   });
@@ -377,7 +379,7 @@ function parseChanges(rows) {
     if (Object.hasOwn(fields, "曲名") && !fields.曲名) throw Error("曲名を入力してください");
     if (Object.hasOwn(fields, "発売日")) fields.発売日 = normalizeDate(fields.発売日);
     if (Object.hasOwn(fields, "動画URL") && !validPersonalVideo(fields.動画URL))
-      throw Error("動画URLにはYouTubeのHTTPS URLまたは動画・音声ファイルのID（例　#00005）を入力してください");
+      throw Error("動画URLにはYouTubeのHTTPS URLまたは動画・音声ファイルのID（例　#00005、#Key/曲.mp3）を入力してください");
     const start = seconds(fields.開始秒),
       end = seconds(fields.終了秒);
     if (Number.isNaN(start) || Number.isNaN(end) || (end !== null && end <= (start ?? 0)))
@@ -508,7 +510,7 @@ function validatePersonal(r) {
   }
   if (!a["曲名"]) throw Error("曲名を入力してください");
   if (!validPersonalVideo(a.動画URL))
-    throw Error("動画URLにはYouTubeのHTTPS URLまたは動画・音声ファイルのID（例　#00005）を入力してください");
+    throw Error("動画URLにはYouTubeのHTTPS URLまたは動画・音声ファイルのID（例　#00005、#Key/曲.mp3）を入力してください");
   if (a["発売日"] && !normalizeDate(a["発売日"])) throw Error("発売日が不正");
   a["発売日"] = normalizeDate(a["発売日"]);
   let x = seconds(a["開始秒"]),
@@ -603,7 +605,7 @@ function personalEdit(old = null) {
         公式区分: "公式・非公式など",
         映像種別: "例　ムービー、静止画",
         曲名: "曲名を入力",
-        動画URL: "YouTubeのURL または #00005",
+        動画URL: "YouTubeのURL、#00005、#Key/曲.mp3",
         開始秒: "空欄の場合は最初から再生",
         終了秒: "空欄の場合は最後まで再生",
       }[c] ?? "不明の場合は空欄";

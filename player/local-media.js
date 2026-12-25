@@ -1,7 +1,8 @@
 // 公開・管理で共用する、このブラウザ専用の索引。ファイルの中身は保存しない。
 const localMedia = (() => {
   const audioFile = /\.(?:mp3|m4a|flac)$/i;
-  const imageFile = /^(#\d+)(?:-.*)?\.(?:jpe?g|png|webp|gif|bmp|avif)$/i;
+  const imageFile = /\.(?:jpe?g|png|webp|gif|bmp|avif)$/i;
+  const mp3 = (name) => /\.mp3$/i.test(name);
   const guide = "表示設定の「動画・音声フォルダ設定」";
   const supported = () => typeof window.showDirectoryPicker === "function";
   const permission = guide + "でフォルダの読み取りを許可してください。";
@@ -31,7 +32,7 @@ const localMedia = (() => {
       db.close();
     }
   }
-  function save({ meta, files, images, originals, lyrics } = {}) {
+  function save({ meta, files, images, originals, lyrics, companions } = {}) {
     return access("readwrite", (store) => {
       store.clear();
       if (!meta) return;
@@ -49,8 +50,11 @@ const localMedia = (() => {
           };
           const byName = (a, b) => rank(a) - rank(b) || a.localeCompare(b, "ja");
           if (audioFile.test(paths[0])) row.images = (images.get(folder + id) || []).sort(byName);
-          const candidates = lyrics.get(folder + id);
-          if (candidates) {
+          const same = companions.get(folder + stem) || [];
+          if (mp3(paths[0])) row.images = [...new Set([...same.filter((name) => imageFile.test(name)), ...row.images])];
+          const candidates = [...new Set([...(lyrics.get(folder + id) || []),
+            ...(mp3(paths[0]) ? same.filter((name) => !imageFile.test(name)) : [])])];
+          if (candidates.length) {
             const priority = (name) => ({ lrc: 0, vtt: 1, txt: 2 })[name.slice(-3).toLowerCase()];
             row.lyrics = candidates.sort((a, b) => priority(a) - priority(b) || byName(a, b));
           }
@@ -105,7 +109,7 @@ const localMedia = (() => {
     const pending = [[root, ""]];
     const files = new Map();
     const images = new Map();
-    const lyrics = new Map();
+    const lyrics = new Map(), companions = new Map();
     const copies = [],
       originals = new Map();
     let count = 0;
@@ -113,6 +117,7 @@ const localMedia = (() => {
       const [dir, prefix] = pending.pop();
       for await (const [name, handle] of dir.entries()) {
         if ((dialog && !dialog.open) || (lookup && !lookup.active())) return;
+        if (name.startsWith(".")) continue;
         if (handle.kind === "directory") {
           pending.push([handle, prefix + name + "/"]);
           continue;
@@ -126,25 +131,29 @@ const localMedia = (() => {
           });
           continue;
         }
-        const lyric = name.match(/^(#\d+)(?:-.*)?\.(?:lrc|vtt|txt)$/i);
-        if (lyric) {
-          const key = prefix + lyric[1];
-          if (!lyrics.has(key)) lyrics.set(key, []);
-          lyrics.get(key).push(name);
+        const picture = imageFile.test(name);
+        if (picture || /\.(?:lrc|vtt|txt)$/i.test(name)) {
+          const stem = prefix + name.slice(0, name.lastIndexOf("."));
+          if (!companions.has(stem)) companions.set(stem, []);
+          companions.get(stem).push(name);
+          const match = name.match(/^(#\d+)(?:-.*)?\.[^.]+$/);
+          if (match) {
+            const map = picture ? images : lyrics;
+            const key = prefix + match[1];
+            if (!map.has(key)) map.set(key, []);
+            map.get(key).push(name);
+          }
           continue;
         }
-        const picture = name.match(imageFile);
-        if (picture) {
-          const key = prefix + picture[1];
-          if (!images.has(key)) images.set(key, []);
-          images.get(key).push(name);
-          continue;
+        const path = prefix + name;
+        const old = (audioFile.test(name) || /\.(?:mp4|webm)$/i.test(name)) && name.match(/^(#\d+)-/)?.[1];
+        const ids = new Set([old, mp3(name) && localVideoId("#" + path)].filter(Boolean));
+        if (!ids.size) continue;
+        for (const id of ids) {
+          if (!files.has(id)) files.set(id, []);
+          files.get(id).push(path);
+          if (lookup?.ids.has(id) && mp3(name)) lookup.handles.set(id, handle);
         }
-        const id = (audioFile.test(name) || /\.(?:mp4|webm)$/i.test(name)) && name.match(/^(#\d+)-/)?.[1];
-        if (!id) continue;
-        if (!files.has(id)) files.set(id, []);
-        files.get(id).push(prefix + name);
-        if (lookup?.ids.has(id) && /\.mp3$/i.test(name)) lookup.handles.set(id, handle);
         count++;
       }
       if (status) status.textContent = "検索中… " + count + " ファイル";
@@ -165,7 +174,7 @@ const localMedia = (() => {
       }
       files.set(id, paths);
     }
-    return { meta: { root, count, scanned: Date.now() }, files, images, originals, lyrics };
+    return { meta: { root, count, scanned: Date.now() }, files, images, originals, lyrics, companions };
   }
   async function scan(root, dialog, status) {
     const index = await collect(root, dialog, status);
@@ -238,6 +247,19 @@ const localMedia = (() => {
       const id = localVideoId(song.動画URL);
       if (id) tracks.set(id, song);
     }
+    // 旧番号と相対パスの両方から検索できるが、一覧には同じファイルを二重に出さない。
+    const shown = new Map();
+    for (const [id, paths] of files) {
+      const visible = paths.filter((path) => {
+        if (!mp3(path)) return true;
+        const old = path.split("/").pop().match(/^(#\d+)-/)?.[1];
+        if (!old) return true;
+        const preferred = tracks.has(old) && !tracks.has("#" + path) ? old : "#" + path;
+        return id === preferred || tracks.has(id);
+      });
+      if (visible.length) shown.set(id, visible);
+    }
+    files = shown;
     const ids = new Set([...tracks.keys(), ...files.keys()]);
     const rows = [];
     let missing = 0,
@@ -268,15 +290,33 @@ const localMedia = (() => {
     XLSX.utils.book_append_sheet(book, sheet, "動画・音声検索結果");
     XLSX.writeFile(book, "media-index.xlsx");
   }
+  async function exportMp3(rows, status, dialog) {
+    if (!management) await loadExcel();
+    const items = rows.filter((row) => mp3(row.path));
+    if (!items.length) throw Error("MP3がありません。フォルダを再検索してください。");
+    const mapping = mediaTools.currentMapping();
+    const output = [];
+    for (const { song, id, path } of items) {
+      if (!dialog.open) return;
+      status.textContent = "MP3タグを読み込み中… " + (output.length + 1) + " / " + items.length;
+      const { file } = await source("#" + path);
+      const tags = await audioArtwork.mp3Tags(file, mapping).catch(() => ({}));
+      const row = { ...song, 動画URL: id };
+      for (const [col, value] of Object.entries(tags || {})) if (!row[col]) row[col] = value;
+      row.曲名 ||= path.split("/").pop().replace(/\.mp3$/i, "").replace(/^#\d+-/, "");
+      output.push(row);
+    }
+    if (dialog.open) writeSongSheet(output, "MP3一覧.xlsx");
+  }
   function open() {
     const d = modal("動画・音声フォルダ設定");
     d.className = "mp4Settings";
     d.append(
       el(
         "p",
-        "MP4・WebM・MP3・M4A・FLAC に対応。ファイル名の先頭に「#」と半角数字、続けて「-」を付けてください。",
+        "MP3はファイル名を変更せず、動画URLに「#」と保存フォルダからの相対パスを入力できます。例　#Key/曲名.mp3",
       ),
-      el("p", "例　#00005-アイの庭.mp3 → 動画URLに #00005 と入力。先頭のゼロもIDに含みます。"),
+      el("p", "MP4・WebM・M4A・FLAC と番号付きMP3は従来のIDにも対応します。例　#00005-曲名.mp4 → #00005"),
     );
     if (!supported()) {
       d.append(el("p", unsupported));
@@ -310,13 +350,19 @@ const localMedia = (() => {
         run(() => withIndexLock(() => save()));
     });
     const download = btn("結果をExcel出力", () => run(() => exportIndex(rows)));
+    const mp3Sheet = btn("MP3一覧をExcel出力", () => run(async () => {
+      const current = await savedFolder();
+      if (!current || current.scanned !== meta?.scanned) throw Error("フォルダの設定を開き直してください。");
+      await authorize();
+      await withIndexLock(() => exportMp3(rows, status, d));
+    }));
     const controls = div("row", pick, allow, search, forget);
     const filter = el("select");
     filter.setAttribute("aria-label", "検索結果の絞り込み");
     for (const label of ["すべて", "未検出", "ID重複", "未登録", "一致"])
       filter.add(new Option(label, label));
     filter.onchange = showRows;
-    const results = div("row", filter, download);
+    const results = div("row", filter, download, mp3Sheet);
     const prefer = el("input");
     prefer.type = "checkbox";
     prefer.checked = read("preferConverted", true);
@@ -340,11 +386,11 @@ const localMedia = (() => {
       ),
       el(
         "p",
-        "歌詞は動画・音声と同じフォルダに、同じIDで保存してください（例　#00005.lrc、#00005-アイの庭.txt）。LRC、VTT、TXT、MP3の埋め込み歌詞の順に読み込みます。時刻のない歌詞は自動スクロールします。",
+        "相対パスのMP3は画像・歌詞の拡張子以外をMP3と同名にします。番号付きファイルの歌詞は同じフォルダに同じIDで保存してください（例　#00005.lrc、#00005-アイの庭.txt）。LRC、VTT、TXT、MP3の埋め込み歌詞の順に読み込みます。時刻のない歌詞は自動スクロールします。",
       ),
       el(
         "p",
-        "Excel入力で動画・音声ファイルの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画・音声は再生できません。",
+        "「MP3一覧をExcel出力」でタグを読み込み、登録済みの値を優先した入力用の表を作れます。曲名とゲーム名を確認してからExcel入力してください。相対パスは移動・改名で変わります。Excel入力で動画・音声ファイルの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画・音声は再生できません。",
       ),
       el(
         "p",
@@ -396,12 +442,13 @@ const localMedia = (() => {
         " ID　未登録 " +
         info.unused +
         " ID";
+      mp3Sheet.hidden = !rows.some((row) => mp3(row.path));
       list.hidden = results.hidden = !rows.length;
       filter.selectedIndex = 0;
       showRows();
     }
     async function run(job) {
-      const buttons = [pick, allow, search, forget, download];
+      const buttons = [pick, allow, search, forget, download, mp3Sheet];
       for (const b of buttons) b.disabled = true;
       status.textContent = "";
       try {

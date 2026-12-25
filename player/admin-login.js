@@ -13,14 +13,14 @@
   const scripts = [
     "vendor/xlsx-0.20.3.min.js",
     "demo.js?v=34",
-    "library-data.js?v=46",
-    "local-media.js?v=48",
+    "library-data.js?v=49",
+    "local-media.js?v=49",
     "audio-artwork.js?v=48",
     "media-tools.js?v=46",
     "library.js?v=47",
-    "excel.js?v=46",
-    "admin-review.js?v=46",
-    "admin.js?v=46",
+    "excel.js?v=49",
+    "admin-review.js?v=49",
+    "admin.js?v=49",
     "tabs.js?v=33",
     "positions.js?v=26",
     "lyrics.js?v=48",
@@ -52,21 +52,60 @@
       ),
     );
   }
-  async function decrypt(bytes) {
-    const key = await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["decrypt"]);
+  function asKey(bytes) {
+    return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["decrypt"]);
+  }
+  async function decrypt(key) {
     const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, payload.subarray(28));
     return new TextDecoder().decode(data);
   }
-  function forget() {
-    try {
-      sessionStorage.removeItem(sessionName);
-    } catch {}
+  // パスワードや鍵のバイト列を永続化せず、取り出し不可の CryptoKey を保存する。
+  function savedKey(action, key) {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open("gameSongPlayer.login", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("keys");
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        try {
+          const tx = db.transaction("keys", action === "get" ? "readonly" : "readwrite");
+          const store = tx.objectStore("keys");
+          const req = action === "put" ? store.put(key, "admin") : store[action]("admin");
+          tx.oncomplete = () => resolve(req.result);
+          tx.onabort = () => reject(tx.error);
+        } catch (e) {
+          reject(e);
+        } finally {
+          db.close();
+        }
+      };
+    });
   }
-  function logout() {
+  const logoutKey = sessionName + ".logout";
+  function forget() {
+    try { sessionStorage.removeItem(sessionName); } catch {}
+  }
+  let persistentLogin = false;
+  async function logout() {
+    try {
+      await savedKey("delete");
+    } catch {
+      if (persistentLogin) {
+        alert("ログイン情報を削除できませんでした。サイトの保存設定を確認してください。");
+        return;
+      }
+    }
     forget();
+    try { localStorage.setItem(logoutKey, String(Date.now())); } catch {}
     document.documentElement.hidden = true;
     location.reload();
   }
+  window.addEventListener("storage", (event) => {
+    if (event.key === logoutKey || event.key === null) {
+      forget();
+      if (document.body.hasAttribute("data-admin")) location.reload();
+    }
+  });
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -123,7 +162,7 @@
         note.firstChild.data = note.firstChild.data.replace("全登録曲を対象に", "登録したYouTube動画を対象に");
     }
     const tip = document.createElement("p");
-    tip.textContent = "動画URLにはYouTubeのURLまたは動画・音声ファイルのID（例　#00005）を入力してください。";
+    tip.textContent = "動画URLにはYouTubeのURLまたは動画・音声ファイルのID（例　#00005、#Key/曲.mp3）を入力してください。";
     root.querySelector("#importDialog h2")?.after(tip);
     // 認証後のテンプレートにデータ管理とフッターの最新の項目を組み込む。
     const dialogs = document.getElementById("adminDialogs").content;
@@ -193,10 +232,11 @@
     busy(true);
     show(false);
     message.textContent = "";
-    let bytes, markup;
+    let bytes, key, markup;
     try {
       bytes = await derive(password.value);
-      markup = await decrypt(bytes);
+      key = await asKey(bytes);
+      markup = await decrypt(key);
     } catch (err) {
       message.textContent =
         err.name === "OperationError"
@@ -208,10 +248,19 @@
     } finally {
       password.value = "";
     }
-    // パスワードは保存せず、現在のタブにだけ復号鍵を保持する。
-    try {
-      sessionStorage.setItem(sessionName, btoa(String.fromCharCode(...bytes)));
-    } catch {}
+    let remembered = false;
+    if (document.getElementById("rememberAdmin").checked) {
+      try {
+        await savedKey("put", key);
+        persistentLogin = remembered = true;
+        forget();
+      } catch {
+        alert("このブラウザではログイン状態を保存できません。このタブでのみログインします。");
+      }
+    }
+    if (!remembered) {
+      try { sessionStorage.setItem(sessionName, btoa(String.fromCharCode(...bytes))); } catch {}
+    }
     bytes.fill(0);
     await mount(markup);
   };
@@ -223,9 +272,13 @@
     }
     let markup;
     try {
-      const saved = sessionStorage.getItem(sessionName);
-      if (saved) markup = await decrypt(decode(saved));
+      const saved = await savedKey("get").catch(() => null);
+      const temporary = !saved && sessionStorage.getItem(sessionName);
+      persistentLogin = !!saved;
+      if (saved || temporary) markup = await decrypt(saved || await asKey(decode(temporary)));
     } catch {
+      if (persistentLogin) await savedKey("delete").catch(() => {});
+      persistentLogin = false;
       forget();
     }
     if (markup) await mount(markup);

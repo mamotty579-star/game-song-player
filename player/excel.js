@@ -46,7 +46,9 @@ async function readSongSheet(file) {
   // 見出しのある列は空のセルも取り込む。ファイルにない列は更新しない。
   const columns = headers.map((name, index) => [name, index]).filter(([name]) => songColumns.includes(name));
   function fieldsAt(row) {
-    return Object.fromEntries(columns.map(([name, i]) => [name, String(row[i] ?? "").trim()]));
+    const fields = Object.fromEntries(columns.map(([name, i]) => [name, String(row[i] ?? "").trim()]));
+    if (localVideoId(fields.動画URL)) fields.動画URL = localVideoId(fields.動画URL);
+    return fields;
   }
   function dateAt(index, value) {
     const cell =
@@ -82,7 +84,7 @@ if (localMedia.tagsForImport && $("importDialog")) {
   const help = el("details");
   help.append(
     el("summary", "MP3の空欄はタグから自動補完します"),
-    el("p", "表示設定で動画・音声フォルダを選び、動画URLにファイルID（例　#00005）を入力してください。"),
+    el("p", "動画・音声フォルダ設定の「MP3一覧をExcel出力」で入力用の表を作れます。動画URLの例は #Key/曲.mp3 です。従来の #00005 も使えます。"),
     action("MP3タグの割り当て", mediaTools.mapping),
     el(
       "p",

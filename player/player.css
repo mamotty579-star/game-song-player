@@ -1843,3 +1843,5 @@ dialog.mediaTools {
 .lyricSettings .row {
   justify-content: space-between;
 }
+.mp4Settings .row { flex-wrap: wrap; }
+.mp4Item > * { min-width: 0; overflow-wrap: anywhere; }
