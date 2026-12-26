@@ -160,6 +160,35 @@ for (const id of ["lyricist", "composer"]) {
   else $("filterFields").append(label);
   $("sort").add(new Option(fields[id], fields[id]), $("sort").querySelector('[value="shuffle"]'));
 }
+// 再生形式は端末の索引から得る表示専用項目。Excel・曲の保存データには追加しない。
+const formatColumn = "再生形式";
+const audioFormats = new Set(["MP3", "M4A", "FLAC"]);
+const videoFormats = new Set(["MP4", "WebM", "AVI", "MPG", "MPEG", "WMV", "MKV"]);
+function playbackFormat(r) {
+  if (isDemo(r)) return "デモ";
+  const id = localVideoId(r.動画URL);
+  if (!id) return "YouTube";
+  const value = localMedia.format(id);
+  return value === "WEBM" ? "WebM" : value || "未検出";
+}
+function formatMatches(r, filter) {
+  const value = playbackFormat(r);
+  if (filter === "audio") return audioFormats.has(value);
+  if (filter === "video") return videoFormats.has(value);
+  return value === filter;
+}
+const formatFilter = el("select");
+formatFilter.id = "playbackFormat";
+formatFilter.add(new Option("すべて", ""));
+formatFilter.add(new Option("動画のみ（PC）", "video"));
+formatFilter.add(new Option("音声のみ", "audio"));
+formatFilter.add(new Option("YouTubeのみ", "YouTube"));
+const formatLabel = el("label", formatColumn);
+formatLabel.append(formatFilter);
+const kindLabel = $("kind")?.closest("label");
+if (kindLabel) kindLabel.before(formatLabel);
+else $("filterFields").prepend(formatLabel);
+$("sort").add(new Option(formatColumn, formatColumn), $("sort").querySelector('[value="shuffle"]'));
 const inputs = [...$("filterFields").querySelectorAll("input,select")];
 const defaults = Object.fromEntries(inputs.map((i) => [i.id, i.value]));
 let filters = { ...defaults },
@@ -197,6 +226,7 @@ const orders = loadOrders();
 const oldColKey = management ? "columns.admin.v2" : "columns.index.v2";
 const colKey = management ? "columns.admin.v3" : "columns.index.v3";
 const base = [
+  formatColumn,
   "ブランド名",
   "ゲーム名",
   "楽曲区分",
@@ -209,7 +239,7 @@ const base = [
 ];
 const initialCols = {
   order: base.slice(),
-  shown: base.slice(0, 5),
+  shown: base.slice(0, 6),
 };
 function loadColumns() {
   // 旧設定の2番目がライブラリ。表示列と並び順をそのまま全タブで使う。
@@ -220,7 +250,8 @@ function loadColumns() {
   const shown = order.filter((c) => visible.has(c));
   for (const c of base) {
     if (order.includes(c)) continue;
-    order.push(c);
+    if (c === formatColumn) order.unshift(c);
+    else order.push(c);
     if (initialCols.shown.includes(c)) shown.push(c);
   }
   if (config.order.includes(oldBrandColumn) || config.shown.includes(oldBrandColumn))
@@ -275,6 +306,7 @@ function matchSong(criteria, query) {
   const words = searchKana(query).split(/\s+/).filter(Boolean);
   const filters = criteria;
   return (r) => {
+    if (filters.playbackFormat && !formatMatches(r, filters.playbackFormat)) return false;
     const year = Number(String(r.発売日 || "").slice(0, 4));
     if ((filters.from && year < +filters.from) || (filters.until && (!year || year > +filters.until)))
       return false;
@@ -320,6 +352,7 @@ function orderedSongs(rows, id = "all") {
   return rows.sort((r, s) => compareSongs(r, s, col, direction));
 }
 function compareSongs(r, s, col, direction) {
+  if (col === formatColumn) return direction * collator.compare(playbackFormat(r), playbackFormat(s));
   const x = sortValue(r, col),
     y = sortValue(s, col);
   return !x || !y ? Number(!x) - Number(!y) : direction * collator.compare(x, y);
@@ -332,6 +365,7 @@ function names(value, column) {
     .filter(Boolean);
 }
 function relatedValues(r, c) {
+  if (c === formatColumn) return [playbackFormat(r)];
   if (c === "発売日") return [releaseYear(r)].filter(Boolean);
   if (c === "歌手名") return names(singerText(r), c);
   if (c === "関係ブランド" || creditColumns.includes(c)) return names(r[c], c);
@@ -495,6 +529,7 @@ function details(r) {
   const summary = div("meta");
   if (r.発売日) summary.append(el("span", r.発売日));
   for (const c of [
+    formatColumn,
     "楽曲区分",
     "タグ",
     "流通",
@@ -626,7 +661,11 @@ function visibleEntries(list, criteria, query) {
   const match = matchSong(criteria, query);
   if (!list) return orderedSongs(pool(criteria.source).filter(match)).map((song) => ({ song }));
   const allowed = criteria.source === "all" ? null : new Set(pool(criteria.source));
-  return list.entries.filter((e) => e.song && (!allowed || allowed.has(e.song)) && match(e.song));
+  const visible = list.entries.filter((e) => e.song && (!allowed || allowed.has(e.song)) && match(e.song));
+  // 再検索・変換版の切替後も、端末で使用する形式の順を再生順に反映する。
+  if (list.order?.column === formatColumn)
+    visible.sort((a, b) => compareSongs(a.song, b.song, formatColumn, list.order.direction));
+  return visible;
 }
 function render() {
   if (!initialized) return;
@@ -748,6 +787,12 @@ $("sort").onchange = () => {
 };
 $("direction").onclick = () => setOrder($("sort").value, $("direction").dataset.icon === "down" ? -1 : 1);
 function fill(f) {
+  formatFilter.length = 4;
+  const detected = new Set(songs.map(playbackFormat));
+  for (const format of [...videoFormats, ...audioFormats, "未検出", "ID重複", "デモ"]) {
+    if (detected.has(format) || f.playbackFormat === format)
+      formatFilter.add(new Option(format, format));
+  }
   const kind = $("kind");
   const options = new Set([...kind.options].map((o) => o.value));
   for (const value of [...songs.map(category), f.kind]) {
@@ -1106,6 +1151,7 @@ $("stats").onclick = () => {
         ...creditColumns,
         "発売日",
         "年代",
+        formatColumn,
         "楽曲区分",
         "タグ",
         ...extraColumns,

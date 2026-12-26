@@ -127,6 +127,67 @@ const localLyrics = (() => {
       const length = until() - (prefs.outro || 0) - from;
       return length > 0 ? Math.min(1, Math.max(0, (media.currentTime - from) / length)) : 0;
     }
+    // 補正は今回の再生だけ。操作した時刻と位置を基準に、残り時間で最終行まで送る。
+    let anchor = null, drag = null;
+    const clamp = (p) => Math.max(0, Math.min(1, p));
+    function scrollPosition() {
+      if (drag?.moved) return drag.position;
+      const p = progress();
+      if (!anchor) return p;
+      const { time, position } = anchor;
+      if (p === time) return position;
+      if (p < time) return position * p / time;
+      return position + (1 - position) * (p - time) / (1 - time);
+    }
+    const reposition = ib("refresh", "歌詞の位置をリセット", () => {
+      anchor = null;
+      update();
+    });
+    reposition.id = "resetLyricPosition";
+    reposition.hidden = true;
+    if (!cues) {
+      buttons.append(reposition);
+      overlay.title = "ホイール・上下スワイプで歌詞の位置を調整";
+      const distance = () => words.getBoundingClientRect().height - parseFloat(getComputedStyle(words).lineHeight);
+      function resumeAt(position) {
+        anchor = { time: progress(), position: clamp(position) };
+        reposition.hidden = !on;
+        draw();
+      }
+      overlay.addEventListener("wheel", (e) => {
+        if (e.ctrlKey || e.metaKey || !e.deltaY || drag) return;
+        const travel = distance();
+        if (travel < 1) return;
+        e.preventDefault();
+        const scale = e.deltaMode === 1 ? parseFloat(getComputedStyle(words).lineHeight)
+          : e.deltaMode === 2 ? overlay.clientHeight : 1;
+        resumeAt(scrollPosition() + e.deltaY * scale / travel);
+      }, { passive: false, signal });
+      overlay.addEventListener("pointerdown", (e) => {
+        if (!e.isPrimary || e.button !== 0 || drag) return;
+        const travel = distance();
+        if (travel < 1) return;
+        overlay.setPointerCapture(e.pointerId);
+        drag = { id: e.pointerId, y: e.clientY, position: scrollPosition(), travel, moved: false };
+      }, { signal });
+      overlay.addEventListener("pointermove", (e) => {
+        if (drag?.id !== e.pointerId) return;
+        const delta = drag.y - e.clientY;
+        if (!drag.moved && Math.abs(delta) < 3) return;
+        drag.moved = true;
+        drag.position = clamp(drag.position + delta / drag.travel);
+        drag.y = e.clientY;
+        draw();
+      }, { signal });
+      function finish(e) {
+        if (drag?.id !== e.pointerId) return;
+        const { moved, position } = drag;
+        drag = null;
+        if (moved) resumeAt(position);
+      }
+      for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
+        overlay.addEventListener(event, finish, { signal });
+    }
     // 同じ歌詞の表示中は走査しない。巻き戻しや時間補正時は現在位置から再判定する。
     let lastTime = Infinity, nextTime = 0;
     function draw() {
@@ -153,7 +214,7 @@ const localLyrics = (() => {
         overlay.hidden = !words.textContent;
       } else {
         // 文字の折り返しや全画面への切替後も、先頭から最終行の中央まで同じ割合で送る。
-        const p = progress();
+        const p = scrollPosition();
         words.style.transform = "translateY(calc(" + (-100 * p) + "% + " + (p - 0.5) * 1.7 + "em))";
       }
       if (!media.paused && !media.ended) frame = requestAnimationFrame(draw);
@@ -187,6 +248,7 @@ const localLyrics = (() => {
       toggle.setAttribute("aria-pressed", String(on));
       toggle.title = on ? "歌詞を隠す" : "歌詞を表示";
       adjust.hidden = !on;
+      reposition.hidden = !on || !anchor;
       overlay.hidden = !on;
       overlay.style.setProperty("--lyric-scale", read("lyricSize", 100) / 100);
       draw();
@@ -210,6 +272,7 @@ const localLyrics = (() => {
       if (cues) {
         field("表示を遅らせる秒数（負の値で早める）", "delay", prefs.delay || 0, -600, 600, 0.1);
       } else {
+        form.append(el("small", "歌詞を上下にスワイプ、ドラッグ、またはホイールで調整できます。操作後はその位置から自動で進みます。補正は今回の再生中だけ有効です。"));
         if (/\.txt$/i.test(data.name))
           form.append(el("small", "TXTの空行も1行分スクロールします。先頭に空行を入れると歌い出しを遅らせられます。"));
         field("前奏（秒）", "intro", prefs.intro || 0, 0, 3600, 0.1);
@@ -229,6 +292,8 @@ const localLyrics = (() => {
           message.textContent = "前奏と後奏の合計を再生時間より短くしてください。";
           return;
         }
+        if (!cues && (+fields.intro.value !== (prefs.intro || 0) || +fields.outro.value !== (prefs.outro || 0)))
+          anchor = null;
         for (const [name, input] of Object.entries(fields)) {
           if (name === "size") write("lyricSize", +input.value);
           else prefs[name] = +input.value;

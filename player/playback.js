@@ -215,7 +215,7 @@ function shuffleTab() {
 let captionSong, captionLayout;
 function updateCredits(r) {
   const fields = r ? displayedFields(r) : [];
-  const layout = fields.map(([c]) => c).join("|");
+  const layout = JSON.stringify(fields);
   if (captionSong === r && captionLayout === layout) return;
   captionSong = r;
   captionLayout = layout;
@@ -661,6 +661,7 @@ async function init() {
   document.querySelector("main").inert = true;
   if (document.body.hasAttribute("data-admin")) await initAdmin();
   else await loadPublicLibrary();
+  await localMedia.loadFormats();
   document.querySelector("main").inert = false;
   readTabs();
   syncSongs();

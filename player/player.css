@@ -1795,6 +1795,11 @@ dialog.mediaTools {
   padding: 0.15em 0.63em;
 }
 #localLyrics.lyricScroll {
+  pointer-events: auto;
+  touch-action: pan-x pinch-zoom;
+  cursor: grab;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   top: 0;
   bottom: 54px;
   margin: auto;
@@ -1805,6 +1810,8 @@ dialog.mediaTools {
   -webkit-mask-image: linear-gradient(transparent, black 32%, black 68%, transparent);
   mask-image: linear-gradient(transparent, black 32%, black 68%, transparent);
 }
+#localLyrics.lyricScroll:active { cursor: grabbing; }
+#resetLyricPosition { color: var(--accent); }
 #localLyrics.lyricScroll > div {
   position: absolute;
   top: 50%;

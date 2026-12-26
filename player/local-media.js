@@ -32,8 +32,46 @@ const localMedia = (() => {
       db.close();
     }
   }
-  function save({ meta, files, images, originals, lyrics, companions } = {}) {
-    return access("readwrite", (store) => {
+  // 再生と同じ索引・変換版設定から判定。描画や並べ替えのたびにはファイルを開かない。
+  let formats = new Map();
+  let channel;
+  function setFormats(entries) {
+    const converted = read("preferConverted", true);
+    const next = new Map();
+    for (const { id, paths, original } of entries) {
+      if (!id) continue;
+      if (paths.length !== 1) {
+        next.set(id, "ID重複");
+        continue;
+      }
+      const path = original && !converted ? original : paths[0];
+      next.set(id, path.slice(path.lastIndexOf(".") + 1).toUpperCase());
+    }
+    formats = next;
+    if (initialized) render();
+  }
+  async function loadFormats() {
+    try {
+      const entries = await readIndex();
+      setFormats(entries);
+    } catch {
+      // 保存領域を利用できないブラウザでもYouTube曲は表示する。
+    }
+  }
+  try {
+    if ("BroadcastChannel" in window) {
+      channel = new BroadcastChannel("gameSongPlayer.mediaIndex");
+      channel.onmessage = loadFormats;
+    }
+  } catch {
+    // タブ間の通知が使えない環境では、この画面内の再検索だけで更新する。
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key === "gameSongPlayer.preferConverted") loadFormats();
+  });
+  async function save({ meta, files, images, originals, lyrics, companions } = {}) {
+    const entries = [];
+    await access("readwrite", (store) => {
       store.clear();
       if (!meta) return;
       store.put(meta, "");
@@ -59,9 +97,12 @@ const localMedia = (() => {
             row.lyrics = candidates.sort((a, b) => priority(a) - priority(b) || byName(a, b));
           }
         }
+        entries.push(row);
         store.put(row, id);
       }
     });
+    setFormats(entries);
+    channel?.postMessage("changed");
   }
   function readIndex() {
     return access("readonly", (store) => {
@@ -614,7 +655,7 @@ const localMedia = (() => {
     choice.append(prefer, " 元動画と変換版がある場合は変換版を優先する");
     prefer.onchange = () => {
       if (!write("preferConverted", prefer.checked)) prefer.checked = !prefer.checked;
-      run();
+      run(loadFormats);
     };
     d.append(
       folder,
@@ -731,5 +772,5 @@ const localMedia = (() => {
     }
     run();
   }
-  return { source, open, tagsForImport, rescanAfterImport };
+  return { source, open, tagsForImport, rescanAfterImport, loadFormats, format: (id) => formats.get(id) };
 })();
