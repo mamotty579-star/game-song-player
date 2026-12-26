@@ -1845,3 +1845,15 @@ dialog.mediaTools {
 }
 .mp4Settings .row { flex-wrap: wrap; }
 .mp4Item > * { min-width: 0; overflow-wrap: anywhere; }
+.mp4Settings .mediaPreference { display: flex; align-items: center; gap: 6px; }
+.mp3Batch {
+  margin-block: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.mp3Batch strong { margin-right: auto; }
+.mp3Batch small { display: block; color: var(--muted); margin-top: 6px; }
+.mp3Progress { margin-top: 10px; }
+.mp3Progress progress { flex: 1; min-width: 0; accent-color: var(--accent); }
+.mp4Settings [role="status"]:not(:empty) { color: var(--text); font-weight: 600; }

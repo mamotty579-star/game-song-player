@@ -51,6 +51,9 @@ function localVideoId(value) {
   if (path.split("/").some((s) => !s || s.startsWith(".") || /[ .]$/.test(s))) return null;
   return "#" + path;
 }
+function isPathMp3(value) {
+  return /\.mp3$/i.test(localVideoId(value) || "");
+}
 function mediaId(value) {
   return localVideoId(value) || vid(value);
 }
@@ -85,6 +88,25 @@ function checkVideos(rows, reserved = new Set()) {
   }
   return rows;
 }
+// 大きな曲一覧だけ圧縮する。保存は従来通り1キーの置き換えで、失敗しても元の一覧を残す。
+// バックアップ・Chrome連携には展開後の通常の曲データを渡す。
+function encodeSongRows(rows) {
+  const json = JSON.stringify(rows);
+  if (json.length < 512 * 1024) return json;
+  const bytes = songCompression.zlibSync(new TextEncoder().encode(json), { level: 3 });
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 16384)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+  const packed = "z1:" + btoa(binary);
+  return packed.length < json.length ? packed : json;
+}
+function decodeSongRows(raw) {
+  if (!raw?.startsWith("z1:")) return JSON.parse(raw ?? "[]");
+  const binary = atob(raw.slice(3));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(songCompression.unzlibSync(bytes)));
+}
 // 保存済みデータの移行時だけ、重複やURL不明の行を別に保管する。
 function migrateStored(name, raw, rows, reserved = new Set()) {
   const archive = name + ".videoConflicts";
@@ -103,7 +125,7 @@ function migrateStored(name, raw, rows, reserved = new Set()) {
   const conflicts = JSON.parse(previous || "[]")
     .map(migrateBrandColumn)
     .concat(skipped);
-  const next = JSON.stringify(kept);
+  const next = encodeSongRows(kept);
   if (raw !== null && next !== raw) {
     if (localStorage.getItem(name) !== raw) throw Error("別の画面でデータが変更されました。");
     if (skipped.length) localStorage.setItem(archive, JSON.stringify(conflicts));
@@ -133,7 +155,7 @@ function migrateStored(name, raw, rows, reserved = new Set()) {
     );
     if (skipped.length) notify(label + "。「バックアップ・復元」から保存できます。");
   }
-  return kept;
+  return { rows: kept, raw: raw === null ? null : next };
 }
 const lookup = new Map();
 const aliasesByKey = new Map();
@@ -525,9 +547,9 @@ function validatePersonalList(a) {
 function initPersonal() {
   try {
     const raw = localStorage.getItem(personalStorage);
-    const saved = JSON.parse(raw || "[]");
+    const saved = decodeSongRows(raw);
     rememberRefs(saved);
-    personalSongs = migrateStored(personalStorage, raw, saved.map(validatePersonal), publicVideoIds());
+    personalSongs = migrateStored(personalStorage, raw, saved.map(validatePersonal), publicVideoIds()).rows;
   } catch (e) {
     personalBlocked = true;
     personalMessage("個人データ読込失敗：" + e.message + "（元データは保持）");
@@ -537,7 +559,7 @@ function ensurePersonalData() {
   if (personalBlocked || changesBlocked)
     throw Error("個人データを読み込めません。保存設定を確認してください。");
   checkChangesStorage();
-  const saved = validatePersonalList(JSON.parse(localStorage.getItem(personalStorage) || "[]"));
+  const saved = validatePersonalList(decodeSongRows(localStorage.getItem(personalStorage)));
   if (JSON.stringify(saved) !== JSON.stringify(personalSongs))
     throw Error("別の画面で個人曲が更新されました。再読み込みしてください。");
 }
@@ -550,7 +572,7 @@ function personalCommit(a, replacements) {
   try {
     ensurePersonalData();
     checkVideos(a, publicVideoIds());
-    localStorage.setItem(personalStorage, JSON.stringify(a));
+    localStorage.setItem(personalStorage, encodeSongRows(a));
   } catch (e) {
     personalMessage(e.name === "Error" ? e.message : "保存失敗：容量・保存設定を確認してください");
     return false;
@@ -696,7 +718,7 @@ if ($("personalAdd")) $("personalAdd").onclick = () => personalEdit();
 function readBackupState() {
   checkChangesStorage();
   if (personalBlocked) throw Error("個人データを読み込めません");
-  let rows = validatePersonalList(JSON.parse(localStorage.getItem(personalStorage) || "[]")),
+  let rows = validatePersonalList(decodeSongRows(localStorage.getItem(personalStorage))),
     lists = JSON.parse(localStorage.getItem(plStorage) || "[]");
   if (!plValid(lists) || tabsSnapshot === undefined) throw Error("既存タブの形式が不正");
   if (localStorage.getItem(plStorage) !== tabsSnapshot)
@@ -812,7 +834,7 @@ if ($("personalFile"))
       )
         return;
       const writes = [
-        [personalStorage, JSON.stringify(result.rows)],
+        [personalStorage, encodeSongRows(result.rows)],
         [plStorage, JSON.stringify(result.lists)],
       ];
       const json = JSON.stringify([...changes.values()]);

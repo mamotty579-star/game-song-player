@@ -30,29 +30,46 @@ const audioArtwork = (() => {
     return null;
   }
   // ID3v2.2 PIC / ID3v2.3・2.4 APIC。表ジャケット（種類3）を優先。
-  async function* id3Frames(file) {
+  async function* id3Frames(file, textOnly = false) {
     const h = await read(file, 0, 10);
     const version = h[3];
     if (text(h, 0, 3) !== "ID3" || ![2, 3, 4].includes(version)) return;
     const short = version === 2,
       sync = version === 4;
     const unsync = h[5] & 128;
-    let data = await read(file, 10, Math.min(limit, uint(h, 6, 4, 128)));
-    if (unsync && !sync) data = decodeUnsync(data);
+    // 一括登録ではジャケットを読み飛ばす。タグ全体の非同期化解除が必要な旧形式は一括で読む。
+    let end = Math.min(limit, file.size - 10, uint(h, 6, 4, 128));
+    const chunk = textOnly && !(unsync && !sync) ? 32768 : end;
+    let start = 0;
+    let data = await read(file, 10, Math.min(end, chunk));
+    if (unsync && !sync) {
+      data = decodeUnsync(data);
+      end = data.length;
+    }
     let pos = 0;
     if (h[5] & 64) {
       if (short) return;
       pos = sync ? uint(data, 0, 4, 128) : 4 + uint(data, 0);
     }
     const header = short ? 6 : 10;
-    while (pos + header <= data.length && data[pos]) {
-      const id = text(data, pos, short ? 3 : 4);
-      const size = short ? uint(data, pos + 3, 3) : uint(data, pos + 4, 4, sync ? 128 : 256);
-      const flags = short ? 0 : data[pos + 9];
+    while (pos + header <= end) {
+      if (pos + header > start + data.length) {
+        start = pos;
+        data = await read(file, 10 + start, Math.min(chunk, end - start));
+      }
+      const offset = pos - start;
+      if (!data[offset] || offset + header > data.length) break;
+      const id = text(data, offset, short ? 3 : 4);
+      const size = short ? uint(data, offset + 3, 3) : uint(data, offset + 4, 4, sync ? 128 : 256);
+      const flags = short ? 0 : data[offset + 9];
       pos += header;
-      if (!size || pos + size > data.length) break;
-      let frame = data.subarray(pos, pos + size);
+      if (!size || pos + size > end) break;
+      const from = pos;
       pos += size;
+      if (textOnly && (size > 16384 || !(id.startsWith("T") || id === "COMM" || id === "COM"))) continue;
+      let frame = pos <= start + data.length
+        ? data.subarray(from - start, pos - start)
+        : await read(file, 10 + from, size);
       if (flags & (sync ? 12 : 192)) continue; // 圧縮・暗号化フレーム
       if (sync && (unsync || flags & 2)) frame = decodeUnsync(frame);
       if (flags & (sync ? 64 : 32)) frame = frame.subarray(1);
@@ -174,7 +191,7 @@ const audioArtwork = (() => {
     function add(name, value) {
       if (value && value.length <= 4096 && !tags.has(name)) tags.set(name, value);
     }
-    for await (const { id, frame } of id3Frames(file)) {
+    for await (const { id, frame } of id3Frames(file, true)) {
       const code = shortFrames[id] || id;
       if (!/^T[A-Z0-9]{3}$|^COMM$/.test(code) || frame.length < 2 || frame.length > 16384 || frame[0] > 3)
         continue;

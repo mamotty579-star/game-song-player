@@ -2,10 +2,13 @@ const storage = "erogeSongAdmin.v1";
 const isOfficial = (r) => !localVideoId(r.動画URL) && String(r.公式区分 ?? "").trim() === "公式";
 let storageBlocked = false;
 let lastSaved = null;
+function missingSongInfo(row) {
+  return !norm(row.曲名) || (!norm(row.ゲーム名) && !isPathMp3(row.動画URL));
+}
 function auditDraft(rows) {
   if (
     !Array.isArray(rows) ||
-    rows.some((r) => !r || typeof r !== "object" || Array.isArray(r) || !r.ゲーム名 || !r.曲名)
+    rows.some((r) => !r || typeof r !== "object" || Array.isArray(r) || missingSongInfo(r))
   )
     throw Error("楽曲データの形式が正しくありません");
   return normalizeRows(rows);
@@ -29,11 +32,10 @@ function statusMessage(message, warning = false) {
 async function initAdmin() {
   try {
     lastSaved = localStorage.getItem(storage);
-    const raw = JSON.parse(lastSaved ?? "[]");
+    const raw = decodeSongRows(lastSaved);
     const rows = auditDraft(raw);
     rememberRefs(raw);
-    songs = migrateStored(storage, lastSaved, rows);
-    if (lastSaved !== null) lastSaved = JSON.stringify(songs);
+    ({ rows: songs, raw: lastSaved } = migrateStored(storage, lastSaved, rows));
     if (
       songs.length ||
       raw.length ||
@@ -66,7 +68,7 @@ async function initAdmin() {
 function applyDraft(rows, message, replacements, reviewState) {
   if (storageBlocked) throw Error("下書きを保存できません。ブラウザの保存設定を確認してください");
   checkVideos(rows);
-  const data = JSON.stringify(rows);
+  const data = encodeSongRows(rows);
   if (localStorage.getItem(storage) !== lastSaved)
     throw Error("別の画面で下書きが更新されました。再読み込みしてください。");
   try {
@@ -234,7 +236,8 @@ function edit(r = null) {
     input.name = name;
     if (name === "公式区分") input.setAttribute("list", "officialOptions");
     if (name === "動画URL") label.className = "full";
-    if (["曲名", "ゲーム名", "動画URL"].includes(name)) {
+    if (name === "ゲーム名") label.append(el("small", "相対パスのMP3は任意"));
+    if (["曲名", "動画URL"].includes(name)) {
       input.required = true;
       label.append(el("small", "必須"));
     }
@@ -273,7 +276,7 @@ $("editform").onsubmit = (e) => {
       ...editing,
       ...Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim()])),
     };
-    if (!r.ゲーム名 || !r.曲名) throw Error("ゲーム名・曲名を入力してください");
+    if (missingSongInfo(r)) throw Error(!norm(r.曲名) ? "曲名を入力してください" : "ゲーム名を入力してください");
     if (!key(r))
       throw Error("YouTubeの動画URLまたは動画・音声ファイルのID（例　#00005、#Key/曲.mp3）を確認してください");
     const duplicate = songs.find((x) => x !== editing && key(x) === key(r));
@@ -341,7 +344,7 @@ $("import").onclick = async () => {
       }
       mp3.fill(r, old);
       const merged = { ...old, ...r };
-      if (!merged["ゲーム名"] || !merged["曲名"])
+      if (missingSongInfo(merged))
         throw Error(
           `${firstRow + j}行目：曲名とゲーム名が必要です。` +
             (localVideoId(r.動画URL)
@@ -443,8 +446,7 @@ $("adminFile").onchange = async () => {
       rows.some(
         (r) =>
           songColumns.some((field) => r[field] != null && !["string", "number"].includes(typeof r[field])) ||
-          !norm(r.曲名) ||
-          !norm(r.ゲーム名),
+          missingSongInfo(r),
       )
     )
       throw Error("楽曲データの形式が正しくありません。");
