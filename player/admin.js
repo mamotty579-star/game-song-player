@@ -316,21 +316,19 @@ $("import").onclick = async () => {
     $("import").setAttribute("aria-busy", "true");
     const mp3 = await prepareMp3Import(sheet, songs, active);
     if (!active()) return;
-    const { rows: a, fieldsAt, dateAt, skipRow, playHeader, firstRow } = sheet;
-    let draft = songs.map((r) => ({ ...r })),
-      added = 0,
+    const { rows: a, fieldsAt, dateAt, firstRow } = sheet;
+    const draft = songs.map((r) => ({ ...r }));
+    let added = 0,
       updated = 0,
       skipped = 0;
     const byVideo = new Map(draft.map((r) => [key(r), r]));
-    const excluded = new Set();
     let localVideoChanged = false;
     for (const [j, row] of a.entries()) {
       if (!row.some((x) => String(x ?? "").trim())) continue;
       const r = fieldsAt(row);
       const id = key(r);
       const old = byVideo.get(id);
-      if (skipRow(row) || !r.動画URL) {
-        if (old && skipRow(row)) excluded.add(id);
+      if (!r.動画URL) {
         skipped++;
         continue;
       }
@@ -361,23 +359,10 @@ $("import").onclick = async () => {
       }
       if (localVideoId(r.動画URL)) localVideoChanged = true;
     }
-    const deleted = excluded.size;
-    draft = draft.filter((r) => !excluded.has(key(r)));
-    if (
-      deleted &&
-      !confirm(
-        "「" +
-          playHeader +
-          "」列に値があるため、一致する下書き " +
-          deleted +
-          " 曲を削除します。続行しますか？\nキャンセルすると、今回の取り込み全体を中止します。",
-      )
-    )
-      return;
     if (!(await officialReview.changes(songs, draft))) return;
     applyDraft(
       draft,
-      "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + " ／ 削除 " + deleted + mp3.summary,
+      "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + mp3.summary,
     );
     $("importDialog").close();
     resetLibrary();

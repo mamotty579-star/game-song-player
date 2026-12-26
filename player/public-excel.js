@@ -37,7 +37,7 @@ $("export").onclick = async () => {
   }
 };
 
-function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow }, mp3) {
+function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }, mp3) {
   const personal = new Map(personalSongs.map((r) => [key(r), r]));
   const protectedKeys = publicVideoIds();
   const added = [],
@@ -47,7 +47,7 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, skipRow, firstRow
   for (const [index, row] of rows.entries()) {
     if (!row.some((x) => String(x).trim())) continue;
     const fields = fieldsAt(row);
-    if (skipRow(row) || String(row[origin] ?? "").trim() === "公開曲" || fields.動画URL === "") {
+    if (String(row[origin] ?? "").trim() === "公開曲" || fields.動画URL === "") {
       skipped++;
       continue;
     }

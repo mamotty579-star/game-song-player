@@ -189,7 +189,6 @@
     <dialog id="importDialog">
       <h2>Excel入力</h2>
       <p>このブラウザの個人追加曲に保存します。公開曲と管理画面の下書きは変わりません。</p>
-      <p>「再生」列が空欄の行だけを取り込みます。値がある行は既存曲を残して読み飛ばします。</p>
       <p>YouTubeの動画またはファイルIDが一致する個人曲は、空欄も含めて上書きします。ファイルにない列の値は変わりません。</p>
       <label>Excel・CSVファイル<input type="file" id="file" accept=".xlsx,.xls,.csv" /></label>
       <details>
@@ -200,7 +199,6 @@
         <p>
           動画URLにはYouTubeのURLまたは動画・音声ファイルのID（例　#00005）を入力してください。短縮URLも同じ動画として照合します。ファイル内で動画または音声が重複すると取り込みを中止します。
         </p>
-        <p>「再生」列がない場合は旧「公開」列を同じ条件で扱います。どちらもなければ全行を対象にします。</p>
         <p>公開曲と動画が同じ行、登録元が「公開曲」の行、動画URLが空欄の行は読み飛ばします。</p>
       </details>
       <div id="importPreview" role="status"></div>
@@ -256,8 +254,8 @@
     <script src="audio-artwork.js?v=50"></script>
     <script src="media-tools.js?v=51"></script>
     <script src="library.js?v=52"></script>
-    <script src="excel.js?v=49"></script>
-    <script src="public-excel.js?v=46"></script>
+    <script src="excel.js?v=53"></script>
+    <script src="public-excel.js?v=53"></script>
     <script src="tabs.js?v=33"></script>
     <script src="positions.js?v=26"></script>
     <script src="lyrics.js?v=52"></script>

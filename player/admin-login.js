@@ -19,9 +19,9 @@
     "audio-artwork.js?v=50",
     "media-tools.js?v=51",
     "library.js?v=52",
-    "excel.js?v=49",
+    "excel.js?v=53",
     "admin-review.js?v=49",
-    "admin.js?v=50",
+    "admin.js?v=53",
     "tabs.js?v=33",
     "positions.js?v=26",
     "lyrics.js?v=52",
@@ -155,7 +155,7 @@
       if (!node.textContent.includes("曲ID")) continue;
       node.textContent =
         node.tagName === "LI"
-          ? "「再生」列に値がある登録済みの曲は、確認後に下書きから削除します。"
+          ? "入力ファイルに含まれていない曲は下書きに残ります。"
           : "「動画URL」列のURLまたはファイルIDで照合し、一致する曲は更新します。URLの空欄は読み飛ばし、ファイル内に重複があると取り込みを中止します。";
     }
     for (const note of root.querySelectorAll("#auditDialog p")) {

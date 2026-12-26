@@ -32,14 +32,7 @@ async function readSongSheet(file) {
     const name = currentColumn(String(value).trim());
     return Object.hasOwn(aliases, name) ? aliases[name] : name;
   });
-  // 新しい見出しを優先する。旧ファイルだけ「公開」を「再生」として扱う。
-  const playHeader = headers.includes("再生") ? "再生" : "公開";
-  if (playHeader === "公開") {
-    headers.forEach((name, i) => {
-      if (name === "公開") headers[i] = "再生";
-    });
-  }
-  for (const name of [...songColumns, "再生", "登録元"]) {
+  for (const name of [...songColumns, "登録元"]) {
     if (headers.indexOf(name) !== headers.lastIndexOf(name))
       throw Error(`「${name}」の列が重複しています。`);
   }
@@ -58,8 +51,6 @@ async function readSongSheet(file) {
       !!workbook.Workbook?.WBProps?.date1904,
     );
   }
-  const playColumn = headers.indexOf("再生");
-  const skipRow = (row) => playColumn >= 0 && String(row[playColumn] ?? "").trim() !== "";
   if (!headers.includes("動画URL")) throw Error("「動画URL」の見出しが必要です。");
   const firstRow = first.r + 2;
   const seen = new Map();
@@ -77,7 +68,7 @@ async function readSongSheet(file) {
       );
     seen.set(id, firstRow + index);
   }
-  return { headers, rows, fieldsAt, dateAt, skipRow, playHeader, firstRow };
+  return { headers, rows, fieldsAt, dateAt, firstRow };
 }
 
 if (localMedia.tagsForImport && $("importDialog")) {
@@ -102,7 +93,7 @@ async function prepareMp3Import(sheet, existing, active) {
   const known = new Set(existing.map(key));
   const origin = sheet.headers.indexOf("登録元");
   for (const row of sheet.rows) {
-    if (sheet.skipRow(row) || (!management && String(row[origin] ?? "").trim() === "公開曲")) continue;
+    if (!management && String(row[origin] ?? "").trim() === "公開曲") continue;
     const fields = sheet.fieldsAt(row);
     const id = localVideoId(fields.動画URL);
     if (!id) continue;
@@ -136,14 +127,13 @@ async function prepareMp3Import(sheet, existing, active) {
   };
 }
 
-// 「再生」は入力時の判定専用。出力時は空欄にして、同じファイルを再入力できるようにする。
 function writeSongSheet(songs, filename) {
-  const headers = [...songColumns.filter((c) => !videoColumns.includes(c)), "再生", ...videoColumns];
+  const headers = [...songColumns];
   if (!management) headers.push("登録元");
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     headers,
-    ...songs.map((song) => headers.map((column) => (column === "再生" ? "" : (song[column] ?? "")))),
+    ...songs.map((song) => headers.map((column) => song[column] ?? "")),
   ]);
   const widths = {
     曲名: 34,
