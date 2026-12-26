@@ -50,11 +50,15 @@ const localLyrics = (() => {
     return cues;
   }
   function parse(name, raw, embedded) {
-    const text = raw?.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() || "";
+    const normalized = raw?.replace(/\r\n?/g, "\n").replace(/\0/g, "") || "";
+    const text = normalized.trim();
     const web = /\.vtt$/i.test(name) || /^WEBVTT(\s|$)/.test(text);
     const cues = embedded || (web ? vtt(text) : lrc(text));
     if (!cues.some((c) => c.text)) {
-      if (text && !web && !/\.lrc$/i.test(name)) return { name, text };
+      if (text && !web && !/\.lrc$/i.test(name)) {
+        // TXTは先頭・途中の空行もスクロールに含める。末尾の改行1つは行の終端。
+        return { name, text: /\.txt$/i.test(name) ? normalized.replace(/\n$/, "") : text };
+      }
       return;
     }
     cues.sort((a, b) => a.start - b.start);
@@ -100,7 +104,8 @@ const localLyrics = (() => {
       return;
     }
     const { cues, text } = data;
-    const words = el("div", text);
+    // pre-wrap で最後の空行にも高さを持たせる。字幕用の元データは変更しない。
+    const words = el("div", text?.endsWith("\n") ? text + "\u200b" : text);
     const overlay = div(cues ? "lyricCues" : "lyricScroll", words);
     overlay.id = "localLyrics";
     media.after(overlay);
@@ -205,6 +210,8 @@ const localLyrics = (() => {
       if (cues) {
         field("表示を遅らせる秒数（負の値で早める）", "delay", prefs.delay || 0, -600, 600, 0.1);
       } else {
+        if (/\.txt$/i.test(data.name))
+          form.append(el("small", "TXTの空行も1行分スクロールします。先頭に空行を入れると歌い出しを遅らせられます。"));
         field("前奏（秒）", "intro", prefs.intro || 0, 0, 3600, 0.1);
         field("後奏（秒）", "outro", prefs.outro || 0, 0, 3600, 0.1);
       }

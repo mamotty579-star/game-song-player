@@ -295,8 +295,7 @@ const localMedia = (() => {
     return stem.replace(/^#\d+-/, "").trim() || stem || path;
   }
   // 保存済みの索引だけを使う。同一フォルダを曲ごとに開き直さない。
-  async function importMp3(root, items, active, progress) {
-    const mapping = mediaTools.currentMapping();
+  async function readMp3Batch(root, items, mapping, active, progress, transform) {
     const folders = new Map([["", Promise.resolve(root)]]);
     async function directory(path) {
       if (!folders.has(path)) {
@@ -306,13 +305,13 @@ const localMedia = (() => {
       }
       return folders.get(path);
     }
-    const added = new Array(items.length);
-    let cursor = 0, done = 0, fallback = 0, failed = 0, firstError = "";
+    const results = new Array(items.length);
+    let cursor = 0, done = 0, failed = 0, firstError = "";
     // 読み込みは最大4件。結果は完了順にせず、検索結果の順に並べる。
     async function worker() {
       while (active() && cursor < items.length) {
         const index = cursor++;
-        const { id, path } = items[index];
+        const { path } = items[index];
         const slash = path.lastIndexOf("/");
         try {
           const dir = await directory(slash < 0 ? "" : path.slice(0, slash));
@@ -320,11 +319,7 @@ const localMedia = (() => {
           const file = await handle.getFile();
           if (!active()) return;
           const tags = await audioArtwork.mp3Tags(file, mapping);
-          if (!tags.曲名?.trim()) {
-            tags.曲名 = titleFromPath(path);
-            fallback++;
-          }
-          added[index] = validatePersonal({ ...tags, 動画URL: id });
+          results[index] = transform(items[index], tags);
         } catch (e) {
           failed++;
           const reason = {
@@ -339,7 +334,141 @@ const localMedia = (() => {
       }
     }
     await Promise.all(Array.from({ length: Math.min(items.length, 4) }, worker));
-    return { additions: added.filter(Boolean), fallback, failed, firstError };
+    return { results: results.filter(Boolean), failed, firstError };
+  }
+  async function importMp3(root, items, active, progress) {
+    let fallback = 0;
+    const { results, failed, firstError } = await readMp3Batch(
+      root, items, mediaTools.currentMapping(), active, progress, ({ id, path }, tags) => {
+        if (!tags.曲名?.trim()) {
+          tags.曲名 = titleFromPath(path);
+          fallback++;
+        }
+        return validatePersonal({ ...tags, 動画URL: id });
+      },
+    );
+    return { additions: results, fallback, failed, firstError };
+  }
+  function tagUpdate(items, meta, authorize, refresh) {
+    const library = songs;
+    const mapping = mediaTools.currentMapping();
+    const d = modal("登録済みMP3のタグ情報を更新");
+    d.className = "tagUpdate";
+    d.append(el("p", "対象 " + items.length + "曲　" +
+      (management ? "管理画面の下書き" : "このブラウザの個人追加曲") +
+      "を更新します。タグのない項目とMP3ファイル自体は変更しません。"));
+    if (!Object.keys(mapping).length) {
+      d.append(el("p", "表示設定の「MP3タグの割り当て」で項目を選択してください。"));
+      return;
+    }
+    const mode = el("select");
+    mode.setAttribute("aria-label", "更新方法");
+    mode.add(new Option("空欄だけ補完", "empty"));
+    mode.add(new Option("指定した項目だけ上書き", "selected"));
+    mode.add(new Option("割り当て済みの全項目を上書き", "all"));
+    const fields = div("tagFields");
+    const boxes = new Map();
+    for (const [name, code] of Object.entries(mapping)) {
+      const label = el("label");
+      const input = el("input");
+      input.type = "checkbox";
+      input.value = name;
+      input.checked = name === "楽曲区分";
+      label.append(input, el("span", name), el("small", code));
+      fields.append(label);
+      boxes.set(name, input);
+    }
+    let changes, busy = false;
+    const note = el("p");
+    note.setAttribute("role", "status");
+    const examples = div("tagPreview");
+    const meter = el("progress");
+    meter.max = items.length;
+    meter.setAttribute("aria-label", "タグの確認進捗");
+    const cancel = btn("キャンセル", () => d.close());
+    const confirm = btn("変更を確認", () => perform());
+    confirm.className = "primary";
+    d.append(mode, fields, meter, note, examples, div("row", cancel, confirm));
+    function draw() {
+      const selected = mode.value === "selected";
+      fields.hidden = !selected;
+      mode.disabled = busy;
+      for (const box of boxes.values()) box.disabled = busy;
+      meter.hidden = !busy;
+      cancel.textContent = busy ? "中止" : "キャンセル";
+      confirm.disabled = busy || (selected && ![...boxes.values()].some((b) => b.checked));
+      confirm.textContent = changes ? changes.size + "曲の更新を確定" : "変更を確認";
+    }
+    function reset() {
+      changes = null;
+      note.textContent = "";
+      examples.replaceChildren();
+      draw();
+    }
+    mode.onchange = fields.onchange = reset;
+    reset();
+    async function perform() {
+      if (busy) return;
+      busy = true;
+      meter.value = 0;
+      draw();
+      try {
+        if (!changes) await authorize();
+        await withIndexLock(async () => {
+          const current = await savedFolder();
+          if (!d.open) return;
+          if (!current || current.scanned !== meta.scanned || library !== songs)
+            throw Error("フォルダかライブラリが変更されました。設定を開き直してください。");
+          if (changes) {
+            const message = "MP3のタグ情報を更新しました（" + changes.size + "曲）";
+            const updated = (management ? songs : personalSongs).map((r) => changes.get(r) || r);
+            if (management) applyDraft(updated, message);
+            else if (!personalCommit(updated))
+              throw Error($("personalStatus")?.textContent || "個人曲を保存できません。空き容量を確認してください。");
+            d.close();
+            refresh(message);
+            return;
+          }
+          const use = Object.fromEntries(Object.entries(mapping).filter(
+            ([name]) => mode.value !== "selected" || boxes.get(name).checked,
+          ));
+          const update = (n) => {
+            note.textContent = "タグを確認中　" + n + " / " + items.length + "曲";
+            meter.value = n;
+          };
+          examples.replaceChildren();
+          update(0);
+          const { results, failed, firstError } = await readMp3Batch(
+            current.root, items, use, () => d.open, update, ({ song }, tags) => {
+              const diff = Object.entries(tags).filter(([name, value]) => {
+                const before = String(song[name] ?? "");
+                return value.trim() && value !== before && (mode.value !== "empty" || !before.trim());
+              });
+              if (diff.length) return { song, diff };
+            },
+          );
+          if (!d.open) return;
+          if (results.length) {
+            changes = new Map(results.map(({ song, diff }) => [song, { ...song, ...Object.fromEntries(diff) }]));
+            examples.append(el("strong", "変更内容" + (results.length > 5 ? "（先頭5曲）" : "")));
+            for (const { song, diff } of results.slice(0, 5)) {
+              const line = div("", el("b", song.曲名));
+              for (const [name, value] of diff)
+                line.append(el("div", name + "　" + (song[name] || "空欄") + " → " + value));
+              examples.append(line);
+            }
+          }
+          note.textContent = "更新予定 " + results.length + "曲　変更なし " +
+            (items.length - results.length - failed) + "曲" +
+            (failed ? "　読込失敗 " + failed + "曲　" + firstError : "");
+        });
+      } catch (error) {
+        note.textContent = error.message;
+      } finally {
+        busy = false;
+        draw();
+      }
+    }
   }
   async function exportMp3(rows, status, dialog) {
     if (!management) await loadExcel();
@@ -407,7 +536,10 @@ const localMedia = (() => {
       await authorize();
       await withIndexLock(() => exportMp3(rows, status, d));
     }));
-    let pending = [], cancelled = false;
+    let pending = [], registered = [], cancelled = false;
+    const updateTags = btn("登録済みMP3のタグ情報を更新", () =>
+      tagUpdate(registered, meta, authorize, (message) => run(() => message)));
+    updateTags.id = "updateMp3Tags";
     const meter = el("progress");
     meter.setAttribute("aria-label", "MP3の登録進捗");
     const cancel = btn("中止", () => {
@@ -490,6 +622,7 @@ const localMedia = (() => {
       choice,
       summary,
       batch,
+      updateTags,
       status,
       results,
       list,
@@ -549,6 +682,9 @@ const localMedia = (() => {
       );
       rows = info.rows;
       pending = rows.filter((r) => r.state === "未登録" && mp3(r.path) && r.id === "#" + r.path);
+      const editable = new Set(management ? songs : personalSongs);
+      registered = rows.filter((r) => r.state === "一致" && mp3(r.path) && editable.has(r.song));
+      updateTags.hidden = !registered.length;
       batch.hidden = !pending.length;
       quantity.textContent = "未登録のMP3　" + pending.length + "曲";
       search.hidden = forget.hidden = !meta;
@@ -574,7 +710,7 @@ const localMedia = (() => {
       showRows();
     }
     async function run(job) {
-      const buttons = [pick, allow, search, forget, download, mp3Sheet, add, prefer];
+      const buttons = [pick, allow, search, forget, download, mp3Sheet, add, updateTags, prefer];
       for (const b of buttons) b.disabled = true;
       status.textContent = "";
       try {

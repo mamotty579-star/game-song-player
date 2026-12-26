@@ -1857,3 +1857,33 @@ dialog.mediaTools {
 .mp3Progress { margin-top: 10px; }
 .mp3Progress progress { flex: 1; min-width: 0; accent-color: var(--accent); }
 .mp4Settings [role="status"]:not(:empty) { color: var(--text); font-weight: 600; }
+#updateMp3Tags {
+  border: 1px solid var(--line);
+  color: var(--accent);
+  background: var(--soft);
+  margin-top: 6px;
+}
+dialog.tagUpdate { width: min(580px, 94vw); overflow-wrap: anywhere; }
+.tagUpdate > select, .tagUpdate > progress { width: 100%; margin: 8px 0; accent-color: var(--accent); }
+.tagUpdate .tagFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px,100%),1fr));
+  gap: 6px;
+  margin-block: 6px;
+}
+.tagUpdate .tagFields label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 8px;
+  background: var(--bg);
+}
+.tagUpdate .tagFields label:has(:checked) { background: var(--soft); }
+.tagUpdate .tagFields input { width: auto; accent-color: var(--button); }
+.tagUpdate .tagFields small { color: var(--muted); margin-left: auto; max-width: 45%; }
+.tagUpdate .tagPreview { max-height: 24dvh; overflow: auto; }
+.tagUpdate .tagPreview > div { padding: 9px 0; border-top: 1px solid var(--line); }
+.tagUpdate .tagPreview > strong { display: block; margin-bottom: 8px; }
+.tagUpdate .row { justify-content: flex-end; gap: 8px; margin: 14px 0 0; }
