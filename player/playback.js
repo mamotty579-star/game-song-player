@@ -240,7 +240,7 @@ function updateDeck() {
   $("repeat").title = ["リピート オフ", "全曲リピート", "1曲リピート"][repeat];
   $("repeat").setAttribute("aria-label", $("repeat").title);
 }
-function stop() {
+function stop(switching = false) {
   ++attempt;
   active = false;
   playing = false;
@@ -250,7 +250,7 @@ function stop() {
     audio.removeAttribute("src");
     audio.load();
   }
-  releaseLocalVideo();
+  releaseLocalVideo(switching);
   if (ready) player.stopVideo();
 }
 function single(r) {
@@ -317,13 +317,86 @@ function paused() {
   render();
 }
 let localVideo = null;
-function releaseLocalVideo() {
+// 音声ファイルの切り替えだけを滑らかにする。動画やYouTubeは接続しない。
+let fadeContext;
+const audioFades = new WeakMap();
+function prepareFade(media) {
+  let gain, input, timer;
+  try {
+    fadeContext ??= new AudioContext();
+    if (fadeContext.state !== "running") void fadeContext.resume().catch(() => {});
+    if (fadeContext.state === "running") {
+      const node = fadeContext.createGain();
+      node.gain.value = 0;
+      node.connect(fadeContext.destination);
+      input = fadeContext.createMediaElementSource(media);
+      input.connect(node);
+      gain = node;
+    }
+  } catch {
+    // Web Audio が使えない場合は要素の音量で調整する。
+  }
+  if (!gain) media.volume = 0;
+  function ramp(target, ms) {
+    if (gain) {
+      const now = fadeContext.currentTime;
+      const param = gain.gain;
+      const value = param.value;
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(value, now);
+      const end = now + ms / 1000;
+      param.linearRampToValueAtTime(target, end);
+      return end;
+    }
+    clearInterval(timer);
+    const start = performance.now();
+    const from = media.volume;
+    timer = setInterval(() => {
+      const fraction = Math.min(1, (performance.now() - start) / ms);
+      media.volume = from + (target - from) * fraction;
+      if (fraction === 1) clearInterval(timer);
+    }, 5);
+  }
+  media.addEventListener("playing", () => {
+    if (media === localVideo) ramp(1, 30);
+  }, { once: true });
+  audioFades.set(media, {
+    ramp,
+    close() {
+      clearInterval(timer);
+      input?.disconnect();
+      gain?.disconnect();
+      audioFades.delete(media);
+    },
+  });
+}
+function releaseLocalVideo(switching = false) {
   if (!localVideo) return;
   const media = localVideo;
   localVideo = null;
   localLyrics.clear();
   $("audioArtwork")?.remove();
+  const fade = audioFades.get(media);
+  if (switching && fade && !media.paused && !media.ended && media.readyState >= 2) {
+    // 音量がゼロになるまで旧要素を残す。連打時もこの曲だけを破棄する。
+    media.hidden = true;
+    media.removeAttribute("id");
+    const end = fade.ramp(0, 50);
+    const deadline = performance.now() + 250;
+    // 負荷が高いと音声の時計が遅れる。出力がゼロになるまで数フレームの余裕を持たせる。
+    setTimeout(function finish() {
+      if (end && fadeContext.state === "running" && fadeContext.currentTime < end + 0.006 &&
+          performance.now() < deadline) {
+        setTimeout(finish, 10);
+        return;
+      }
+      disposeLocal(media);
+    }, 60);
+  } else disposeLocal(media);
+}
+function disposeLocal(media) {
   media.pause();
+  audioFades.get(media)?.close();
   URL.revokeObjectURL(media.src);
   media.removeAttribute("src");
   media.load();
@@ -343,6 +416,7 @@ async function playLocal(id, pos, start, token) {
   localVideo = media;
   media.id = source.audioOnly ? "localAudio" : "localVideo";
   media.controls = media.playsInline = true;
+  if (source.audioOnly) prepareFade(media);
   media.onloadedmetadata = () => {
     if (media !== localVideo) return;
     if (start >= media.duration) return fail("開始秒がファイルの長さ以上です");
@@ -438,7 +512,7 @@ function followPlayingRow(token, wasVisible) {
   if (bottom > innerHeight) window.scrollBy(0, Math.ceil(Math.min(bottom - innerHeight, rect.top)));
 }
 async function play(r, entry, followRow = true) {
-  stop();
+  stop(true);
   const token = attempt;
   const demo = isDemo(r),
     start = seconds(r.開始秒) ?? 0,

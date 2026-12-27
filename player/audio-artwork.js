@@ -323,7 +323,7 @@ const audioArtwork = (() => {
         url = URL.createObjectURL(blob);
         img.src = url;
         await img.decode();
-        if (player.isConnected) player.before(img);
+        if (player.isConnected && !player.hidden) player.before(img);
         return;
       } catch {
         // 読める画像がないときはプレイヤーの無地の背景を残す。

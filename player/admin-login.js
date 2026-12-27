@@ -16,7 +16,7 @@
     "vendor/fflate-0.8.2.min.js",
     "library-data.js?v=50",
     "local-media.js?v=56",
-    "audio-artwork.js?v=57",
+    "audio-artwork.js?v=58",
     "media-tools.js?v=51",
     "library.js?v=57",
     "excel.js?v=53",
@@ -25,7 +25,7 @@
     "tabs.js?v=33",
     "positions.js?v=26",
     "lyrics.js?v=52",
-    "playback.js?v=52",
+    "playback.js?v=58",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
