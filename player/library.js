@@ -226,12 +226,12 @@ const orders = loadOrders();
 const oldColKey = management ? "columns.admin.v2" : "columns.index.v2";
 const colKey = management ? "columns.admin.v3" : "columns.index.v3";
 const base = [
-  formatColumn,
   "ブランド名",
   "ゲーム名",
   "楽曲区分",
   "歌手名",
   "発売日",
+  formatColumn,
   "タグ",
   ...creditColumns,
   ...extraColumns,
@@ -250,7 +250,7 @@ function loadColumns() {
   const shown = order.filter((c) => visible.has(c));
   for (const c of base) {
     if (order.includes(c)) continue;
-    if (c === formatColumn) order.unshift(c);
+    if (c === formatColumn) order.splice(order.indexOf("発売日") + 1, 0, c);
     else order.push(c);
     if (initialCols.shown.includes(c)) shown.push(c);
   }

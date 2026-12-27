@@ -459,7 +459,7 @@ const libraryPictures = (() => {
     }
   }
   function reset() {
-    enabled = read(preference, false);
+    enabled = read(preference, true);
     clearTimeout(timer);
     timer = null;
     observer?.disconnect();
@@ -492,7 +492,7 @@ const libraryPictures = (() => {
     const input = el("input");
     input.type = "checkbox";
     input.id = "libraryPictures";
-    input.checked = read(preference, false);
+    input.checked = read(preference, true);
     input.onchange = () => {
       if (!write(preference, input.checked)) input.checked = !input.checked;
       render();
