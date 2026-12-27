@@ -273,7 +273,7 @@ const audioArtwork = (() => {
     }
     return first;
   }
-  // M4A の moov / udta / meta / ilst / covr / data。大きな mdat は読み飛ばす。
+  // MP4・M4A の moov / udta / meta / ilst / covr / data。大きな mdat は読み飛ばす。
   async function m4a(file) {
     const children = {
       root: ["moov", "meta"],
@@ -332,7 +332,7 @@ const audioArtwork = (() => {
       }
     }
   }
-  return { show, mp3, mp3Tags, mp3Lyrics, readTags };
+  return { show, mp4: m4a, mp3, mp3Tags, mp3Lyrics, readTags };
 })();
 
 // ライブラリの縮小画像。表示中の行だけを対象とし、元画像は保持しない。
@@ -394,15 +394,29 @@ const libraryPictures = (() => {
   }
   const needed = (id) => [...visible.values()].includes(id);
   async function load(id) {
-    const mp3 = id.startsWith("#");
-    const file = mp3 ? (await localMedia.source(id)).file : null;
+    const source = id.startsWith("#") ? await localMedia.source(id) : null;
+    const file = source?.file;
+    const video = file && /\.mp4$/i.test(file.name);
     if (!needed(id)) return;
-    const version = file ? JSON.stringify([file.name, file.size, file.lastModified]) : "yt";
+    const version = file ? JSON.stringify([file.name, file.size, file.lastModified,
+      ...(video ? [source.imageRevision, source.images] : [])]) : "yt";
     const old = memory.get(id) || await cache(id);
     if (old?.version === version && Date.now() - old.time < week) return remember(id, old);
     if (!needed(id)) return;
     let src;
-    if (file) {
+    if (video) {
+      src = await shrink(await audioArtwork.mp4(file)).catch(() => "");
+      for (const name of source.images) {
+        if (src || !needed(id)) break;
+        try {
+          const blob = source.cover ? await source.cover(name) : await (await source.dir.getFileHandle(name)).getFile();
+          src = await shrink(blob);
+        } catch {
+          // 壊れた画像は飛ばし、次の同一IDの画像を試す。
+        }
+      }
+      if (!needed(id) || (!src && source.images.length)) return;
+    } else if (file) {
       src = await shrink(await audioArtwork.mp3(file));
     } else {
       const url = "https://i.ytimg.com/vi/" + id + "/default.jpg";
@@ -431,7 +445,7 @@ const libraryPictures = (() => {
     image.referrerPolicy = "no-referrer";
     image.src = src;
     await image.decode();
-    if (visible.get(button) === id && button.isConnected) button.prepend(image);
+    if (visible.get(button) === id && button.isConnected && !button.querySelector("img")) button.prepend(image);
   }
   function pump() {
     if (timer) return;
@@ -455,7 +469,7 @@ const libraryPictures = (() => {
   function watch(button, song) {
     if (!enabled || !window.IntersectionObserver || isDemo(song)) return;
     const id = key(song);
-    if (!id || (id.startsWith("#") ? localMedia.format(id) !== "MP3" : !/^[\w-]{11}$/.test(id))) return;
+    if (!id || (id.startsWith("#") ? !["MP3", "MP4"].includes(localMedia.format(id)) : !/^[\w-]{11}$/.test(id))) return;
     if (!observer) observer = new IntersectionObserver((entries) => {
       for (const { target, isIntersecting, intersectionRatio } of entries) {
         if (!target.isConnected) continue;
@@ -485,7 +499,7 @@ const libraryPictures = (() => {
     };
     const label = el("label");
     label.className = "pictureSetting";
-    label.append(input, "ライブラリに画像を表示（MP3・YouTube）");
+    label.append(input, "ライブラリに画像を表示（MP3・MP4・YouTube）");
     return label;
   }
   window.addEventListener("storage", (e) => {

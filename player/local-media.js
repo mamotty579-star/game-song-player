@@ -87,7 +87,7 @@ const localMedia = (() => {
             return base === stem ? 0 : base === id ? 1 : 2;
           };
           const byName = (a, b) => rank(a) - rank(b) || a.localeCompare(b, "ja");
-          if (audioFile.test(paths[0])) row.images = (images.get(folder + id) || []).sort(byName);
+          if (audioFile.test(paths[0]) || /\.mp4$/i.test(paths[0])) row.images = (images.get(folder + id) || []).sort(byName);
           const same = companions.get(folder + stem) || [];
           if (mp3(paths[0])) row.images = [...new Set([...same.filter((name) => imageFile.test(name)), ...row.images])];
           const candidates = [...new Set([...(lyrics.get(folder + id) || []),
@@ -134,6 +134,7 @@ const localMedia = (() => {
         audioOnly: audioFile.test(name),
         dir,
         images: row.images || [],
+        imageRevision: row.images?.length ? meta.scanned : 0,
         lyrics: row.lyrics || [],
       };
     } catch (e) {
@@ -669,7 +670,7 @@ const localMedia = (() => {
       list,
       el(
         "p",
-        "音声は埋め込み画像を優先します。なければ同じフォルダの同じIDの画像（#00005-アイの庭.jpg や #00005.png など）を表示し、どちらもなければ無地になります。",
+        "ライブラリのMP4画像は埋め込み画像を優先し、なければ同じフォルダの同じIDの画像を使います。画像を追加したら再検索してください。再生中の音声は埋め込み画像を優先します。なければ同じフォルダの同じIDの画像（#00005-アイの庭.jpg や #00005.png など）を表示し、どちらもなければ無地になります。",
       ),
       el(
         "p",
