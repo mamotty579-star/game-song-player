@@ -396,7 +396,8 @@ const libraryPictures = (() => {
   async function load(id) {
     const source = id.startsWith("#") ? await localMedia.source(id) : null;
     const file = source?.file;
-    const video = file && /\.mp4$/i.test(file.name);
+    const mp4 = file && /\.mp4$/i.test(file.name);
+    const video = mp4 || (file && /\.webm$/i.test(file.name));
     if (!needed(id)) return;
     const version = file ? JSON.stringify([file.name, file.size, file.lastModified,
       ...(video ? [source.imageRevision, source.images] : [])]) : "yt";
@@ -405,7 +406,7 @@ const libraryPictures = (() => {
     if (!needed(id)) return;
     let src;
     if (video) {
-      src = await shrink(await audioArtwork.mp4(file)).catch(() => "");
+      src = mp4 ? await shrink(await audioArtwork.mp4(file)).catch(() => "") : "";
       for (const name of source.images) {
         if (src || !needed(id)) break;
         try {
@@ -469,7 +470,7 @@ const libraryPictures = (() => {
   function watch(button, song) {
     if (!enabled || !window.IntersectionObserver || isDemo(song)) return;
     const id = key(song);
-    if (!id || (id.startsWith("#") ? !["MP3", "MP4"].includes(localMedia.format(id)) : !/^[\w-]{11}$/.test(id))) return;
+    if (!id || (id.startsWith("#") ? !["MP3", "MP4", "WEBM"].includes(localMedia.format(id)) : !/^[\w-]{11}$/.test(id))) return;
     if (!observer) observer = new IntersectionObserver((entries) => {
       for (const { target, isIntersecting, intersectionRatio } of entries) {
         if (!target.isConnected) continue;
@@ -499,7 +500,7 @@ const libraryPictures = (() => {
     };
     const label = el("label");
     label.className = "pictureSetting";
-    label.append(input, "ライブラリに画像を表示（MP3・MP4・YouTube）");
+    label.append(input, "ライブラリに画像を表示（MP3・MP4・WebM・YouTube）");
     return label;
   }
   window.addEventListener("storage", (e) => {
