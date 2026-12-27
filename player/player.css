@@ -1894,3 +1894,31 @@ dialog.tagUpdate { width: min(580px, 94vw); overflow-wrap: anywhere; }
 .tagUpdate .tagPreview > div { padding: 9px 0; border-top: 1px solid var(--line); }
 .tagUpdate .tagPreview > strong { display: block; margin-bottom: 8px; }
 .tagUpdate .row { justify-content: flex-end; gap: 8px; margin: 14px 0 0; }
+
+.pictureSetting {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 4px 0 12px;
+  min-height: 40px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.pictureSetting input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+#rows .coverBtn:has(img) { position: relative; }
+#rows .coverBtn img {
+  position: absolute;
+  width: min(48px, 100%);
+  height: min(48px, 100%);
+  object-fit: cover;
+  border-radius: 7px;
+  pointer-events: none;
+}
+#rows .song .coverBtn:has(img) svg {
+  position: relative;
+  opacity: 0;
+  background: rgb(0 0 0 / 65%);
+  color: white;
+}
+#rows .song .coverBtn:has(img):is(:hover, :focus-visible) svg,
+#rows .song.live .coverBtn:has(img) svg { opacity: 1; }

@@ -332,5 +332,164 @@ const audioArtwork = (() => {
       }
     }
   }
-  return { show, mp3Tags, mp3Lyrics, readTags };
+  return { show, mp3, mp3Tags, mp3Lyrics, readTags };
+})();
+
+// ライブラリの縮小画像。表示中の行だけを対象とし、元画像は保持しない。
+const libraryPictures = (() => {
+  const preference = "libraryPictures.v1";
+  const visible = new Map(), waiting = new Set(), memory = new Map(), pending = new Map();
+  let observer, timer, database, running = 0, enabled;
+  const week = 7 * 86400000;
+  function db() {
+    if (!database) database = new Promise((resolve, reject) => {
+      const req = indexedDB.open("gameSongPlayer.thumbnails", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("small");
+      req.onerror = req.onblocked = reject;
+      req.onsuccess = () => {
+        const connection = req.result;
+        connection.onversionchange = () => { connection.close(); database = null; };
+        resolve(connection);
+      };
+    });
+    return database;
+  }
+  async function cache(id, record) {
+    try {
+      const connection = await db();
+      const store = connection.transaction("small", record ? "readwrite" : "readonly").objectStore("small");
+      return await new Promise((resolve, reject) => {
+        const req = record ? store.put(record, id) : store.get(id);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = reject;
+      });
+    } catch {
+      // 保存容量やプライベートブラウズの制約がある場合も、表示と再生を続ける。
+    }
+  }
+  function remember(id, record) {
+    memory.delete(id);
+    memory.set(id, record);
+    if (memory.size > 80) memory.delete(memory.keys().next().value);
+    return record.src;
+  }
+  async function shrink(blob) {
+    if (!blob?.size) return "";
+    const image = new Image();
+    const url = URL.createObjectURL(blob);
+    try {
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/webp", 0.82);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const needed = (id) => [...visible.values()].includes(id);
+  async function load(id) {
+    const mp3 = id.startsWith("#");
+    const file = mp3 ? (await localMedia.source(id)).file : null;
+    if (!needed(id)) return;
+    const version = file ? JSON.stringify([file.name, file.size, file.lastModified]) : "yt";
+    const old = memory.get(id) || await cache(id);
+    if (old?.version === version && Date.now() - old.time < week) return remember(id, old);
+    if (!needed(id)) return;
+    let src;
+    if (file) {
+      src = await shrink(await audioArtwork.mp3(file));
+    } else {
+      const url = "https://i.ytimg.com/vi/" + id + "/default.jpg";
+      try {
+        const response = await fetch(url, {
+          credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) return;
+        src = await shrink(await response.blob());
+      } catch {
+        // CORS が許可されない場合は YouTube の小画像とブラウザの HTTP キャッシュを使う。
+        return url;
+      }
+    }
+    const record = { version, src, time: Date.now() };
+    void cache(id, record);
+    return remember(id, record);
+  }
+  async function show(button, id) {
+    if (!pending.has(id)) pending.set(id, load(id).finally(() => pending.delete(id)));
+    const src = await pending.get(id);
+    if (!src || visible.get(button) !== id) return;
+    const image = new Image();
+    image.alt = "";
+    image.draggable = false;
+    image.referrerPolicy = "no-referrer";
+    image.src = src;
+    await image.decode();
+    if (visible.get(button) === id && button.isConnected) button.prepend(image);
+  }
+  function pump() {
+    if (timer) return;
+    while (running < 3 && waiting.size) {
+      const button = waiting.values().next().value;
+      waiting.delete(button);
+      const id = visible.get(button);
+      if (!id || !button.isConnected) continue;
+      running++;
+      show(button, id).catch(() => {}).finally(() => { running--; pump(); });
+    }
+  }
+  function reset() {
+    enabled = read(preference, false);
+    clearTimeout(timer);
+    timer = null;
+    observer?.disconnect();
+    visible.clear();
+    waiting.clear();
+  }
+  function watch(button, song) {
+    if (!enabled || !window.IntersectionObserver || isDemo(song)) return;
+    const id = key(song);
+    if (!id || (id.startsWith("#") ? localMedia.format(id) !== "MP3" : !/^[\w-]{11}$/.test(id))) return;
+    if (!observer) observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting, intersectionRatio } of entries) {
+        if (!target.isConnected) continue;
+        if (isIntersecting && intersectionRatio > 0) {
+          visible.set(target, target.dataset.pictureId);
+          waiting.add(target);
+        } else {
+          waiting.delete(target);
+          visible.delete(target);
+          target.querySelector("img")?.remove();
+        }
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; pump(); }, 85);
+    }, { threshold: 0.01 });
+    button.dataset.pictureId = id;
+    observer.observe(button);
+  }
+  function setting() {
+    const input = el("input");
+    input.type = "checkbox";
+    input.id = "libraryPictures";
+    input.checked = read(preference, false);
+    input.onchange = () => {
+      if (!write(preference, input.checked)) input.checked = !input.checked;
+      render();
+    };
+    const label = el("label");
+    label.className = "pictureSetting";
+    label.append(input, "ライブラリに画像を表示（MP3・YouTube）");
+    return label;
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key === "gameSongPlayer." + preference && typeof initialized !== "undefined" && initialized) render();
+  });
+  return { reset, watch, setting };
 })();

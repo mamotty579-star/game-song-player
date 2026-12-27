@@ -632,6 +632,7 @@ function songRow(entry, index) {
     else startList(tabSongs, r, tab, index);
   });
   playButton.className = "coverBtn";
+  libraryPictures.watch(playButton, r);
   const info = trackInfo(r);
   if (entry?.error) info.append(el("small", "再生不可 ・ " + entry.error));
   info.title = r.曲名 + " を再生";
@@ -689,6 +690,7 @@ function render() {
       ? "デモ曲を表示中 ・ 「曲を追加」で自分の曲を登録"
       : "";
   const pane = $("rows");
+  libraryPictures.reset();
   pane.replaceChildren();
   if (!results.length) {
     pane.append(
@@ -899,6 +901,7 @@ $("settings").onclick = () => {
   panel.append(section);
   d.append(
     captionSetting(),
+    libraryPictures.setting(),
     action("動画・音声フォルダ設定", localMedia.open),
     ...(!management && typeof mediaTools !== "undefined" ? [action("MP4変換", mediaTools.convert)] : []),
     ...(typeof mediaTools !== "undefined" ? [action("MP3タグの割り当て", mediaTools.mapping)] : []),
