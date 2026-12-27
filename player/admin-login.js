@@ -18,7 +18,7 @@
     "local-media.js?v=52",
     "audio-artwork.js?v=50",
     "media-tools.js?v=51",
-    "library.js?v=52",
+    "library.js?v=54",
     "excel.js?v=53",
     "admin-review.js?v=49",
     "admin.js?v=53",

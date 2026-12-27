@@ -900,9 +900,8 @@ $("settings").onclick = () => {
   d.append(
     captionSetting(),
     action("動画・音声フォルダ設定", localMedia.open),
-    ...(typeof mediaTools === "undefined"
-      ? []
-      : [action("MP4変換", mediaTools.convert), action("MP3タグの割り当て", mediaTools.mapping)]),
+    ...(!management && typeof mediaTools !== "undefined" ? [action("MP4変換", mediaTools.convert)] : []),
+    ...(typeof mediaTools !== "undefined" ? [action("MP3タグの割り当て", mediaTools.mapping)] : []),
     panel,
     action("列を初期設定に戻す", () => {
       columns = structuredClone(initialCols);
