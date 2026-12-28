@@ -169,17 +169,29 @@ $("dedupe").onclick = () => {
   removeEntries(duplicates);
 };
 
-function setDestination(id) {
-  destination = id;
-  $("destination").value = id;
-  write(targetKey, id);
+function toggleDestination(t) {
+  const next = destination === t.id ? "" : t.id;
+  if (!write(targetKey, next)) return;
+  destination = next;
+  updatePins();
+  notify(next ? "追加先を「" + t.name + "」に設定しました" : "追加先の指定を解除しました");
+}
+function updatePins() {
+  for (const pin of $("tabStrip").querySelectorAll(".tabPin")) {
+    const selected = pin.dataset.target === destination;
+    pin.setAttribute("aria-pressed", selected);
+    pin.title = "「" + getTab(pin.dataset.target).name + "」" + (selected ? "の追加先指定を解除" : "を追加先に指定");
+    pin.setAttribute("aria-label", pin.title);
+  }
 }
 function drawTabs(reveal = false) {
   const strip = $("tabStrip");
   const offset = strip.scrollLeft;
-  const dest = $("destination");
+  if (destination && !getTab(destination)) {
+    destination = "";
+    write(targetKey, "");
+  }
   strip.replaceChildren();
-  dest.replaceChildren();
   for (const t of [{ id: "all", name: "すべて" }, ...customTabs]) {
     const button = btn("", () => setTab(t.id));
     button.append(el("span", t.name));
@@ -189,29 +201,30 @@ function drawTabs(reveal = false) {
     if (t.id === "all") button.id = "all";
     else {
       button.append(el("small", t.entries.length));
-      dest.add(new Option(t.name, t.id));
+      const pin = ib("pin", "", () => toggleDestination(t));
+      pin.className = "tabPin";
+      pin.dataset.target = t.id;
+      strip.append(div("tabPair", pin, button));
       enableTabDrag(button, t.id);
+      continue;
     }
     strip.append(button);
   }
   $("manageTabs").disabled = !customTabs.length;
-  if (!customTabs.length) dest.add(new Option("＋でタブを作成", ""));
-  dest.disabled = !customTabs.length;
-  dest.value = getTab(destination) ? destination : customTabs[0]?.id || "";
-  destination = dest.value;
+  updatePins();
   strip.scrollLeft = offset;
   if (reveal) revealTab(tab);
 }
 function revealTab(id) {
   const strip = $("tabStrip");
-  const b = [...strip.children].find((b) => b.dataset.tabId === id);
+  const button = [...strip.querySelectorAll("[data-tab-id]")].find((b) => b.dataset.tabId === id);
+  const b = button?.closest(".tabPair") || button;
   if (!b) return;
   const x = b.getBoundingClientRect(),
     bounds = strip.getBoundingClientRect();
   if (x.left < bounds.left) strip.scrollLeft += x.left - bounds.left;
   else if (x.right > bounds.right) strip.scrollLeft += x.right - bounds.right;
 }
-$("destination").onchange = () => setDestination($("destination").value);
 function reorderTabs(id, to) {
   const from = customTabs.findIndex((t) => t.id === id);
   if (from === to || from < 0 || to < 0 || to >= customTabs.length) return;
@@ -279,9 +292,8 @@ function nameDialog(list = null) {
     d.close();
     drawTabs();
     if (added) {
-      setDestination(added.id);
       revealTab(added.id);
-      notify("「" + name + "」を追加先に設定しました");
+      notify("「" + name + "」を作成しました");
     }
   };
   d.className = "tabDialog";
@@ -342,7 +354,6 @@ $("manageTabs").onclick = () => {
         views.delete(t.id);
         if (tab === t.id) setTab("all");
         else drawTabs();
-        if (destination) setDestination(destination);
         if (!customTabs.length) d.close();
         else draw();
       });
@@ -366,7 +377,6 @@ function appendTracks(rows, ids, added = null) {
   );
   if (!commitTabs(next)) return false;
   drawTabs();
-  if (added || targets.length === 1) setDestination(added?.id || targets[0].id);
   if (ids.has(tab)) {
     syncOrder();
     render();

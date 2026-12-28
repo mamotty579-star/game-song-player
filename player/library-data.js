@@ -601,6 +601,88 @@ function personalBrandSuggestions(c) {
       : collator.compare(a, b),
   );
 }
+// 本体とは別のプレイヤーで、入力中のURLだけを確認する。確認結果は登録条件にしない。
+function addPlaybackCheck(dialog, input) {
+  const check = btn("再生確認", start);
+  const status = el("span");
+  status.setAttribute("role", "status");
+  const preview = div("checkVideo");
+  const section = div("playCheck", div("row", check, status), preview);
+  input.closest("label").after(section);
+  let instance, timer, generation = 0;
+  function clear() {
+    generation++;
+    clearTimeout(timer);
+    instance?.destroy();
+    instance = null;
+    preview.replaceChildren();
+    check.disabled = false;
+  }
+  function update() {
+    clear();
+    const value = input.value.trim();
+    section.hidden = !value || !!localVideoId(value);
+    check.disabled = !validPersonalVideo(value);
+    check.textContent = "再生確認";
+    status.dataset.state = "";
+    status.textContent = check.disabled ? "YouTubeのHTTPS URLを入力してください" : "任意 · 確認せずに保存できます";
+  }
+  async function start() {
+    const id = vid(input.value.trim());
+    if (!id) return;
+    clear();
+    const token = generation;
+    const valid = () => dialog.open && token === generation;
+    function show(message, state = "") {
+      if (!valid()) return;
+      status.dataset.state = state;
+      status.textContent = message;
+      check.disabled = false;
+      check.textContent = "再確認";
+      clearTimeout(timer);
+    }
+    const unknown = "確認できませんでした。保存後も「…」からURLを変更できます";
+    check.disabled = true;
+    status.dataset.state = "";
+    status.textContent = "YouTubeに接続中…";
+    try {
+      await youtubeApi();
+      if (!valid()) return;
+      const mount = el("div");
+      preview.append(mount);
+      timer = setTimeout(() => show(unknown), 15000);
+      instance = new YT.Player(mount, {
+        width: "100%", height: "100%", videoId: id,
+        playerVars: { playsinline: 1 },
+        events: {
+          onReady: () => {
+            if (!status.dataset.state) show("動画内の再生ボタンを押してください");
+          },
+          onStateChange: ({ data }) => {
+            if (!valid()) return;
+            if (data === 1) {
+              if (isPlaying()) togglePlay();
+              show("再生可能 · このブラウザで再生を確認しました", "ok");
+            } else if (data === 3 && !status.dataset.state) {
+              show("再生を確認中…");
+              timer = setTimeout(() => show(unknown), 15000);
+            }
+          },
+          onError: ({ data }) => {
+            const reason = { 100: "非公開・削除など", 101: "埋め込み制限", 150: "埋め込み制限" }[data];
+            if (reason) show("再生不可（" + reason + "）。そのまま保存し、後でURLを変更できます", "error");
+            else show(unknown + "（エラー " + data + "）", "unknown");
+          },
+        },
+      });
+    } catch {
+      show(unknown, "unknown");
+    }
+  }
+  input.addEventListener("input", update);
+  dialog.addEventListener("close", clear, { once: true });
+  update();
+}
 function personalEdit(old = null) {
   const editingPublic = old && publicSongs.includes(old);
   let d = el("dialog");
@@ -646,6 +728,7 @@ function personalEdit(old = null) {
     fields[c].setAttribute("list", list.id);
     d.append(list);
   }
+  addPlaybackCheck(d, fields.動画URL);
   fields["ブランド名"].addEventListener("change", () => {
     const values = [
       ...new Set(

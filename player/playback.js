@@ -440,49 +440,63 @@ async function playLocal(id, pos, start, token) {
   if (source.audioOnly) void audioArtwork.show(source, media);
   void localLyrics.show(source, media, id, start, current.end);
 }
+// 再生確認と通常再生でロードを共有し、APIの準備完了通知を上書きしない。
+let youtubeLoading;
+function youtubeApi() {
+  if (window.YT?.Player) return Promise.resolve();
+  if (youtubeLoading) return youtubeLoading;
+  youtubeLoading = new Promise((resolve, reject) => {
+    const script = el("script");
+    function failLoad() {
+      clearTimeout(timer);
+      script.remove();
+      reject(Error("YouTubeに接続できません"));
+    }
+    const timer = setTimeout(failLoad, 15000);
+    window.onYouTubeIframeAPIReady = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    script.src = "https://www.youtube.com/iframe_api";
+    script.onerror = failLoad;
+    document.head.append(script);
+  }).catch((error) => {
+    youtubeLoading = null;
+    throw error;
+  });
+  return youtubeLoading;
+}
 function youtube() {
   if (ready) return Promise.resolve();
   if (apiPromise) return apiPromise;
-  apiPromise = new Promise((resolve, reject) => {
+  apiPromise = youtubeApi().then(() => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(Error("YouTubeの接続を確認してください")), 15000);
-    window.onYouTubeIframeAPIReady = () => {
-      player = new YT.Player("player", {
-        width: "100%",
-        height: "100%",
-        playerVars: { playsinline: 1 },
-        events: {
-          onReady: () => {
-            ready = true;
-            clearTimeout(timer);
-            resolve();
-          },
-          onStateChange: (e) => {
-            if (!active || current?.demo || current?.local) return;
-            if (e.data === 1) loaded();
-            if (e.data === 2) paused();
-            if (e.data === 0 && current.started) next(true);
-          },
-          onError: (e) => {
-            if (active && !current?.demo && !current?.local) fail("YouTube エラー " + e.data);
-          },
-          onAutoplayBlocked: () => {
-            if (active && !current?.demo && !current?.local)
-              notify("動画内の再生ボタンを押してください");
-          },
+    player = new YT.Player("player", {
+      width: "100%",
+      height: "100%",
+      playerVars: { playsinline: 1 },
+      events: {
+        onReady: () => {
+          ready = true;
+          clearTimeout(timer);
+          resolve();
         },
-      });
-    };
-    if (window.YT?.Player) window.onYouTubeIframeAPIReady();
-    else {
-      const script = el("script");
-      script.src = "https://www.youtube.com/iframe_api";
-      script.onerror = () => {
-        clearTimeout(timer);
-        reject(Error("YouTubeに接続できません"));
-      };
-      document.head.append(script);
-    }
-  }).catch((e) => {
+        onStateChange: (e) => {
+          if (!active || current?.demo || current?.local) return;
+          if (e.data === 1) loaded();
+          if (e.data === 2) paused();
+          if (e.data === 0 && current.started) next(true);
+        },
+        onError: (e) => {
+          if (active && !current?.demo && !current?.local) fail("YouTube エラー " + e.data);
+        },
+        onAutoplayBlocked: () => {
+          if (active && !current?.demo && !current?.local)
+            notify("動画内の再生ボタンを押してください");
+        },
+      },
+    });
+  })).catch((e) => {
     apiPromise = null;
     throw e;
   });

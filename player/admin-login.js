@@ -18,11 +18,11 @@
     "local-media.js?v=59",
     "audio-artwork.js?v=59",
     "media-tools.js?v=51",
-    "library.js?v=57",
+    "library.js?v=60",
     "excel.js?v=53",
     "admin-review.js?v=49",
-    "admin.js?v=53",
-    "tabs.js?v=33",
+    "admin.js?v=60",
+    "tabs.js?v=60",
     "positions.js?v=26",
     "lyrics.js?v=52",
     "playback.js?v=58",
@@ -122,6 +122,9 @@
     page.innerHTML = markup.replaceAll("関連ブランド", "関係ブランド");
     // 保存済みの管理画面テンプレートに残る旧ボタンを挿入前に除く。
     const root = page.content;
+    root.getElementById("newSong").textContent = "曲を登録";
+    root.getElementById("selectionMenu").after(root.getElementById("addall"));
+    root.querySelector(".addTools")?.remove();
 
     // 検索をログインやAPIキーとは別のフォームとして、DOMに挿入する前に定義する。
     const query = root.getElementById("query");

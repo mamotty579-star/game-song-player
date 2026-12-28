@@ -49,7 +49,7 @@ async function initAdmin() {
         statusMessage(
           songs.length
             ? "公開曲を表示中 ・ 編集は下書きに保存"
-            : "曲を追加するか、Excelを読み込んでください",
+            : "曲を登録するか、Excelを読み込んでください",
         );
       } catch (e) {
         statusMessage("公開曲の読み込みに失敗しました（" + e.message + "）", true);
@@ -207,7 +207,7 @@ const hints = {
 let editing = null;
 function edit(r = null) {
   editing = r;
-  $("editorTitle").textContent = r ? "曲情報を編集" : "楽曲を追加";
+  $("editorTitle").textContent = r ? "曲情報を編集" : "曲を登録";
   $("deleteSong").hidden = !r;
   $("editError").textContent = "";
   const form = $("fields");
@@ -288,7 +288,7 @@ $("editform").onsubmit = (e) => {
       throw Error("再生区間を確認してください");
     applyDraft(
       editing ? songs.map((s) => (s === editing ? r : s)) : [r, ...songs],
-      editing ? "曲情報を更新しました" : "1曲を追加しました",
+      editing ? "曲情報を更新しました" : "1曲を登録しました",
       editing && key(editing) !== key(r) ? new Map([[key(editing), key(r)]]) : undefined,
     );
     $("editor").close();

@@ -408,9 +408,7 @@ aside {
   }
 }
 @container (max-width: 550px) {
-  #selectionMenu span {
-    display: none;
-  }
+  #library .listTools button { padding-inline: 4px; }
 }
 .empty {
   padding: 30px 0;
@@ -1335,7 +1333,6 @@ body:not([data-admin]) #importDialog .row {
 
 .tabBar,
 #tabStrip,
-.addTools,
 .tabLine,
 .tabChoices label {
   display: flex;
@@ -1400,20 +1397,27 @@ body:not([data-admin]) #importDialog .row {
   height: 32px;
   min-height: 32px;
 }
-.addTools {
-  flex: 1 1 236px;
-  justify-content: flex-end;
-  min-width: 0;
+#tabStrip .tabPair {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
 }
-#destination {
-  background: var(--bg);
-  border: 1px solid var(--line);
-  color: var(--text);
-  padding: 8px;
-  max-width: 170px;
-  flex: 1;
-  text-overflow: ellipsis;
+#tabStrip .tabPin {
+  width: 32px;
+  padding: 0;
+  color: var(--muted);
+  border: 0;
+  border-radius: 8px;
+  min-height: 36px;
 }
+#tabStrip .tabPin svg { width: 17px; height: 17px; }
+#tabStrip .tabPin[aria-pressed="true"] { color: var(--accent); background: var(--soft); }
+#tabStrip .tabPin[aria-pressed="true"] path { fill: currentColor; }
+#tabStrip .tabPair [data-tab-id] { padding-left: 4px; }
+#selectionMenu { margin-left: auto; white-space: nowrap; }
+#library .listTools { gap: 2px; }
+#library .listTools button { padding-inline: 7px; gap: 4px; }
+#library .listTools #sort { min-width: 0; max-width: 9em; }
 #addall {
   color: var(--accent);
   white-space: nowrap;
@@ -1463,13 +1467,6 @@ body:not([data-admin]) #importDialog .row {
   margin-top: 16px;
 }
 @container (max-width: 530px) {
-  #library .addTools {
-    flex-basis: 100%;
-    margin: 3px 0;
-  }
-  #destination {
-    max-width: none;
-  }
   #tabStrip {
     gap: 2px;
   }
@@ -1478,12 +1475,18 @@ body:not([data-admin]) #importDialog .row {
     font-size: 13px;
     max-width: min(178px, 65cqw);
   }
-  #library #selectionMenu span {
-    display: inline;
-  }
-  #selectionMenu {
-    margin-left: auto;
-  }
+  #library .listTools #sort { max-width: 7.2em; }
+  #library .listTools { gap: 0; }
+  #library .listTools button { font-size: 12px; gap: 2px; }
+}
+@container (max-width: 380px) {
+  #selectionMenu svg, #addall svg { display: none; }
+  #library .listTools:has(#reset:not([hidden])) #sort { max-width: 6em; }
+}
+@container (max-width: 318px) {
+  #library .listTools:has(#reset:not([hidden])) #selectionMenu span { display: none; }
+  #library .listTools:has(#reset:not([hidden])) #selectionMenu svg { display: block; }
+  #library .listTools button { padding-inline: 3px; }
 }
 
 /* 集計項目の切替を残し、長いランキングだけをスクロールする。 */
@@ -1922,3 +1925,13 @@ dialog.tagUpdate { width: min(580px, 94vw); overflow-wrap: anywhere; }
 }
 #rows .song .coverBtn:has(img):is(:hover, :focus-visible) svg,
 #rows .song.live .coverBtn:has(img) svg { opacity: 1; }
+
+.playCheck { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.playCheck .row > button { color: var(--accent); background: var(--soft); }
+.playCheck [role="status"] { flex: 1; min-width: 130px; }
+.playCheck [data-state="ok"] { color: #11754e; }
+.playCheck [data-state="error"] { color: #b6323a; }
+.checkVideo:not(:empty) { margin-top: 8px; aspect-ratio: 16 / 9; min-height: 200px; }
+.checkVideo iframe { display: block; width: 100%; height: 100%; min-height: 200px; border: 0; }
+:root[data-theme="dark"] .playCheck [data-state="ok"] { color: #78deb2; }
+:root[data-theme="dark"] .playCheck [data-state="error"] { color: #ff969f; }

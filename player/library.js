@@ -1,5 +1,6 @@
 const management = document.body.hasAttribute("data-admin");
 const paths = {
+  pin: "M15 3l6 6-3 1-4 5v4l-9-9h4l5-4zM9.5 14.5 3 21",
   edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   download: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
@@ -687,7 +688,7 @@ function render() {
   $("notice").textContent = missing
     ? "現在この画面で利用できない曲が" + missing + "曲あります"
     : !list && (filters.source === "demo" || (demoMode() && filters.source === "all"))
-      ? "デモ曲を表示中 ・ 「曲を追加」で自分の曲を登録"
+      ? "デモ曲を表示中 ・ 「曲を登録」で自分の曲を登録"
       : "";
   const pane = $("rows");
   libraryPictures.reset();
@@ -697,7 +698,7 @@ function render() {
       div(
         "empty",
         list && !list.entries.length
-          ? "「すべて」で追加先を選び、曲の＋を押してください"
+          ? "タブ名の左のピンで追加先を指定し、「すべて」で曲の＋を押してください"
           : "該当する曲がありません",
       ),
     );
