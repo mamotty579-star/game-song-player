@@ -1,0 +1,25 @@
+#selectionMenu,
+.addTools,
+#newTab,
+#manageTabs,
+.statsAdd,
+#editQueue {
+  display: none !important;
+}
+#library #rows .song {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+}
+#library .tabBar .tabs {
+  max-width: 100%;
+  flex: 1;
+}
+#library .listTools {
+  justify-content: flex-start;
+}
+#library .listTools #sort {
+  max-width: none;
+}
+.trackList .detail {
+  grid-template-columns: auto minmax(0, 1fr);
+}
