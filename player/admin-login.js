@@ -21,7 +21,7 @@
     "library.js?v=61",
     "excel.js?v=53",
     "admin-review.js?v=49",
-    "admin.js?v=60",
+    "admin.js?v=70",
     "tabs.js?v=62",
     "positions.js?v=61",
     "lyrics.js?v=52",

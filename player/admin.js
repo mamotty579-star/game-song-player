@@ -3,7 +3,7 @@ const isOfficial = (r) => !localVideoId(r.動画URL) && String(r.公式区分 ??
 let storageBlocked = false;
 let lastSaved = null;
 function missingSongInfo(row) {
-  return !norm(row.曲名) || (!norm(row.ゲーム名) && !isPathMp3(row.動画URL));
+  return !norm(row.曲名);
 }
 function auditDraft(rows) {
   if (
@@ -236,7 +236,7 @@ function edit(r = null) {
     input.name = name;
     if (name === "公式区分") input.setAttribute("list", "officialOptions");
     if (name === "動画URL") label.className = "full";
-    if (name === "ゲーム名") label.append(el("small", "相対パスのMP3は任意"));
+    if (name === "ゲーム名") label.append(el("small", "任意"));
     if (["曲名", "動画URL"].includes(name)) {
       input.required = true;
       label.append(el("small", "必須"));
@@ -276,7 +276,7 @@ $("editform").onsubmit = (e) => {
       ...editing,
       ...Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim()])),
     };
-    if (missingSongInfo(r)) throw Error(!norm(r.曲名) ? "曲名を入力してください" : "ゲーム名を入力してください");
+    if (missingSongInfo(r)) throw Error("曲名を入力してください");
     if (!key(r))
       throw Error("YouTubeの動画URLまたは動画・音声ファイルのID（例　#00005、#Key/曲.mp3）を確認してください");
     const duplicate = songs.find((x) => x !== editing && key(x) === key(r));
@@ -344,7 +344,7 @@ $("import").onclick = async () => {
       const merged = { ...old, ...r };
       if (missingSongInfo(merged))
         throw Error(
-          `${firstRow + j}行目：曲名とゲーム名が必要です。` +
+          `${firstRow + j}行目：曲名が必要です。` +
             (localVideoId(r.動画URL)
               ? "MP3の場合はフォルダの読み取り許可、IDの重複、MP3タグの割り当てを確認してください。"
               : ""),
@@ -602,7 +602,7 @@ $("publish").onclick = () => {
       officialReview.editChannel(info, () => paint(total));
     });
     dialog.append(
-      el("strong", x.r.ゲーム名 + " ／ " + x.r.曲名),
+      el("strong", [x.r.ゲーム名, x.r.曲名].filter(Boolean).join(" ／ ")),
       el("p", "投稿元　" + info.video.name + "　登録ブランド　" + scope),
       el("p", "「公式」に変更するとJSONの出力候補になります。非公式のまま残す場合は、一覧で「確認済みにする」を押してください。"),
       form, div("reviewFooter", channel, btn("閉じる", () => dialog.close())),
@@ -631,7 +631,7 @@ $("publish").onclick = () => {
     const targets = songs.filter((r) => selected.has(key(r)));
     if (targets.length !== selected.size)
       return alert("曲が更新されました。もう一度チェックしてください。");
-    const names = targets.slice(0, 5).map((r) => "・" + r.曲名 + "（" + r.ゲーム名 + "）");
+    const names = targets.slice(0, 5).map((r) => "・" + r.曲名 + (r.ゲーム名 ? "（" + r.ゲーム名 + "）" : ""));
     if (targets.length > 5) names.push("ほか " + (targets.length - 5) + " 曲");
     if (
       !confirm(
