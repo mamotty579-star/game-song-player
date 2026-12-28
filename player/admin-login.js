@@ -15,7 +15,7 @@
     "demo.js?v=34",
     "vendor/fflate-0.8.2.min.js",
     "library-data.js?v=50",
-    "local-media.js?v=59",
+    "local-media.js?v=69",
     "audio-artwork.js?v=59",
     "media-tools.js?v=51",
     "library.js?v=61",

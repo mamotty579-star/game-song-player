@@ -38,12 +38,14 @@ const localMedia = (() => {
   function setFormats(entries) {
     const converted = read("preferConverted", true);
     const next = new Map();
-    for (const { id, paths, original } of entries) {
+    const offline = new Set(roots(entries.find(r => !r.id)).filter(f => f.offline).map(f => f.code));
+    for (const { id, paths, original, code } of entries) {
       if (!id) continue;
       if (paths.length !== 1) {
         next.set(id, "ID重複");
         continue;
       }
+      if (offline.has(code || "A")) { next.set(id, "接続不可"); continue; }
       const path = original && !converted ? original : paths[0];
       next.set(id, path.slice(path.lastIndexOf(".") + 1).toUpperCase());
     }
@@ -69,12 +71,17 @@ const localMedia = (() => {
   window.addEventListener("storage", (e) => {
     if (e.key === "gameSongPlayer.preferConverted") loadFormats();
   });
-  async function save({ meta, files, images, originals, lyrics, companions } = {}) {
-    const entries = [];
-    await access("readwrite", (store) => {
-      store.clear();
-      if (!meta) return;
-      store.put(meta, "");
+  const prefixFor = code => code === "A" ? "" : code + "/";
+  function roots(meta) {
+    return meta?.folders || (meta?.root ? [{code:"A", root:meta.root, scanned:meta.scanned, count:meta.count}] : []);
+  }
+  function letter(n) {
+    let code = "";
+    do { code = String.fromCharCode(65 + n % 26) + code; n = Math.floor(n / 26) - 1; } while (n >= 0);
+    return code;
+  }
+  function rowsFor({files, images, originals, lyrics, companions}, code) {
+      const entries = [];
       for (const [id, paths] of files) {
         const row = { id, paths, original: originals?.get(id) };
         if (paths.length === 1) {
@@ -97,11 +104,31 @@ const localMedia = (() => {
             row.lyrics = candidates.sort((a, b) => priority(a) - priority(b) || byName(a, b));
           }
         }
-        entries.push(row);
-        store.put(row, id);
+        entries.push({...row, code});
       }
+      return entries;
+  }
+  function combine(meta, parts) {
+    const groups = new Map();
+    for (const row of parts) {
+      if (!groups.has(row.id)) groups.set(row.id, []);
+      groups.get(row.id).push(row);
+    }
+    const entries = [], files = new Map();
+    for (const [id, variants] of groups) {
+      const row = variants.length === 1 ? variants[0] : {id, variants, paths:variants.flatMap(r => r.paths)};
+      entries.push(row);
+      files.set(id, row.paths);
+    }
+    return {meta, entries, files};
+  }
+  async function save({meta, entries}) {
+    await access("readwrite", store => {
+      store.clear();
+      store.put(meta, "");
+      for (const row of entries) store.put(row, row.id);
     });
-    setFormats(entries);
+    setFormats([meta, ...entries]);
     channel?.postMessage("changed");
   }
   function readIndex() {
@@ -120,11 +147,14 @@ const localMedia = (() => {
     if (!meta) throw Error(guide + "でフォルダを選択してください。");
     if (!row) throw Error(id + " が未検出です。" + guide + "で再検索してください。");
     if (row.paths.length !== 1) throw Error(id + " が重複しています。整理後に再検索してください。");
-    let dir = meta.root;
+    const code = row.code || "A";
+    const sourceFolder = roots(meta).find(f => f.code === code);
+    if (!sourceFolder || sourceFolder.offline) throw Error(code + " の保存先に接続できません。再検索してください。");
+    let dir = sourceFolder.root;
     if ((await dir.queryPermission()) !== "granted") throw Error(permission);
     // 再生時は保存済みの1パスだけを開き、フォルダを列挙しない。
     const selected = row.original && !read("preferConverted", true) ? row.original : row.paths[0];
-    const parts = selected.split("/");
+    const parts = selected.slice(prefixFor(code).length).split("/");
     const name = parts.pop();
     try {
       for (const part of parts) dir = await dir.getDirectoryHandle(part);
@@ -134,7 +164,7 @@ const localMedia = (() => {
         audioOnly: audioFile.test(name),
         dir,
         images: row.images || [],
-        imageRevision: row.images?.length ? meta.scanned : 0,
+        imageRevision: row.images?.length ? sourceFolder.scanned : 0,
         lyrics: row.lyrics || [],
       };
     } catch (e) {
@@ -146,9 +176,9 @@ const localMedia = (() => {
   function withIndexLock(job) {
     return navigator.locks ? navigator.locks.request("gameSongPlayer.mp4", job) : job();
   }
-  async function collect(root, dialog, status, lookup) {
+  async function collect(root, dialog, status, lookup, code) {
     if ((dialog && !dialog.open) || (lookup && !lookup.active())) return;
-    const pending = [[root, ""]];
+    const pending = [[root, prefixFor(code)]];
     const files = new Map();
     const images = new Map();
     const lyrics = new Map(), companions = new Map();
@@ -198,7 +228,7 @@ const localMedia = (() => {
         }
         count++;
       }
-      if (status) status.textContent = "検索中… " + count + " ファイル";
+      if (status) status.textContent = code + "　検索中… " + count + " ファイル";
     }
     if ((dialog && !dialog.open) || (lookup && !lookup.active())) return;
     // 元動画と同じフォルダ・同じ名前の変換版だけを組にする。別の曲とのID衝突は残す。
@@ -218,13 +248,37 @@ const localMedia = (() => {
     }
     return { meta: { root, count, scanned: Date.now() }, files, images, originals, lyrics, companions };
   }
-  async function scan(root, dialog, status) {
-    const index = await collect(root, dialog, status);
-    if (!index) return;
-    await save(index);
-    return index.meta.count;
+  // A single transaction commits the handles, the per-root results and the merged ID index.
+  async function rebuild(previous, folders, target, dialog, status, lookup, next = previous?.next ?? roots(previous).length, replacing = false) {
+    const [latest, ...old] = await readIndex();
+    if (latest?.scanned !== previous?.scanned) throw Error("別の画面で変更されました。設定を開き直してください。");
+    const parts = [];
+    const cached = old.flatMap(r => r.variants || [r]);
+    for (const f of folders) {
+      if (!target || f.code === target) {
+        try {
+          if (await f.root.queryPermission() !== "granted") throw Error(permission);
+          const result = await collect(f.root, dialog, status, lookup, f.code);
+          if (!result) return;
+          parts.push(...rowsFor(result, f.code));
+          Object.assign(f, result.meta, {offline:false});
+          continue;
+        } catch (error) {
+          if (replacing || (dialog && !dialog.open) || error instanceof TypeError) throw error;
+          f.offline = true;
+        }
+      }
+      for (const r of cached) if ((r.code || "A") === f.code) parts.push(r);
+    }
+    const count = folders.reduce((n,f) => n + (f.offline ? 0 : f.count), 0);
+    return combine({folders, count, next, scanned: Math.max(Date.now(), (previous?.scanned || 0)+1)}, parts);
   }
-
+  async function uniqueFolder(root, others) {
+    for (const f of others) {
+      if (await f.root.isSameEntry(root) || await f.root.resolve(root) || await root.resolve(f.root))
+        throw Error(f.code + " と同じフォルダまたは親子フォルダは追加できません。");
+    }
+  }
   function savedFolder() {
     return access("readonly", (store) => {
       const request = store.get("");
@@ -233,22 +287,33 @@ const localMedia = (() => {
   }
 
   // 追加直後や移動後のMP3も検索。確定するまでは既存の索引を変更しない。
+  // Keep tag data only for this page. A folder replacement or mapping change invalidates the key.
+  const tagCache = new Map();
+  async function cachedTags(file, mapping, id, meta) {
+    const signature = JSON.stringify([roots(meta).map(f => [f.code, f.generation]), file.size, file.lastModified, mapping]);
+    const old = tagCache.get(id);
+    if (old?.signature === signature) return {...old.tags};
+    const tags = await audioArtwork.mp3Tags(file, mapping);
+    if (tagCache.size >= 12000) tagCache.delete(tagCache.keys().next().value);
+    tagCache.set(id, {signature, tags:{...tags}});
+    return tags;
+  }
   async function tagsForImport(ids, active, mapping) {
     const tags = new Map();
     if (!ids.size || !supported()) return { tags };
     try {
       return await withIndexLock(async () => {
         const saved = await savedFolder();
-        if (!saved || (await saved.root.queryPermission()) !== "granted") return { tags };
+        if (!roots(saved).length) return { tags };
         const handles = new Map();
-        const index = await collect(saved.root, null, null, { ids, handles, active });
+        const index = await rebuild(saved, roots(saved), null, null, null, { ids, handles, active });
         if (!index) return { tags };
         for (const [id, handle] of handles) {
           if (!active()) return { tags };
           if (index.files.get(id).length !== 1) continue;
           try {
             const file = await handle.getFile();
-            tags.set(id, await audioArtwork.mp3Tags(file, mapping));
+            tags.set(id, await cachedTags(file, mapping, id, saved));
           } catch {
             // 他の曲とExcelの内容はそのまま取り込む。
           }
@@ -268,34 +333,34 @@ const localMedia = (() => {
     try {
       await withIndexLock(async () => {
         const meta = await savedFolder();
-        if (!meta) return report(guide + "でフォルダを選択してください。");
-        if ((await meta.root.queryPermission()) !== "granted")
-          return report(guide + "で「再検索」を押し、読み取りを許可してください。");
-        let count;
-        const index = prepared?.index;
-        if (index && prepared.previous === meta.scanned && (await meta.root.isSameEntry(index.meta.root))) {
-          await save(index);
-          count = index.meta.count;
-        } else count = await scan(meta.root);
-        report("動画・音声の再検索が完了しました（" + count + "ファイル）");
+        if (!roots(meta).length) return report(guide + "でフォルダを選択してください。");
+        const index = prepared?.index && prepared.previous === meta.scanned ? prepared.index :
+          await rebuild(meta, roots(meta));
+        await save(index);
+        const offline = index.meta.folders.filter(f => f.offline).map(f => f.code);
+        report("動画・音声の再検索が完了しました（" + index.meta.count + "ファイル）" +
+          (offline.length ? "　接続不可・要許可 " + offline.join("、") : ""));
       });
     } catch {
       report("動画・音声の再検索に失敗しました。" + guide + "で保存先と読み取り許可を確認してください。");
     }
   }
-  function summarize(files) {
+  function summarize(files, entries, meta) {
     const tracks = new Map();
     for (const song of songs) {
       const id = localVideoId(song.動画URL);
       if (id) tracks.set(id, song);
     }
     // 旧番号と相対パスの両方から検索できるが、一覧には同じファイルを二重に出さない。
+    const owners = new Map(entries.map(r => [r.id, (r.variants || [r]).flatMap(v => v.paths.map(() => v.code || "A"))]));
+    const offline = new Set(roots(meta).filter(f => f.offline).map(f => f.code));
     const shown = new Map();
     for (const [id, paths] of files) {
       const visible = paths.filter((path) => {
-        if (!mp3(path)) return true;
+        if (paths.length > 1 || !mp3(path)) return true;
         const old = path.split("/").pop().match(/^(#\d+)-/)?.[1];
         if (!old) return true;
+        if ((files.get(old)?.length || 0) > 1) return id === old || tracks.has(id);
         const preferred = tracks.has(old) && !tracks.has("#" + path) ? old : "#" + path;
         return id === preferred || tracks.has(id);
       });
@@ -310,12 +375,14 @@ const localMedia = (() => {
     for (const id of [...ids].sort()) {
       const paths = files.get(id) || [];
       const song = tracks.get(id);
-      if (!paths.length) missing++;
+      const codes = owners.get(id) || [];
+      const unavailable = codes.some(code => offline.has(code));
+      if (!paths.length || unavailable) missing++;
       if (paths.length > 1) duplicate++;
-      if (!song) unused++;
-      const state = !paths.length ? "未検出" : paths.length > 1 ? "ID重複" : song ? "一致" : "未登録";
-      for (const path of paths.length ? paths : [""]) {
-        rows.push({ id, state, path, song });
+      if (!song && !unavailable && paths.length===1) unused++;
+      const state = !paths.length ? "未検出" : paths.length > 1 ? "ID重複" : unavailable ? "接続不可" : song ? "一致" : "未登録";
+      for (const [i,path] of (paths.length ? paths : [""]).entries()) {
+        rows.push({ id, state, path, song, code:codes[i] });
       }
     }
     return { rows, registered: tracks.size, missing, duplicate, unused };
@@ -324,8 +391,8 @@ const localMedia = (() => {
     if (!management) await loadExcel();
     const book = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet([
-      ["動画URL", "判定", "曲名", "ゲーム名", "相対パス"],
-      ...rows.map(({ id, state, song, path }) => [id, state, song?.曲名 || "", song?.ゲーム名 || "", path]),
+      ["動画URL", "判定", "曲名", "ゲーム名", "相対パス", "保存先"],
+      ...rows.map(({ id, state, song, path, code }) => [id, state, song?.曲名 || "", song?.ゲーム名 || "", path, code || ""]),
     ]);
     sheet["!cols"] = [16, 14, 34, 34, 65].map((wch) => ({ wch }));
     sheet["!autofilter"] = { ref: sheet["!ref"] };
@@ -338,12 +405,11 @@ const localMedia = (() => {
   }
   // 保存済みの索引だけを使う。同一フォルダを曲ごとに開き直さない。
   async function readMp3Batch(root, items, mapping, active, progress, transform) {
-    const folders = new Map([["", Promise.resolve(root)]]);
-    async function directory(path) {
+    const folders = new Map(roots(root).map(f => [f.code, Promise.resolve(f.root)]));
+    function directory(path) {
       if (!folders.has(path)) {
         const slash = path.lastIndexOf("/");
-        const parent = slash < 0 ? "" : path.slice(0, slash);
-        folders.set(path, directory(parent).then((d) => d.getDirectoryHandle(path.slice(slash + 1))));
+        folders.set(path, directory(path.slice(0,slash)).then(d => d.getDirectoryHandle(path.slice(slash+1))));
       }
       return folders.get(path);
     }
@@ -353,14 +419,15 @@ const localMedia = (() => {
     async function worker() {
       while (active() && cursor < items.length) {
         const index = cursor++;
-        const { path } = items[index];
+        const { path, code } = items[index];
         const slash = path.lastIndexOf("/");
         try {
-          const dir = await directory(slash < 0 ? "" : path.slice(0, slash));
+          const parent = path.slice(prefixFor(code).length, Math.max(0, slash));
+          const dir = await directory(parent ? code + "/" + parent : code);
           const handle = await dir.getFileHandle(path.slice(slash + 1));
           const file = await handle.getFile();
           if (!active()) return;
-          const tags = await audioArtwork.mp3Tags(file, mapping);
+          const tags = await cachedTags(file, mapping, items[index].id, root);
           results[index] = transform(items[index], tags);
         } catch (e) {
           failed++;
@@ -481,7 +548,7 @@ const localMedia = (() => {
           examples.replaceChildren();
           update(0);
           const { results, failed, firstError } = await readMp3Batch(
-            current.root, items, use, () => d.open, update, ({ song }, tags) => {
+            current, items, use, () => d.open, update, ({ song }, tags) => {
               const diff = Object.entries(tags).filter(([name, value]) => {
                 const before = String(song[name] ?? "");
                 return value.trim() && value !== before && (mode.value !== "empty" || !before.trim());
@@ -514,14 +581,14 @@ const localMedia = (() => {
   }
   async function exportMp3(rows, status, dialog) {
     if (!management) await loadExcel();
-    const items = rows.filter((row) => mp3(row.path));
+    const items = rows.filter(row => mp3(row.path) && ["一致","未登録"].includes(row.state));
     if (!items.length) throw Error("MP3がありません。フォルダを再検索してください。");
     const mapping = mediaTools.currentMapping();
     const output = [];
     for (const { song, id, path } of items) {
       if (!dialog.open) return;
       status.textContent = "MP3タグを読み込み中… " + (output.length + 1) + " / " + items.length;
-      const { file } = await source("#" + path);
+      const { file } = await source(id);
       const tags = await audioArtwork.mp3Tags(file, mapping).catch(() => ({}));
       const row = { ...song, 動画URL: id };
       for (const [col, value] of Object.entries(tags || {})) if (!row[col]) row[col] = value;
@@ -536,7 +603,7 @@ const localMedia = (() => {
     d.append(
       el(
         "p",
-        "MP3はファイル名を変更せず、動画URLに「#」と保存フォルダからの相対パスを入力できます。例　#Key/曲名.mp3",
+        "MP3はAでは #Key/曲名.mp3、B以降は #B/Key/曲名.mp3 の形式です。移動時は「変更」で識別子を維持してください。自宅配信にも同じ識別子で保存先を設定します。",
       ),
       el("p", "MP4・WebM・M4A・FLAC と番号付きMP3は従来のIDにも対応します。例　#00005-曲名.mp4 → #00005"),
     );
@@ -547,30 +614,35 @@ const localMedia = (() => {
     let meta,
       rows = [];
     const folder = div("mp4Folder");
+    folder.style.cssText = "max-height:32dvh;overflow:auto";
     const status = el("p");
     status.setAttribute("role", "status");
     const summary = el("p");
     const list = div("mp4List");
-    const pick = btn("フォルダを選択", () =>
+    function change(code, op) {
       run(async () => {
-        const root = await window.showDirectoryPicker({ mode: "read", id: "game-song-mp4" });
-        await withIndexLock(() => scan(root, d, status));
-      }),
-    );
+        const chosen = op === "pick" ? await window.showDirectoryPicker({mode:"read",id:"game-song-mp4"}) : null;
+        if (op === "remove" && !confirm(code + " の設定を解除しますか？ 登録曲とファイルは残ります。")) return;
+        if (op === "scan") await authorize(code);
+        return withIndexLock(async () => {
+          let folders = roots(meta).map(f => ({...f})), next = meta?.next ?? folders.length;
+          let target = code;
+          if (op === "remove") folders = folders.filter(f => f.code !== code);
+          if (chosen) {
+            await uniqueFolder(chosen, folders.filter(f => f.code !== code));
+            if (!code) {
+              target = letter(next++);
+              folders.push({code:target, root:chosen, generation:Date.now()});
+            } else Object.assign(folders.find(f => f.code === code), {root:chosen, generation:Date.now()});
+          }
+          const result = await rebuild(meta, folders, target, d, status, null, next, !!chosen);
+          if (result && d.open) await save(result);
+        });
+      });
+    }
+    const pick = btn("フォルダを追加", () => change(null,"pick"));
     pick.className = "primary";
-    const allow = btn("読み取りを許可", () => run(authorize));
-    const search = btn("再検索", () =>
-      run(async () => {
-        await authorize();
-        await withIndexLock(() => scan(meta.root, d, status));
-      }),
-    );
-    const forget = btn("設定を解除", () => {
-      if (
-        confirm("公開・管理画面で共通のフォルダ設定と検索結果を削除しますか？ ファイルと登録曲は残ります。")
-      )
-        run(() => withIndexLock(() => save()));
-    });
+    const search = btn("すべて再検索", () => change(null,"scan"));
     const download = btn("結果をExcel出力", () => run(() => exportIndex(rows)));
     const mp3Sheet = btn("MP3一覧をExcel出力", () => run(async () => {
       const current = await savedFolder();
@@ -611,7 +683,7 @@ const localMedia = (() => {
         }
         update(0);
         try {
-          const result = await importMp3(current.root, items, active, update);
+          const result = await importMp3(current, items, active, update);
           if (!active()) return "登録を中止しました。曲は追加されていません。";
           const { additions, failed, firstError, fallback } = result;
           if (additions.length) {
@@ -641,10 +713,11 @@ const localMedia = (() => {
       progress,
     );
     batch.hidden = true;
-    const controls = div("row", pick, allow, search, forget);
+    const controls = div("row", pick, search);
+    controls.style.flexWrap = "wrap";
     const filter = el("select");
     filter.setAttribute("aria-label", "検索結果の絞り込み");
-    for (const label of ["すべて", "未検出", "ID重複", "未登録", "一致"])
+    for (const label of ["すべて", "未検出", "ID重複", "未登録", "一致", "接続不可"])
       filter.add(new Option(label, label));
     filter.onchange = showRows;
     const results = div("row", filter, download, mp3Sheet);
@@ -685,9 +758,11 @@ const localMedia = (() => {
         "フォルダ設定と検索結果はこのブラウザ内で公開・管理画面に共通です。動画・音声・画像・歌詞は送信されません。検索結果のExcelには相対パスが含まれます。",
       ),
     );
-    async function authorize() {
-      if ((await meta.root.requestPermission({ mode: "read" })) !== "granted")
-        throw Error("フォルダの読み取りが許可されていません。");
+    async function authorize(code) {
+      for (const f of roots(meta)) {
+        if (code && code !== f.code) continue;
+        try { await f.root.requestPermission({mode:"read"}); } catch {}
+      }
     }
     function showRows() {
       list.replaceChildren();
@@ -697,11 +772,11 @@ const localMedia = (() => {
       const more = btn("さらに表示", appendPage);
       function appendPage() {
         more.remove();
-        for (const { id, state, path, song } of visible.slice(offset, offset + 100)) {
+        for (const { id, state, path, song, code } of visible.slice(offset, offset + 100)) {
           const label = el("span", state);
           if (state === "未検出" || state === "ID重複") label.className = "error";
           list.append(
-            div("mp4Item", el("strong", id), label, div("", el("b", song?.曲名 || ""), el("small", path))),
+            div("mp4Item", el("strong", id), label, div("", el("b", song?.曲名 || ""), el("small", code ? code + "　" + path.slice(prefixFor(code).length) : path))),
           );
         }
         offset += 100;
@@ -720,7 +795,7 @@ const localMedia = (() => {
             r.id,
             r.original && r.paths.length === 1 && !prefer.checked ? [r.original] : r.paths,
           ]),
-        ),
+        ), entries, meta,
       );
       rows = info.rows;
       pending = rows.filter((r) => r.state === "未登録" && mp3(r.path) && r.id === "#" + r.path);
@@ -729,11 +804,17 @@ const localMedia = (() => {
       updateTags.hidden = !registered.length;
       batch.hidden = !pending.length;
       quantity.textContent = "未登録のMP3　" + pending.length + "曲";
-      search.hidden = forget.hidden = !meta;
-      allow.hidden = !meta || (await meta.root.queryPermission()) === "granted";
-      folder.textContent = meta
-        ? meta.root.name + "　最終検索 " + new Date(meta.scanned).toLocaleString("ja-JP")
-        : "フォルダ未設定";
+      search.hidden = !roots(meta).length;
+      folder.replaceChildren();
+      if (search.hidden) folder.textContent = "フォルダ未設定";
+      for (const f of roots(meta)) {
+        const info = f.offline ? "接続不可・要許可" : f.count + "件　" + new Date(f.scanned).toLocaleString("ja-JP");
+        const line = div("row", el("strong", f.code + "　" + f.root.name), el("small", info),
+          btn("再検索", () => change(f.code,"scan")), btn("変更", () => change(f.code,"pick")),
+          btn("解除", () => change(f.code,"remove")));
+        line.style.cssText = "flex-wrap:wrap;padding:6px 0";
+        folder.append(line);
+      }
       summary.textContent =
         "検出 " +
         (meta?.count || 0) +
@@ -746,13 +827,13 @@ const localMedia = (() => {
         " ID　未登録 " +
         info.unused +
         " ID";
-      mp3Sheet.hidden = !rows.some((row) => mp3(row.path));
+      mp3Sheet.hidden = !rows.some(row => mp3(row.path) && ["一致","未登録"].includes(row.state));
       list.hidden = results.hidden = !rows.length;
       filter.selectedIndex = 0;
       showRows();
     }
     async function run(job) {
-      const buttons = [pick, allow, search, forget, download, mp3Sheet, add, updateTags, prefer];
+      const buttons = [...folder.querySelectorAll("button"), pick, search, download, mp3Sheet, add, updateTags, prefer];
       for (const b of buttons) b.disabled = true;
       status.textContent = "";
       try {
