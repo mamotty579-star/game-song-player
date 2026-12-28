@@ -1779,12 +1779,14 @@ dialog.mediaTools {
   top: 0;
   bottom: 54px;
   margin: auto;
-  max-height: 8.5em;
+  /* 10行分まで表示。低い画面では上下のフェードを短くする。 */
+  max-height: 17em;
+  --lyric-fade: max(14%, 50% - 3.06em);
   display: block;
   line-height: 1.7;
   background: linear-gradient(transparent, #090b1899 30%, #090b18ad 50%, #090b1899 70%, transparent);
-  -webkit-mask-image: linear-gradient(transparent, black 32%, black 68%, transparent);
-  mask-image: linear-gradient(transparent, black 32%, black 68%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, black var(--lyric-fade), black calc(100% - var(--lyric-fade)), transparent);
+  mask-image: linear-gradient(transparent, black var(--lyric-fade), black calc(100% - var(--lyric-fade)), transparent);
 }
 #localLyrics.lyricScroll:active { cursor: grabbing; }
 #resetLyricPosition { color: var(--accent); }
