@@ -540,7 +540,7 @@ function chooseTabs(rows, suggestedName = "") {
   if (!customTabs.length) input.focus();
 }
 // 長押しの後にブラウザが合成するクリックで、追加が二重にならないようにする。
-function bindAdd(button, getRows) {
+function bindAdd(button, getRows, suggestName = () => "") {
   let timer,
     origin,
     opened = false;
@@ -552,7 +552,7 @@ function bindAdd(button, getRows) {
     cancel();
     if (opened) return;
     opened = true;
-    chooseTabs(getRows());
+    chooseTabs(getRows(), suggestName());
   }
   button.onpointerdown = (e) => {
     opened = false;
@@ -582,7 +582,7 @@ function bindAdd(button, getRows) {
       return;
     }
     const rows = getRows();
-    if (!getTab(destination)) chooseTabs(rows);
+    if (!getTab(destination)) chooseTabs(rows, suggestName());
     else appendTracks(rows, new Set([destination]));
   };
 }
@@ -592,8 +592,23 @@ function addButton(song) {
   bindAdd(b, () => [song]);
   return b;
 }
-bindAdd($("addall"), () => {
-  clearTimeout(delay);
-  render();
-  return tabSongs;
-});
+// ダイアログで編集中の値は使わず、一覧に適用中の条件を画面順に並べる。
+function bulkTabName() {
+  const parts = [$("query").value.trim()];
+  for (const input of inputs) {
+    const value = filters[input.id];
+    if (!value || value === defaults[input.id]) continue;
+    const option = input.options && [...input.options].find((o) => o.value === value);
+    parts.push(option?.label.trim() || value);
+  }
+  return parts.filter(Boolean).join(" ");
+}
+bindAdd(
+  $("addall"),
+  () => {
+    clearTimeout(delay);
+    render();
+    return tabSongs;
+  },
+  bulkTabName,
+);

@@ -22,7 +22,7 @@
     "excel.js?v=53",
     "admin-review.js?v=49",
     "admin.js?v=60",
-    "tabs.js?v=61",
+    "tabs.js?v=62",
     "positions.js?v=61",
     "lyrics.js?v=52",
     "playback.js?v=58",
