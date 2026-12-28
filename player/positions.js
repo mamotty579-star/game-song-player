@@ -52,6 +52,17 @@ function moveControls(noun, selected, items, draw, move) {
   return { tools, update, checkbox };
 }
 
+// 管理画面の保存済みテンプレートも同じ配置にする。
+const positionBar = $("editQueue");
+for (const id of ["clearQueueSelection", "deleteSelectedQueue", "dedupe", "moveHint"])
+  $(id)?.remove();
+$("sort").before(positionBar);
+$("moveUp").setAttribute("aria-label", "選択した曲を上へ");
+$("moveDown").setAttribute("aria-label", "選択した曲を下へ");
+const clearTitle = $("clear").textContent;
+$("clear").setAttribute("aria-label", clearTitle);
+$("clear").title = clearTitle;
+$("clear").replaceChildren(icon("trash"), el("span", clearTitle));
 let moving = false;
 let dragged = null;
 function stopMoving() {
@@ -64,32 +75,18 @@ function updatePositionTools(list) {
   const visible = new Set(list);
   for (const item of selected) if (!visible.has(item)) selected.delete(item);
   if (!visible.has(selectionAnchor)) selectionAnchor = null;
-  $("editQueue").hidden = !moving;
+  positionBar.hidden = !moving;
+  positionBar.parentElement.classList.toggle("moving", moving);
   $("selectionMenu").setAttribute("aria-pressed", moving);
   $("selectionCount").textContent = selected.size + "曲選択";
-  for (const id of [
-    "moveTop",
-    "moveUp",
-    "moveDown",
-    "moveBottom",
-    "clearQueueSelection",
-    "deleteSelectedQueue",
-  ])
-    $(id).disabled = !selected.size;
-  for (const id of ["deleteSelectedQueue", "dedupe", "clear"]) $(id).hidden = tab === "all";
-  $("moveHint").textContent = "移動する曲を選んでください。ドラッグでも移動できます。";
+  for (const id of ["moveTop", "moveUp", "moveDown", "moveBottom"]) $(id).disabled = !selected.size;
+  $("clear").hidden = tab === "all";
 }
 $("selectionMenu").onclick = () => {
   if (moving) stopMoving();
   else moving = true;
   render();
 };
-$("clearQueueSelection").onclick = () => {
-  selectedItems.clear();
-  selectionAnchor = null;
-  render();
-};
-
 // 絞り込んだときも、表示されていない曲の位置は動かさない。
 function replaceVisible(all, order) {
   const changed = new Set(order);
@@ -164,7 +161,7 @@ function attachPositionControls(row, item) {
     render();
   };
   const label = el("label");
-  label.className = "moveCheck";
+  label.className = "moveCheck coverBtn";
   label.append(check);
   row.firstChild.replaceWith(label);
 }

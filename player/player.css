@@ -380,32 +380,9 @@ aside {
   white-space: nowrap;
   margin-left: auto;
 }
-#editQueue {
-  padding: 8px 0;
-  gap: 4px;
-  font-size: 13px;
-}
-#editQueue button {
-  padding: 6px 10px;
-}
-#moveHint {
-  flex-basis: 100%;
-  padding-block: 3px;
-}
-.moveCheck {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 54px;
-  height: 44px;
-  margin-right: 9px;
-  cursor: pointer;
-}
+.moveCheck { cursor: pointer; }
 @media (max-width: 780px) {
-  .moveCheck {
-    width: min(100%, 44px);
-    margin-right: 0;
-  }
+  #rows .song > .moveCheck { min-height: 44px; }
 }
 @container (max-width: 550px) {
   #library .listTools button { padding-inline: 4px; }
@@ -1344,10 +1321,6 @@ body:not([data-admin]) #importDialog .row {
 }
 #tabStrip {
   min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
   gap: 8px;
 }
 #tabStrip button {
@@ -1935,3 +1908,69 @@ dialog.tagUpdate { width: min(580px, 94vw); overflow-wrap: anywhere; }
 .checkVideo iframe { display: block; width: 100%; height: 100%; min-height: 200px; border: 0; }
 :root[data-theme="dark"] .playCheck [data-state="ok"] { color: #78deb2; }
 :root[data-theme="dark"] .playCheck [data-state="error"] { color: #ff969f; }
+
+/* タブは横スクロールせず、追加・管理ボタンを右上に残す。 */
+.tabBar { align-items: flex-start; }
+#newTab { margin-top: 3px; }
+#tabStrip {
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  overflow: visible;
+}
+#tabStrip > * { max-width: 100%; min-width: 0; }
+#tabStrip button { min-height: 38px; padding-block: 3px; min-width: 0; }
+#tabStrip button[data-tab-id] { flex-shrink: 1; }
+#tabStrip small { flex: none; }
+#foldTabs {
+  display: flex;
+  margin: 0 auto;
+  font-size: 12px;
+  min-height: 34px;
+  color: var(--accent);
+  padding-block: 3px;
+  gap: 2px;
+}
+#foldTabs svg { width: 15px; height: 15px; }
+.tabRowSetting {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  margin-block: 8px 12px;
+}
+.tabRowSetting select { min-width: 8em; }
+#tabStrip.compactTabs > * small { display: none; }
+@container (max-width: 400px) {
+  #tabStrip { column-gap: 2px; }
+  #tabStrip.compactTabs > * button { padding-inline: 1px; }
+  #tabStrip.compactTabs > * .tabPin { width: 25px; }
+}
+
+/* 同じ高さの操作欄で並び替えと移動を切り替える。 */
+#library .listTools { flex-wrap: nowrap; height: 54px; }
+.listTools.moving :is(#sort, #direction, #reset) { display: none; }
+#editQueue { flex-wrap: nowrap; gap: 4px; white-space: nowrap; }
+#editQueue button { min-width: 34px; }
+#selectionCount { order: 1; font-variant-numeric: tabular-nums; margin-inline: 4px; }
+#library #clear { border: 0; margin-left: 4px; }
+#library #selectionMenu[aria-pressed="true"] { color: var(--accent); }
+@container (max-width: 670px) {
+  #clear span { display: none; }
+}
+@container (max-width: 510px) {
+  #selectionCount { display: none; }
+  #editQueue { gap: 2px; }
+  #library #clear { margin: 0; }
+}
+@container (max-width: 420px) {
+  .moving #selectionMenu svg, .moving #addall svg { display: none; }
+  #library #editQueue button { padding-inline: 4px; min-width: 32px; }
+}
+@container (max-width: 310px) {
+  .moving #selectionMenu span { display: none; }
+  .moving #selectionMenu svg { display: block; }
+}
+@container (max-width: 260px) {
+  .moving #addall { display: none; }
+}

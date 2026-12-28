@@ -149,7 +149,6 @@ function removeEntries(selection) {
     changeList(latest, list.entries, list.order);
   });
 }
-$("deleteSelectedQueue").onclick = () => removeEntries(selectedItems);
 $("clear").onclick = () => {
   if (
     tabEntries.length &&
@@ -157,23 +156,12 @@ $("clear").onclick = () => {
   )
     removeEntries(new Set(tabEntries));
 };
-$("dedupe").onclick = () => {
-  const keep = new Map(),
-    duplicates = new Set();
-  if (tabEntries.includes(current?.entry)) keep.set(current.entry.ref, current.entry);
-  for (const e of tabEntries) {
-    if (keep.has(e.ref) && keep.get(e.ref) !== e) duplicates.add(e);
-    else keep.set(e.ref, e);
-  }
-  if (!duplicates.size) return notify("重複はありません");
-  removeEntries(duplicates);
-};
-
 function toggleDestination(t) {
   const next = destination === t.id ? "" : t.id;
   if (!write(targetKey, next)) return;
   destination = next;
   updatePins();
+  layoutTabs();
   notify(next ? "追加先を「" + t.name + "」に設定しました" : "追加先の指定を解除しました");
 }
 function updatePins() {
@@ -184,9 +172,106 @@ function updatePins() {
     pin.setAttribute("aria-label", pin.title);
   }
 }
-function drawTabs(reveal = false) {
+// 行数は端末の幅に応じた初期値を使い、明示的に選んだ値だけを保存する。
+const tabRowKey = "tabRows.v1";
+const phoneTabs = matchMedia("(max-width: 780px)");
+const tabStrip = $("tabStrip");
+let tabsExpanded = false;
+const foldTabs = btn("", () => {
+  tabsExpanded = !tabsExpanded;
+  layoutTabs();
+  if (!tabsExpanded) foldTabs.scrollIntoView({ block: "nearest" });
+});
+foldTabs.id = "foldTabs";
+foldTabs.hidden = true;
+foldTabs.setAttribute("aria-controls", "tabStrip");
+tabStrip.parentElement.after(foldTabs);
+function tabRowLimit() {
+  const value = read(tabRowKey, null);
+  return Number.isInteger(value) && value >= 0 && value <= 5 ? value : phoneTabs.matches ? 2 : 3;
+}
+function tabRowSetting() {
+  const select = el("select");
+  select.id = "tabRows";
+  for (const n of [1, 2, 3, 4, 5, 0]) select.add(new Option(n ? n + "行" : "無制限", n));
+  select.value = tabRowLimit();
+  select.onchange = () => {
+    if (!write(tabRowKey, Number(select.value))) select.value = tabRowLimit();
+    tabsExpanded = false;
+    layoutTabs();
+  };
+  const label = el("label", "タブの表示行数");
+  label.className = "tabRowSetting";
+  label.append(select);
+  return label;
+}
+function layoutTabs() {
+  const limit = tabRowLimit();
+  const items = [...tabStrip.children];
+  if (!items.length || !tabStrip.clientWidth) return;
+  tabStrip.classList.remove("compactTabs");
+  const candidates = [];
+  for (const item of items) {
+    item.hidden = false;
+    item.style.removeProperty("max-width");
+    const id = item.dataset.tabId || item.querySelector("[data-tab-id]").dataset.tabId;
+    if (id !== "all" && id !== tab && id !== destination) candidates.push(item);
+  }
+  // タブの幅をまとめて測定し、表示中・ピン指定・すべてを残して表示範囲を決める。
+  const width = tabStrip.getBoundingClientRect().width;
+  const gap = parseFloat(getComputedStyle(tabStrip).columnGap);
+  const sizes = items.map(item => item.getBoundingClientRect().width);
+  const priority = items.length - candidates.length;
+  function fits(count) {
+    let lines = 1, used = 0, index = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i] === candidates[index]) {
+        index++;
+        if (index > count) continue;
+      }
+      if (used && used + gap + sizes[i] > width + 0.01) {
+        lines++;
+        used = 0;
+      }
+      used += (used ? gap : 0) + sizes[i];
+      if (lines > limit) return false;
+    }
+    return true;
+  }
+  const overflow = limit && !fits(candidates.length);
+  if (!overflow) tabsExpanded = false;
+  foldTabs.hidden = !overflow || !candidates.length;
+  if (!overflow) return;
+  let count = 0;
+  if (!tabsExpanded) {
+    if (!fits(0)) {
+      tabStrip.classList.add("compactTabs");
+      const perLine = Math.ceil(priority / limit);
+      const max = Math.floor((width - gap * (perLine - 1)) / perLine);
+      for (const item of items) item.style.maxWidth = max + "px";
+    } else {
+      let high = candidates.length;
+      while (count + 1 < high) {
+        const mid = Math.floor((count + high) / 2);
+        if (fits(mid)) count = mid;
+        else high = mid;
+      }
+    }
+    for (const item of candidates.slice(count)) item.hidden = true;
+  }
+  foldTabs.setAttribute("aria-expanded", tabsExpanded);
+  foldTabs.replaceChildren(tabsExpanded ? "折りたたむ" : "すべて表示（残り" + (candidates.length - count) + "件）", icon(tabsExpanded ? "up" : "down"));
+}
+let tabWidth = -1;
+new ResizeObserver(([entry]) => {
+  if (entry.contentRect.width === tabWidth) return;
+  tabWidth = entry.contentRect.width;
+  layoutTabs();
+}).observe(tabStrip);
+phoneTabs.addEventListener("change", layoutTabs);
+document.fonts.ready.then(layoutTabs);
+function drawTabs() {
   const strip = $("tabStrip");
-  const offset = strip.scrollLeft;
   if (destination && !getTab(destination)) {
     destination = "";
     write(targetKey, "");
@@ -212,18 +297,14 @@ function drawTabs(reveal = false) {
   }
   $("manageTabs").disabled = !customTabs.length;
   updatePins();
-  strip.scrollLeft = offset;
-  if (reveal) revealTab(tab);
+  layoutTabs();
 }
 function revealTab(id) {
-  const strip = $("tabStrip");
-  const button = [...strip.querySelectorAll("[data-tab-id]")].find((b) => b.dataset.tabId === id);
-  const b = button?.closest(".tabPair") || button;
-  if (!b) return;
-  const x = b.getBoundingClientRect(),
-    bounds = strip.getBoundingClientRect();
-  if (x.left < bounds.left) strip.scrollLeft += x.left - bounds.left;
-  else if (x.right > bounds.right) strip.scrollLeft += x.right - bounds.right;
+  const button = [...tabStrip.querySelectorAll("[data-tab-id]")].find(b => b.dataset.tabId === id);
+  if (button?.closest("[hidden]")) {
+    tabsExpanded = true;
+    layoutTabs();
+  }
 }
 function reorderTabs(id, to) {
   const from = customTabs.findIndex((t) => t.id === id);
@@ -292,8 +373,8 @@ function nameDialog(list = null) {
     d.close();
     drawTabs();
     if (added) {
-      revealTab(added.id);
-      notify("「" + name + "」を作成しました");
+      const hidden = tabStrip.lastElementChild.hidden;
+      notify("「" + name + "」を作成しました" + (hidden ? "。「すべて表示」で確認できます" : ""));
     }
   };
   d.className = "tabDialog";

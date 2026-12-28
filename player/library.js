@@ -722,7 +722,7 @@ function setTab(id) {
   filters = view?.filters || { ...defaults };
   $("query").value = view?.query || "";
   syncOrder();
-  drawTabs(true);
+  drawTabs();
   refresh();
 }
 $("more").onclick = () => {
@@ -902,6 +902,7 @@ $("settings").onclick = () => {
   panel.append(section);
   d.append(
     captionSetting(),
+    tabRowSetting(),
     libraryPictures.setting(),
     action("動画・音声フォルダ設定", localMedia.open),
     ...(!management && typeof mediaTools !== "undefined" ? [action("MP4変換", mediaTools.convert)] : []),

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ゲームソングプレイヤー</title>
-    <link rel="stylesheet" href="player.css?v=60" />
+    <link rel="stylesheet" href="player.css?v=61" />
   </head>
   <body>
     <header>
@@ -92,6 +92,12 @@
         </div>
         <div id="notice" role="status"></div>
         <div class="row listTools">
+          <div class="row" id="editQueue" hidden>
+            <span id="selectionCount"></span>
+            <button id="moveTop">先頭</button><button id="moveUp">↑</button>
+            <button id="moveDown">↓</button><button id="moveBottom">末尾</button>
+            <button id="clear">表示中をすべて外す</button>
+          </div>
           <select id="sort" aria-label="並び順">
             <option value="">登録順</option>
             <option>発売日</option>
@@ -109,14 +115,6 @@
             <span>位置を変更</span>
           </button>
           <button id="addall" data-icon="listPlus" title="絞り込み結果を一括追加（長押し・右クリックで複数選択）">一括追加</button>
-        </div>
-        <div class="row" id="editQueue" hidden>
-          <span id="selectionCount"></span><button id="moveTop">先頭</button
-          ><button id="moveUp">↑</button><button id="moveDown">↓</button
-          ><button id="moveBottom">末尾</button><button id="deleteSelectedQueue">選択を外す</button
-          ><button id="clearQueueSelection">選択解除</button><button id="dedupe">重複を削除</button
-          ><button id="clear">表示中をすべて外す</button>
-          <small id="moveHint"></small>
         </div>
         <div id="rows"></div>
         <button id="more" hidden>続きを表示</button>
@@ -249,11 +247,11 @@
     <script src="local-media.js?v=59"></script>
     <script src="audio-artwork.js?v=59"></script>
     <script src="media-tools.js?v=51"></script>
-    <script src="library.js?v=60"></script>
+    <script src="library.js?v=61"></script>
     <script src="excel.js?v=53"></script>
     <script src="public-excel.js?v=53"></script>
-    <script src="tabs.js?v=60"></script>
-    <script src="positions.js?v=26"></script>
+    <script src="tabs.js?v=61"></script>
+    <script src="positions.js?v=61"></script>
     <script src="lyrics.js?v=52"></script>
     <script src="playback.js?v=60"></script>
   </body>
