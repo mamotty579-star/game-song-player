@@ -343,7 +343,30 @@ const audioArtwork = (() => {
     box.className = "editArtwork";
     box.setAttribute("role", "status");
     dialog.querySelector("label").before(box);
-    let timer, revision = 0;
+    let timer, revision = 0, target;
+    function editCover(file) {
+      if (target) mp3Cover.open(target.id, target.source, note => {
+        update();
+        saved.textContent = "MP3の画像を更新しました。" + note;
+        saved.hidden = false;
+      }, file);
+    }
+    const edit = btn("MP3の画像を変更", () => editCover());
+    edit.type = "button";
+    edit.className = "editCover";
+    edit.hidden = true;
+    const saved = el("div");
+    saved.className = "coverResult";
+    saved.setAttribute("role", "status");
+    box.after(edit, saved);
+    box.ondragover = e => e.preventDefault();
+    box.ondrop = e => { e.preventDefault(); editCover(e.dataTransfer.files[0]); };
+    function paste(e) {
+      if (!target || !e.clipboardData.files.length) return;
+      e.preventDefault();
+      editCover(e.clipboardData.files[0]);
+    }
+    dialog.addEventListener("paste", paste);
     async function load(id, token) {
       const active = () => dialog.open && box.isConnected && revision === token;
       if (!active()) return;
@@ -352,6 +375,10 @@ const audioArtwork = (() => {
         if (id.startsWith("#")) {
           const source = await localMedia.source(id);
           if (!active()) return;
+          if (/\.mp3$/i.test(source.file.name) && source.dir?.requestPermission) {
+            target = {id, source};
+            edit.hidden = false;
+          }
           img = await readImage(source, active);
         } else {
           img = new Image();
@@ -368,6 +395,9 @@ const audioArtwork = (() => {
     function update(event) {
       clearTimeout(timer);
       const id = mediaId(input.value.trim());
+      saved.hidden = true;
+      target = null;
+      edit.hidden = true;
       const token = ++revision;
       box.hidden = !id;
       box.textContent = id ? "画像を読み込み中…" : "";
@@ -377,6 +407,9 @@ const audioArtwork = (() => {
     dialog.addEventListener("close", () => {
       clearTimeout(timer);
       input.removeEventListener("input", update);
+      dialog.removeEventListener("paste", paste);
+      saved.remove();
+      edit.remove();
       box.remove();
     }, { once: true });
     update();
@@ -555,5 +588,10 @@ const libraryPictures = (() => {
   window.addEventListener("storage", (e) => {
     if (e.key === "gameSongPlayer." + preference && typeof initialized !== "undefined" && initialized) render();
   });
-  return { reset, watch, setting };
+  async function invalidate(id) {
+    await pending.get(id)?.catch(() => {});
+    memory.delete(id);
+    await cache(id, {version:"invalid"});
+  }
+  return { reset, watch, setting, invalidate };
 })();

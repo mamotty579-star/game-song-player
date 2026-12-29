@@ -160,6 +160,7 @@ const localMedia = (() => {
       for (const part of parts) dir = await dir.getDirectoryHandle(part);
       const handle = await dir.getFileHandle(name);
       return {
+        handle,
         file: await handle.getFile(),
         audioOnly: audioFile.test(name),
         dir,

@@ -2047,3 +2047,17 @@ dialog.eqDialog { width: min(580px, 96vw); }
   min-width: 0;
   object-fit: contain;
 }
+
+.editCover {
+  grid-column: 1 / -1;
+  justify-self: center;
+  background: var(--soft);
+  color: var(--accent);
+}
+dialog.coverEditor { width: min(540px,94vw); font-size: 14px; overflow-wrap: anywhere; }
+.coverEditor .editArtwork { border: 1px dashed var(--accent); }
+.coverEditor p { color: var(--muted); font-size: 13px; }
+.coverEditor [role=status] { color: var(--text); }
+.coverEditor label { display:flex; align-items:center; gap:6px; margin-top:18px; }
+.coverEditor .row { justify-content: center; }
+.coverResult { grid-column: 1 / -1; color: var(--accent); text-align: center; font-size: 13px; }
