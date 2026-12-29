@@ -160,16 +160,17 @@ function toggleDestination(t) {
   const next = destination === t.id ? "" : t.id;
   if (!write(targetKey, next)) return;
   destination = next;
-  updatePins();
+  updateDestinations();
   layoutTabs();
   notify(next ? "追加先を「" + t.name + "」に設定しました" : "追加先の指定を解除しました");
 }
-function updatePins() {
-  for (const pin of $("tabStrip").querySelectorAll(".tabPin")) {
-    const selected = pin.dataset.target === destination;
-    pin.setAttribute("aria-pressed", selected);
-    pin.title = "「" + getTab(pin.dataset.target).name + "」" + (selected ? "の追加先指定を解除" : "を追加先に指定");
-    pin.setAttribute("aria-label", pin.title);
+function updateDestinations() {
+  for (const count of $("tabStrip").querySelectorAll(".tabCount")) {
+    const t = getTab(count.dataset.target);
+    const selected = t.id === destination;
+    count.setAttribute("aria-pressed", selected);
+    count.title = "「" + t.name + "」" + (selected ? "の追加先指定を解除" : "を追加先に指定");
+    count.setAttribute("aria-label", t.entries.length + "曲、" + count.title);
   }
 }
 // 行数は端末の幅に応じた初期値を使い、明示的に選んだ値だけを保存する。
@@ -217,7 +218,7 @@ function layoutTabs() {
     const id = item.dataset.tabId || item.querySelector("[data-tab-id]").dataset.tabId;
     if (id !== "all" && id !== tab && id !== destination) candidates.push(item);
   }
-  // タブの幅をまとめて測定し、表示中・ピン指定・すべてを残して表示範囲を決める。
+  // タブの幅をまとめて測定し、表示中・追加先・すべてを残して表示範囲を決める。
   const width = tabStrip.getBoundingClientRect().width;
   const gap = parseFloat(getComputedStyle(tabStrip).columnGap);
   const sizes = items.map(item => item.getBoundingClientRect().width);
@@ -285,18 +286,18 @@ function drawTabs() {
     button.setAttribute("aria-pressed", t.id === tab);
     if (t.id === "all") button.id = "all";
     else {
-      button.append(el("small", t.entries.length));
-      const pin = ib("pin", "", () => toggleDestination(t));
-      pin.className = "tabPin";
-      pin.dataset.target = t.id;
-      strip.append(div("tabPair", pin, button));
+      const count = btn("", () => toggleDestination(t));
+      count.className = "tabCount";
+      count.dataset.target = t.id;
+      count.append(el("small", t.entries.length));
+      strip.append(div("tabPair", button, count));
       enableTabDrag(button, t.id);
       continue;
     }
     strip.append(button);
   }
   $("manageTabs").disabled = !customTabs.length;
-  updatePins();
+  updateDestinations();
   layoutTabs();
 }
 function revealTab(id) {

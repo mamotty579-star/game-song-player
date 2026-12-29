@@ -1338,18 +1338,11 @@ body:not([data-admin]) #importDialog .row {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#tabStrip button[aria-pressed="true"] {
+#tabStrip [data-tab-id][aria-pressed="true"] {
   background: transparent;
   border-color: var(--accent);
   color: var(--accent);
   font-weight: bold;
-}
-#tabStrip small {
-  border-radius: 12px;
-  font-size: 11px;
-  color: var(--accent);
-  background: var(--soft);
-  padding: 2px 6px;
 }
 #tabStrip .dropTarget {
   box-shadow: inset 3px 0 var(--accent);
@@ -1375,18 +1368,29 @@ body:not([data-admin]) #importDialog .row {
   align-items: center;
   flex: none;
 }
-#tabStrip .tabPin {
-  width: 32px;
-  padding: 0;
-  color: var(--muted);
-  border: 0;
-  border-radius: 8px;
-  min-height: 36px;
+#tabStrip .tabPair [data-tab-id] { padding-inline: 6px 2px; }
+#tabStrip .tabCount {
+  padding-inline: 2px;
+  min-width: 28px;
+  font-variant-numeric: tabular-nums;
 }
-#tabStrip .tabPin svg { width: 17px; height: 17px; }
-#tabStrip .tabPin[aria-pressed="true"] { color: var(--accent); background: var(--soft); }
-#tabStrip .tabPin[aria-pressed="true"] path { fill: currentColor; }
-#tabStrip .tabPair [data-tab-id] { padding-left: 4px; }
+#tabStrip .tabCount small {
+  min-width: 24px;
+  padding: 0 6px;
+  line-height: 22px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--sub);
+  color: var(--muted);
+}
+#tabStrip .tabCount:is(:hover,:focus-visible) small {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+#tabStrip .tabCount[aria-pressed="true"] small {
+  background: #5547d8;
+  color: white;
+}
 #selectionMenu { margin-left: auto; white-space: nowrap; }
 #library .listTools { gap: 2px; }
 #library .listTools button { padding-inline: 7px; gap: 4px; }
@@ -1942,11 +1946,10 @@ dialog.tagUpdate { width: min(580px, 94vw); overflow-wrap: anywhere; }
   margin-block: 8px 12px;
 }
 .tabRowSetting select { min-width: 8em; }
-#tabStrip.compactTabs > * small { display: none; }
+#tabStrip.compactTabs .tabCount small { padding-inline: 3px; font-size: 11px; }
 @container (max-width: 400px) {
   #tabStrip { column-gap: 2px; }
   #tabStrip.compactTabs > * button { padding-inline: 1px; }
-  #tabStrip.compactTabs > * .tabPin { width: 25px; }
 }
 
 /* 同じ高さの操作欄で並び替えと移動を切り替える。 */
