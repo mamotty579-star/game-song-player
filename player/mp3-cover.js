@@ -129,11 +129,27 @@ const mp3Cover = (() => {
     return navigator.locks ? navigator.locks.request("gameSongPlayer.mp4",job) : job();
   }
 
-  // JPEGは再圧縮せず、透明な画像は白地に合成する。表示枠のサイズは使わない。
-  async function asJpeg(blob, img) {
-    const h = await bytes(blob.slice(0,3));
-    if (h[0] === 255 && h[1] === 216 && h[2] === 255)
-      return blob.slice(0,blob.size,"image/jpeg");
+  // ID3内のMIME表記は実際の画像と異なる場合があるので、画像本体で判定する。
+  async function pictureFormat(blob) {
+    const h = await bytes(blob.slice(0,16));
+    const signature = String.fromCharCode(...h);
+    if (h[0] === 255 && h[1] === 216 && h[2] === 255) return "JPEG";
+    if (h.slice(0,8).join() === "137,80,78,71,13,10,26,10") return "PNG";
+    if (/^GIF8[79]a/.test(signature)) return "GIF";
+    if (signature.startsWith("RIFF") && signature.slice(8,12) === "WEBP") return "WebP";
+    if (signature.startsWith("BM")) return "BMP";
+    if (/^ftypavi[fs]/.test(signature.slice(4))) return "AVIF";
+    return "形式不明";
+  }
+
+  function capacity(n) {
+    if (n < 1000) return n + " B";
+    if (n < 1000000) return (n / 1000).toFixed(1) + " KB";
+    return (n / 1000000).toFixed(2) + " MB";
+  }
+
+  // 透明な画像は白地に合成する。表示枠のサイズは使わない。
+  async function asJpeg(img) {
     const canvas = el("canvas");
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
@@ -169,25 +185,30 @@ const mp3Cover = (() => {
     const label = el("label");
     label.append(keep," 上書き前にバックアップを作成する");
     // 変更・削除のプレビュー中でもファイルに埋め込まれた元画像を保存する。
-    let original, originalImage;
-    const download = btn("埋め込み画像をJPGで保存", async () => {
-      download.disabled = true;
+    let original, originalImage, format;
+    const details = el("div");
+    const png = btn("PNGのまま保存", () => extract("png",png));
+    const jpg = btn("JPGで保存", () => extract("jpg",jpg));
+    const exports = div("coverExports", details, div("row",png,jpg));
+    exports.hidden = true;
+    async function extract(ext, button) {
+      button.disabled = true;
       try {
-        const jpg = await asJpeg(original,originalImage);
+        const data = ext === "png" || format === "JPEG"
+          ? original.slice(0,original.size,ext === "png" ? "image/png" : "image/jpeg")
+          : await asJpeg(originalImage);
         if (!d.open) return;
         const link = el("a");
-        link.href = URL.createObjectURL(jpg);
-        link.download = source.file.name.replace(/\.mp3$/i,"") + ".jpg";
+        link.href = URL.createObjectURL(data);
+        link.download = source.file.name.replace(/\.mp3$/i,"") + "." + ext;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href),60000);
       } catch {
-        message.textContent = "埋め込み画像をJPGに変換できませんでした。";
+        message.textContent = "埋め込み画像を保存できませんでした。";
       } finally {
-        download.disabled = false;
+        button.disabled = false;
       }
-    });
-    download.hidden = true;
-    download.title = "変更前のMP3に埋め込まれている画像を保存";
+    }
     const choose = btn("画像を選択",()=>file.click());
     const remove = btn("埋め込み画像を削除",()=>{
       ++token;
@@ -202,8 +223,8 @@ const mp3Cover = (() => {
     const close = d.querySelector(".close");
     let info, pending, token = 0, busy = false;
     commit.disabled = choose.disabled = remove.disabled = true;
-    d.append(el("p",source.file.name),box,el("p","JPEG・PNG（10MBまで）を選択、ドロップ、または Ctrl＋V で貼り付け"),
-      file,div("row",choose,remove,download),label,el("p","同じフォルダに初回の .mp3.bak を1つ残します。既存のバックアップは上書きしません。"),
+    d.append(el("p",source.file.name),box,exports,el("p","JPEG・PNG（10MBまで）を選択、ドロップ、または Ctrl＋V で貼り付け"),
+      file,div("row",choose,remove),label,el("p","同じフォルダに初回の .mp3.bak を1つ残します。既存のバックアップは上書きしません。"),
       message,div("row",cancel,commit));
     d.oncancel = e => { if (busy) e.preventDefault(); };
     d.ondragover = e => e.preventDefault();
@@ -273,7 +294,19 @@ const mp3Cover = (() => {
       box.textContent = original ? "画像を表示できません" : "埋め込み画像はありません";
       if (original) {
         originalImage = await display(original,0).catch(()=>null);
-        download.hidden = !originalImage;
+        if (originalImage) {
+          format = await pictureFormat(original);
+          const {naturalWidth: w, naturalHeight: h} = originalImage;
+          details.append(el("strong","現在の埋め込み画像"),el("span",format),
+            el("span",w + " × " + h + " px"),el("span",capacity(original.size)));
+          details.title = original.size.toLocaleString("ja-JP") + " バイト";
+          png.hidden = format !== "PNG";
+          if (format !== "JPEG") {
+            jpg.textContent = "JPGに変換して保存";
+            jpg.title = "透明部分は白になります";
+          }
+          exports.hidden = false;
+        }
       }
       if (!d.open) return;
       const initialInfo = await inspect(source.file);

@@ -2061,3 +2061,21 @@ dialog.coverEditor { width: min(540px,94vw); font-size: 14px; overflow-wrap: any
 .coverEditor label { display:flex; align-items:center; gap:6px; margin-top:18px; }
 .coverEditor .row { justify-content: center; }
 .coverResult { grid-column: 1 / -1; color: var(--accent); text-align: center; font-size: 13px; }
+
+.coverExports {
+  background: var(--bg);
+  border-radius: 12px;
+  margin-top: 10px;
+  padding: 12px;
+  font-size: 13px;
+}
+.coverExports > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.coverExports strong { color: var(--muted); }
+.coverExports .row { margin: 10px 0 0; flex-wrap: wrap; }
+.coverExports button { background: var(--panel); color: var(--accent); }
