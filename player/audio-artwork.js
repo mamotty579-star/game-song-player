@@ -455,7 +455,7 @@ const libraryPictures = (() => {
     if (memory.size > 80) memory.delete(memory.keys().next().value);
     return record.src;
   }
-  async function shrink(blob) {
+  async function shrink(blob, jacket) {
     if (!blob?.size) return "";
     const image = new Image();
     const url = URL.createObjectURL(blob);
@@ -463,81 +463,84 @@ const libraryPictures = (() => {
       image.src = url;
       await image.decode();
       const canvas = document.createElement("canvas");
-      const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight));
+      const scale = Math.min(1, (jacket ? 480 : 96) / Math.max(image.naturalWidth, image.naturalHeight));
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/webp", 0.82);
+      return canvas.toDataURL("image/webp", jacket ? 0.92 : 0.82);
     } finally {
       URL.revokeObjectURL(url);
     }
   }
-  const needed = (id) => [...visible.values()].includes(id);
-  async function load(id) {
+  // 通常リストとジャケット一覧でキャッシュ・読み込み中の処理を分ける。
+  const jacketKey = (id) => "jacket480:" + id;
+  async function load(id, cacheKey, jacket) {
+    const needed = () => [...visible.values()].includes(cacheKey);
     const source = id.startsWith("#") ? await localMedia.source(id) : null;
     const file = source?.file;
     const format = file?.name.split(".").pop().toLowerCase();
-    if (!needed(id)) return;
+    if (!needed()) return;
     const version = file ? JSON.stringify([file.name, file.size, file.lastModified,
       source.imageRevision, source.images]) : "yt";
-    const old = memory.get(id) || await cache(id);
-    if (old?.version === version && Date.now() - old.time < week) return remember(id, old);
-    if (!needed(id)) return;
+    const old = memory.get(cacheKey) || await cache(cacheKey);
+    if (old?.version === version && Date.now() - old.time < week) return remember(cacheKey, old);
+    if (!needed()) return;
     let src;
     if (file) {
       const parser = {mp3:audioArtwork.mp3,mp4:audioArtwork.mp4,m4a:audioArtwork.mp4,flac:audioArtwork.flac}[format];
-      src = parser ? await parser(file).then(shrink).catch(() => "") : "";
+      src = parser ? await parser(file).then(blob => shrink(blob, jacket)).catch(() => "") : "";
       for (const name of source.images) {
-        if (src || !needed(id)) break;
+        if (src || !needed()) break;
         try {
           const blob = source.cover ? await source.cover(name) : await (await source.dir.getFileHandle(name)).getFile();
-          src = await shrink(blob);
+          src = await shrink(blob, jacket);
         } catch {
           // 壊れた画像は飛ばし、次の同一IDの画像を試す。
         }
       }
-      if (!needed(id) || (!src && source.images.length)) return;
+      if (!needed() || (!src && source.images.length)) return;
 
     } else {
-      const url = "https://i.ytimg.com/vi/" + id + "/default.jpg";
+      const url = "https://i.ytimg.com/vi/" + id + (jacket ? "/hqdefault.jpg" : "/default.jpg");
       try {
         const response = await fetch(url, {
           credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(8000),
         });
         if (!response.ok) return;
-        src = await shrink(await response.blob());
+        src = await shrink(await response.blob(), jacket);
       } catch {
-        // CORS が許可されない場合は YouTube の小画像とブラウザの HTTP キャッシュを使う。
+        // CORS が許可されない場合は YouTube の画像とブラウザの HTTP キャッシュを使う。
         return url;
       }
     }
     const record = { version, src, time: Date.now() };
-    void cache(id, record);
-    return remember(id, record);
+    void cache(cacheKey, record);
+    return remember(cacheKey, record);
   }
-  async function show(button, id) {
-    if (!pending.has(id)) pending.set(id, load(id).finally(() => pending.delete(id)));
-    const src = await pending.get(id);
-    if (!src || visible.get(button) !== id) return;
+  async function show(button, cacheKey) {
+    const id = button.dataset.pictureId;
+    if (!pending.has(cacheKey)) pending.set(cacheKey, load(id, cacheKey, cacheKey !== id).finally(() => pending.delete(cacheKey)));
+    const src = await pending.get(cacheKey);
+    if (!src || visible.get(button) !== cacheKey) return;
     const image = new Image();
     image.alt = "";
     image.draggable = false;
     image.referrerPolicy = "no-referrer";
     image.src = src;
     await image.decode();
-    if (visible.get(button) === id && button.isConnected && !button.querySelector("img")) button.prepend(image);
+    if (visible.get(button) === cacheKey && button.isConnected && !button.querySelector("img")) button.prepend(image);
   }
   function pump() {
     if (timer) return;
     while (running < 3 && waiting.size) {
       const button = waiting.values().next().value;
       waiting.delete(button);
-      const id = visible.get(button);
-      if (!id || !button.isConnected) continue;
+      const cacheKey = visible.get(button);
+      if (!cacheKey || !button.isConnected) continue;
       running++;
-      show(button, id).catch(() => {}).finally(() => { running--; pump(); });
+      show(button, cacheKey).catch(() => {}).finally(() => { running--; pump(); });
     }
   }
   function reset() {
@@ -556,7 +559,8 @@ const libraryPictures = (() => {
       for (const { target, isIntersecting, intersectionRatio } of entries) {
         if (!target.isConnected) continue;
         if (isIntersecting && intersectionRatio > 0) {
-          visible.set(target, target.dataset.pictureId);
+          const id = target.dataset.pictureId;
+          visible.set(target, $("rows").classList.contains("jackets") ? jacketKey(id) : id);
           waiting.add(target);
         } else {
           waiting.delete(target);
@@ -588,9 +592,11 @@ const libraryPictures = (() => {
     if (e.key === "gameSongPlayer." + preference && typeof initialized !== "undefined" && initialized) render();
   });
   async function invalidate(id) {
-    await pending.get(id)?.catch(() => {});
-    memory.delete(id);
-    await cache(id, {version:"invalid"});
+    await Promise.all([id, jacketKey(id)].map(async cacheKey => {
+      await pending.get(cacheKey)?.catch(() => {});
+      memory.delete(cacheKey);
+      await cache(cacheKey, {version:"invalid"});
+    }));
   }
   return { reset, watch, setting, invalidate };
 })();

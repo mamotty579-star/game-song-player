@@ -16,7 +16,7 @@
     "vendor/fflate-0.8.2.min.js",
     "library-data.js?v=73",
     "local-media.js?v=77",
-    "audio-artwork.js?v=77",
+    "audio-artwork.js?v=78",
     "mp3-cover.js?v=76",
     "media-tools.js?v=51",
     "library.js?v=77",
