@@ -190,6 +190,15 @@ const kindLabel = $("kind")?.closest("label");
 if (kindLabel) kindLabel.before(formatLabel);
 else $("filterFields").prepend(formatLabel);
 $("sort").add(new Option(formatColumn, formatColumn), $("sort").querySelector('[value="shuffle"]'));
+const ratingFilter=el("select");
+ratingFilter.id="ratingFilter";
+ratingFilter.add(new Option("指定なし",""));
+ratingFilter.add(new Option("未評価","0"));
+for(let i=1;i<=5;i++)ratingFilter.add(new Option("★ "+i+" 以上",String(i)));
+const ratingLabel=el("label","評価");
+ratingLabel.append(ratingFilter);
+$("filterFields").append(ratingLabel);
+$("sort").add(new Option("評価","評価"),$("sort").querySelector('[value="shuffle"]'));
 const inputs = [...$("filterFields").querySelectorAll("input,select")];
 const defaults = Object.fromEntries(inputs.map((i) => [i.id, i.value]));
 let filters = { ...defaults },
@@ -202,7 +211,7 @@ const orderKey = management ? "order.admin.v1" : "order.index.v1";
 const poolDirection = management ? -1 : 1;
 function initialDirection(column) {
   if (!column) return poolDirection;
-  return column === "発売日" ? -1 : 1;
+  return column === "評価" || column === "発売日" ? -1 : 1;
 }
 function loadOrders() {
   const saved = read(orderKey, {});
@@ -307,6 +316,7 @@ function matchSong(criteria, query) {
   const words = searchKana(query).split(/\s+/).filter(Boolean);
   const filters = criteria;
   return (r) => {
+    if (filters.ratingFilter && (filters.ratingFilter === "0" ? libraryTools.score(r)>0 : libraryTools.score(r)<+filters.ratingFilter)) return false;
     if (filters.playbackFormat && !formatMatches(r, filters.playbackFormat)) return false;
     const year = Number(String(r.発売日 || "").slice(0, 4));
     if ((filters.from && year < +filters.from) || (filters.until && (!year || year > +filters.until)))
@@ -353,6 +363,7 @@ function orderedSongs(rows, id = "all") {
   return rows.sort((r, s) => compareSongs(r, s, col, direction));
 }
 function compareSongs(r, s, col, direction) {
+  if (col === "評価") return direction*(libraryTools.score(r)-libraryTools.score(s));
   if (col === formatColumn) return direction * collator.compare(playbackFormat(r), playbackFormat(s));
   const x = sortValue(r, col),
     y = sortValue(s, col);
@@ -635,6 +646,7 @@ function songRow(entry, index) {
   playButton.className = "coverBtn";
   libraryPictures.watch(playButton, r);
   const info = trackInfo(r);
+  if (!moving && !isDemo(r)) libraryTools.actions(info,r);
   if (entry?.error) info.append(el("small", "再生不可 ・ " + entry.error));
   info.title = r.曲名 + " を再生";
   info.onclick = (event) => {
@@ -646,7 +658,7 @@ function songRow(entry, index) {
     "song" + (live ? " live" : ""),
     playButton,
     info,
-    tab === "all" ? addButton(r) : ib("close", "このタブから外す", () => removeEntries(new Set([entry]))),
+    tab === "all" || getTab(tab)?.rule ? addButton(r) : ib("close", "このタブから外す", () => removeEntries(new Set([entry]))),
     management
       ? ib("more", r.曲名 + " を編集", () => edit(r))
       : isPersonal(r) || (publicSongs.includes(r) && originals.has(originalKey(r)))
@@ -665,8 +677,8 @@ function visibleEntries(list, criteria, query) {
   const allowed = criteria.source === "all" ? null : new Set(pool(criteria.source));
   const visible = list.entries.filter((e) => e.song && (!allowed || allowed.has(e.song)) && match(e.song));
   // 再検索・変換版の切替後も、端末で使用する形式の順を再生順に反映する。
-  if (list.order?.column === formatColumn)
-    visible.sort((a, b) => compareSongs(a.song, b.song, formatColumn, list.order.direction));
+  if ([formatColumn,"評価"].includes(list.order?.column))
+    visible.sort((a, b) => compareSongs(a.song, b.song, list.order.column, list.order.direction));
   return visible;
 }
 function render() {
@@ -691,13 +703,14 @@ function render() {
       ? "デモ曲を表示中 ・ 「曲を登録」で自分の曲を登録"
       : "";
   const pane = $("rows");
+  libraryTools.layout();
   libraryPictures.reset();
   pane.replaceChildren();
   if (!results.length) {
     pane.append(
       div(
         "empty",
-        list && !list.entries.length
+        list && !list.rule && !list.entries.length
           ? "タブ名の右の曲数で追加先を指定し、「すべて」で曲の＋を押してください"
           : "該当する曲がありません",
       ),

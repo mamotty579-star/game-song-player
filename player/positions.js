@@ -80,7 +80,7 @@ function updatePositionTools(list) {
   $("selectionMenu").setAttribute("aria-pressed", moving);
   $("selectionCount").textContent = selected.size + "曲選択";
   for (const id of ["moveTop", "moveUp", "moveDown", "moveBottom"]) $(id).disabled = !selected.size;
-  $("clear").hidden = tab === "all";
+  $("clear").hidden = tab === "all" || !!getTab(tab)?.rule;
 }
 $("selectionMenu").onclick = () => {
   if (moving) stopMoving();

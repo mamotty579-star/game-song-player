@@ -50,7 +50,7 @@ const localMedia = (() => {
       next.set(id, path.slice(path.lastIndexOf(".") + 1).toUpperCase());
     }
     formats = next;
-    if (initialized) render();
+    if (initialized) { libraryTools.updateSmart(); render(); }
   }
   async function loadFormats() {
     try {
@@ -166,6 +166,7 @@ const localMedia = (() => {
         dir,
         images: row.images || [],
         imageRevision: row.images?.length ? sourceFolder.scanned : 0,
+        preferredLyrics: read("lyricsFile."+id,""),
         lyrics: row.lyrics || [],
       };
     } catch (e) {
@@ -920,5 +921,5 @@ const localMedia = (() => {
     }
     run();
   }
-  return { source, open, tagsForImport, rescanAfterImport, loadFormats, format: (id) => formats.get(id) };
+  return { readIndex, source, open, tagsForImport, rescanAfterImport, loadFormats, format: (id) => formats.get(id) };
 })();

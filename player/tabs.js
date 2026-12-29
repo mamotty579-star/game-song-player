@@ -9,7 +9,8 @@ const getTab = (id) => customTabs.find((t) => t.id === id);
 const makeEntry = (song) => ({ ref: key(song), song });
 const makeTab = (name, entries = []) => ({ id: crypto.randomUUID(), name, entries });
 function packTabs(lists) {
-  return lists.map(({ id, name, entries, order }) => ({
+  return lists.map(({ id, name, entries, order, rule }) => ({
+    rule,
     id,
     name,
     keys: entries.map((e) => e.ref),
@@ -33,6 +34,8 @@ function unpackTab(saved) {
   }));
   return {
     id: saved.id,
+    rule: saved.rule && typeof saved.rule.query==="string" && saved.rule.filters &&
+      Object.values(saved.rule.filters).every(v=>typeof v==="string") ? saved.rule : undefined,
     name: saved.name,
     entries,
     order: sorted ? { column: order.column, direction: order.direction } : null,
@@ -87,7 +90,7 @@ function readTabs() {
       const old = existing.get(t.id);
       if (
         old &&
-        old.name === t.name &&
+        old.name === t.name && JSON.stringify(old.rule)===JSON.stringify(t.rule) &&
         old.entries.length === t.keys.length &&
         old.entries.every((e, i) => e.ref === t.keys[i])
       )
@@ -170,6 +173,10 @@ function updateDestinations() {
     const selected = t.id === destination;
     count.setAttribute("aria-pressed", selected);
     count.title = "「" + t.name + "」" + (selected ? "の追加先指定を解除" : "を追加先に指定");
+    if(t.rule) {
+      count.title="スマートタブの条件　"+t.rule.label;
+      count.onclick=()=>notify(count.title);
+    }
     count.setAttribute("aria-label", t.entries.length + "曲、" + count.title);
   }
 }
@@ -273,16 +280,16 @@ phoneTabs.addEventListener("change", layoutTabs);
 document.fonts.ready.then(layoutTabs);
 function drawTabs() {
   const strip = $("tabStrip");
-  if (destination && !getTab(destination)) {
+  if (destination && (!getTab(destination)||getTab(destination).rule)) {
     destination = "";
     write(targetKey, "");
   }
   strip.replaceChildren();
   for (const t of [{ id: "all", name: "すべて" }, ...customTabs]) {
     const button = btn("", () => setTab(t.id));
-    button.append(el("span", t.name));
+    button.append(el("span", (t.rule?"✦ ":"")+t.name));
     button.dataset.tabId = t.id;
-    button.title = t.name;
+    button.title = t.rule ? "スマートタブ　"+t.rule.label : t.name;
     button.setAttribute("aria-pressed", t.id === tab);
     if (t.id === "all") button.id = "all";
     else {
@@ -380,6 +387,7 @@ function nameDialog(list = null) {
   };
   d.className = "tabDialog";
   d.append(form);
+  if(!list && tab==="all") d.append(action("検索・絞り込みからスマートタブを作成",()=>{d.close();libraryTools.smartDialog();}));
   input.focus();
   input.select();
 }
@@ -478,6 +486,7 @@ function chooseTabs(rows, suggestedName = "") {
   d.append(el("p", rows.length === 1 ? rows[0].曲名 : rows.length + "曲をまとめて追加"), choices);
   const checks = [];
   for (const t of customTabs) {
+    if(t.rule) continue;
     const label = el("label");
     const box = el("input");
     box.type = "checkbox";
@@ -490,7 +499,7 @@ function chooseTabs(rows, suggestedName = "") {
   input.placeholder = "＋ 新しいタブ名";
   input.setAttribute("aria-label", "新しいタブ名");
   input.value = suggestedName;
-  const existing = customTabs.find((t) => t.name === suggestedName);
+  const existing = customTabs.find((t) => !t.rule && t.name === suggestedName);
   let edited = false;
   input.oninput = () => {
     edited = true;

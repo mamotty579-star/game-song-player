@@ -130,6 +130,8 @@ function syncSongs(replacements = new Map()) {
       migrated = true;
     }
   }
+  libraryTools.migrate(replacements);
+  libraryTools.updateSmart();
   if (migrated) commitTabs(customTabs);
   if (current) {
     const replacement = resolveKey(key(current.r));
@@ -374,6 +376,8 @@ function releaseLocalVideo(switching = false) {
   if (!localVideo) return;
   const media = localVideo;
   localVideo = null;
+  soundTools.stop(media);
+  libraryTools.layout();
   localLyrics.clear();
   $("audioArtwork")?.remove();
   const fade = audioFades.get(media);
@@ -417,8 +421,10 @@ async function playLocal(id, pos, start, token) {
   if (token !== attempt) return;
   const media = el(source.audioOnly ? "audio" : "video");
   localVideo = media;
+  libraryTools.layout();
   media.id = source.audioOnly ? "localAudio" : "localVideo";
   media.controls = media.playsInline = true;
+  soundTools.start(media, source, id);
   if (source.audioOnly) prepareFade(media);
   equalizer.attach();
   media.onloadedmetadata = () => {
@@ -803,7 +809,7 @@ if (resetButton) {
       prefStore,
       "gameSongPlayer.metrics",
       "gameSongPlayer.queue." + mode + ".v1",
-      ...[targetKey, sessionKey, manualKey, orderKey].map((k) => "gameSongPlayer." + k),
+      ...["stars."+mode,"jackets."+mode,targetKey, sessionKey, manualKey, orderKey].map((k) => "gameSongPlayer." + k),
       plStorage,
     );
     try {

@@ -414,7 +414,7 @@ const audioArtwork = (() => {
     }, { once: true });
     update();
   }
-  return { show, preview, mp4: m4a, mp3, mp3Tags, mp3Lyrics, readTags };
+  return { flac, readImage, show, preview, mp4: m4a, mp3, mp3Tags, mp3Lyrics, readTags };
 })();
 
 // ライブラリの縮小画像。表示中の行だけを対象とし、元画像は保持しない。
@@ -478,17 +478,17 @@ const libraryPictures = (() => {
   async function load(id) {
     const source = id.startsWith("#") ? await localMedia.source(id) : null;
     const file = source?.file;
-    const mp4 = file && /\.mp4$/i.test(file.name);
-    const video = mp4 || (file && /\.webm$/i.test(file.name));
+    const format = file?.name.split(".").pop().toLowerCase();
     if (!needed(id)) return;
     const version = file ? JSON.stringify([file.name, file.size, file.lastModified,
-      ...(video ? [source.imageRevision, source.images] : [])]) : "yt";
+      source.imageRevision, source.images]) : "yt";
     const old = memory.get(id) || await cache(id);
     if (old?.version === version && Date.now() - old.time < week) return remember(id, old);
     if (!needed(id)) return;
     let src;
-    if (video) {
-      src = mp4 ? await shrink(await audioArtwork.mp4(file)).catch(() => "") : "";
+    if (file) {
+      const parser = {mp3:audioArtwork.mp3,mp4:audioArtwork.mp4,m4a:audioArtwork.mp4,flac:audioArtwork.flac}[format];
+      src = parser ? await parser(file).then(shrink).catch(() => "") : "";
       for (const name of source.images) {
         if (src || !needed(id)) break;
         try {
@@ -499,8 +499,7 @@ const libraryPictures = (() => {
         }
       }
       if (!needed(id) || (!src && source.images.length)) return;
-    } else if (file) {
-      src = await shrink(await audioArtwork.mp3(file));
+
     } else {
       const url = "https://i.ytimg.com/vi/" + id + "/default.jpg";
       try {
@@ -550,9 +549,9 @@ const libraryPictures = (() => {
     waiting.clear();
   }
   function watch(button, song) {
-    if (!enabled || !window.IntersectionObserver || isDemo(song)) return;
+    if ((!enabled && !$("rows").classList.contains("jackets")) || !window.IntersectionObserver || isDemo(song)) return;
     const id = key(song);
-    if (!id || (id.startsWith("#") ? !["MP3", "MP4", "WEBM"].includes(localMedia.format(id)) : !/^[\w-]{11}$/.test(id))) return;
+    if (!id || (id.startsWith("#") ? !["MP3", "MP4", "WEBM", "M4A", "FLAC"].includes(localMedia.format(id)) : !/^[\w-]{11}$/.test(id))) return;
     if (!observer) observer = new IntersectionObserver((entries) => {
       for (const { target, isIntersecting, intersectionRatio } of entries) {
         if (!target.isConnected) continue;
@@ -582,7 +581,7 @@ const libraryPictures = (() => {
     };
     const label = el("label");
     label.className = "pictureSetting";
-    label.append(input, "ライブラリに画像を表示（MP3・MP4・WebM・YouTube）");
+    label.append(input, "ライブラリに画像を表示（MP3・M4A・FLAC・MP4・WebM・YouTube）");
     return label;
   }
   window.addEventListener("storage", (e) => {

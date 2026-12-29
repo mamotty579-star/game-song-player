@@ -19,19 +19,19 @@ const equalizer = (() => {
   const saved = Array.isArray(state.saved) ? state.saved.filter(x => typeof x?.name === "string" && valid(x.values)) : [];
   let selection = Number.isInteger(state.selection) ? state.selection : 0;
   const sources = new WeakMap();
-  let head, filters, refresh;
+  let trim, head, filters, refresh;
   const button = ib("filter", "イコライザー", open);
   button.id = "equalizer";
   button.querySelector("path").setAttribute("d","M4 3v10m0 4v4M12 3v4m0 4v10M20 3v9m0 4v5M2 13h4v4H2zM10 7h4v4h-4zM18 12h4v4h-4z");
   $("realClock").before(button);
   function paint() {
-    button.classList.toggle("activeEQ", enabled);
-    button.title = "イコライザー " + (enabled ? "ON" : "OFF");
+    button.classList.toggle("activeEQ", needed());
+    button.title = "イコライザー・音声設定" + (needed() ? "（使用中）" : "");
   }
+  const needed = () => enabled || soundTools.wanted();
   paint();
-
   function warm() {
-    if (!enabled) return;
+    if (!needed()) return;
     try {
       fadeContext ??= new AudioContext();
       if (fadeContext.state !== "running") fadeContext.resume().then(attach).catch(() => refresh?.());
@@ -48,8 +48,11 @@ const equalizer = (() => {
         node.Q.value = 1.41;
         return node;
       });
+      const tools = soundTools.connect(ctx);
+      tools.output.connect(input);
       filters.reduce((last, node) => last.connect(node), input).connect(ctx.destination);
-      head = input;
+      head = tools.input;
+      trim = input;
       tune();
     }
     return head;
@@ -63,16 +66,17 @@ const equalizer = (() => {
       peak = Math.max(peak, gain + 0.25 * (Math.max(0,values[i-1] || 0) + Math.max(0,values[i+1] || 0)));
       node.gain.setTargetAtTime(gain, fadeContext.currentTime, 0.012);
     });
-    head.gain.setTargetAtTime(enabled ? 10 ** (-peak / 20) : 1, fadeContext.currentTime, 0.012);
+    trim.gain.setTargetAtTime(enabled ? 10 ** (-peak / 20) : 1, fadeContext.currentTime, 0.012);
   }
   function attach() {
     const media = localVideo;
-    if (enabled && media && !sources.has(media) && fadeContext?.state === "running") {
+    if (needed() && media && !sources.has(media) && fadeContext?.state === "running") {
       try {
         const dest = output();
         const node = fadeContext.createMediaElementSource(media);
         node.connect(dest);
         sources.set(media,node);
+        soundTools.apply();
       } catch { /* 未対応環境は通常再生を維持 */ }
     }
     refresh?.();
@@ -87,7 +91,7 @@ const equalizer = (() => {
     refresh?.();
   }
   function open() {
-    const d = modal("イコライザー");
+    const d = modal("イコライザー・音声設定");
     d.className = "eqDialog";
     const toggle = btn("", () => {
       enabled = !enabled;
@@ -151,7 +155,7 @@ const equalizer = (() => {
       update();
     });
     refresh = () => {
-      status.textContent = enabled && localVideo && !sources.has(localVideo)
+      status.textContent = needed() && localVideo && !sources.has(localVideo)
         ? "この環境では音声調整を開始できません。もう一度オンにしてください。"
         : "PC内の音声・動画に適用します。YouTubeは対象外です。";
     };
@@ -175,6 +179,7 @@ const equalizer = (() => {
     }
     d.append(div("row",toggle,select),status,grid,el("p","周波数（Hz）　音量 ±12 dB　自動音量補正付き"),
       div("row",btn("名前を付けて保存",()=>nameFor()),rename,remove,reset));
+    d.append(soundTools.controls(() => { warm(); attach(); paint(); }));
     options();
     update(false);
   }

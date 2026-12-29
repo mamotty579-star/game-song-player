@@ -74,6 +74,8 @@ const localLyrics = (() => {
     return { name, cues: rows };
   }
   async function load(source, signal) {
+    const saved=source.preferredLyrics;
+    if(saved && !saved.includes("/") && !saved.includes("\\") && /\.(txt|lrc|vtt)$/i.test(saved)) source.lyrics=[saved,...source.lyrics.filter(n=>n!==saved)];
     for (const name of source.lyrics || []) {
       if (signal.aborted) return;
       try {
@@ -318,5 +320,5 @@ const localLyrics = (() => {
     };
     update();
   }
-  return { show, clear };
+  return { show, clear, parse, decode, load };
 })();
