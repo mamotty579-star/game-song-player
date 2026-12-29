@@ -15,17 +15,18 @@
     "demo.js?v=34",
     "vendor/fflate-0.8.2.min.js",
     "library-data.js?v=50",
-    "local-media.js?v=69",
+    "local-media.js?v=71",
     "audio-artwork.js?v=59",
     "media-tools.js?v=51",
     "library.js?v=61",
     "excel.js?v=53",
     "admin-review.js?v=49",
-    "admin.js?v=70",
+    "admin.js?v=71",
     "tabs.js?v=62",
     "positions.js?v=61",
     "lyrics.js?v=52",
-    "playback.js?v=58",
+    "equalizer.js?v=71",
+    "playback.js?v=71",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;

@@ -317,7 +317,7 @@ function paused() {
   render();
 }
 let localVideo = null;
-// 音声ファイルの切り替えだけを滑らかにする。動画やYouTubeは接続しない。
+// 音声ファイルはイコライザーの前段でフェードする。
 let fadeContext;
 const audioFades = new WeakMap();
 function prepareFade(media) {
@@ -328,7 +328,7 @@ function prepareFade(media) {
     if (fadeContext.state === "running") {
       const node = fadeContext.createGain();
       node.gain.value = 0;
-      node.connect(fadeContext.destination);
+      equalizer.connectFade(media, node);
       input = fadeContext.createMediaElementSource(media);
       input.connect(node);
       gain = node;
@@ -397,12 +397,14 @@ function releaseLocalVideo(switching = false) {
 function disposeLocal(media) {
   media.pause();
   audioFades.get(media)?.close();
+  equalizer.release(media);
   URL.revokeObjectURL(media.src);
   media.removeAttribute("src");
   media.load();
   media.remove();
 }
 function resumeLocal(media) {
+  equalizer.warm();
   media.play().catch((error) => {
     if (media !== localVideo || error.name === "AbortError") return;
     if (error.name === "NotAllowedError") notify("プレイヤー内の再生ボタンを押してください");
@@ -410,6 +412,7 @@ function resumeLocal(media) {
   });
 }
 async function playLocal(id, pos, start, token) {
+  equalizer.warm();
   const source = await localMedia.source(id);
   if (token !== attempt) return;
   const media = el(source.audioOnly ? "audio" : "video");
@@ -417,6 +420,7 @@ async function playLocal(id, pos, start, token) {
   media.id = source.audioOnly ? "localAudio" : "localVideo";
   media.controls = media.playsInline = true;
   if (source.audioOnly) prepareFade(media);
+  equalizer.attach();
   media.onloadedmetadata = () => {
     if (media !== localVideo) return;
     if (start >= media.duration) return fail("開始秒がファイルの長さ以上です");

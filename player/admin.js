@@ -236,7 +236,6 @@ function edit(r = null) {
     input.name = name;
     if (name === "公式区分") input.setAttribute("list", "officialOptions");
     if (name === "動画URL") label.className = "full";
-    if (name === "ゲーム名") label.append(el("small", "任意"));
     if (["曲名", "動画URL"].includes(name)) {
       input.required = true;
       label.append(el("small", "必須"));

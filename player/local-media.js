@@ -255,7 +255,7 @@ const localMedia = (() => {
     const parts = [];
     const cached = old.flatMap(r => r.variants || [r]);
     for (const f of folders) {
-      if (!target || f.code === target) {
+      if (!target || (Array.isArray(target) ? target.includes(f.code) : f.code === target)) {
         try {
           if (await f.root.queryPermission() !== "granted") throw Error(permission);
           const result = await collect(f.root, dialog, status, lookup, f.code);
@@ -619,23 +619,68 @@ const localMedia = (() => {
     status.setAttribute("role", "status");
     const summary = el("p");
     const list = div("mp4List");
-    function change(code, op) {
+    async function allowDrop(root) {
+      const access = await root.queryPermission({mode:"read"});
+      if (access === "granted" || !d.open) return root;
+      // ドロップだけでは読み取り権限が付与されない環境では、ユーザーの操作から許可を求める。
+      const dialog = modal("フォルダの読み取り");
+      const request = access === "prompt";
+      dialog.append(el("p", "「" + root.name + "」" + (request
+        ? "の読み取りを許可してください。"
+        : "を直接読み取れません。同じフォルダを選び直してください。")));
+      return new Promise((resolve, reject) => {
+        const cancel = () => dialog.close();
+        d.addEventListener("close",cancel,{once:true});
+        dialog.addEventListener("close", () => {
+          d.removeEventListener("close",cancel);
+          reject(new DOMException("中止","AbortError"));
+        }, {once:true});
+        const ok = btn(request ? "読み取りを許可" : "フォルダを選択", async () => {
+          ok.disabled = true;
+          try {
+            if (request) {
+              if (await root.requestPermission({mode:"read"}) !== "granted") throw Error(permission);
+              resolve(root);
+            } else {
+              const picked = await window.showDirectoryPicker({mode:"read",id:"game-song-mp4"});
+              if (!await picked.isSameEntry(root)) throw Error("ドロップしたフォルダと異なるため追加しませんでした。");
+              resolve(picked);
+            }
+          } catch (error) { reject(error); }
+          finally { dialog.close(); }
+        });
+        ok.className = "primary";
+        dialog.append(div("row",btn("キャンセル",cancel),ok));
+      });
+    }
+    function change(code, op, dropped) {
       run(async () => {
-        const chosen = op === "pick" ? await window.showDirectoryPicker({mode:"read",id:"game-song-mp4"}) : null;
+        const chosen = dropped ? await Promise.all(dropped) : op === "pick"
+          ? [await window.showDirectoryPicker({mode:"read",id:"game-song-mp4"})] : [];
+        if (dropped && (!chosen.length || chosen.some(h => h?.kind !== "directory")))
+          throw Error("フォルダだけをドロップしてください。");
+        if (dropped) {
+          for (const [i,root] of chosen.entries()) chosen[i] = await allowDrop(root);
+        }
+        if (!d.open) return;
         if (op === "remove" && !confirm(code + " の設定を解除しますか？ 登録曲とファイルは残ります。")) return;
         if (op === "scan") await authorize(code);
         return withIndexLock(async () => {
           let folders = roots(meta).map(f => ({...f})), next = meta?.next ?? folders.length;
-          let target = code;
+          let target = chosen.length ? [] : code;
           if (op === "remove") folders = folders.filter(f => f.code !== code);
-          if (chosen) {
-            await uniqueFolder(chosen, folders.filter(f => f.code !== code));
+          for (const root of chosen) {
+            await uniqueFolder(root, folders.filter(f => f.code !== code));
             if (!code) {
-              target = letter(next++);
-              folders.push({code:target, root:chosen, generation:Date.now()});
-            } else Object.assign(folders.find(f => f.code === code), {root:chosen, generation:Date.now()});
+              const id = letter(next++);
+              target.push(id);
+              folders.push({code:id, root, generation:Date.now()});
+            } else {
+              target.push(code);
+              Object.assign(folders.find(f => f.code === code), {root, generation:Date.now()});
+            }
           }
-          const result = await rebuild(meta, folders, target, d, status, null, next, !!chosen);
+          const result = await rebuild(meta, folders, target, d, status, null, next, chosen.length > 0);
           if (result && d.open) await save(result);
         });
       });
@@ -714,6 +759,25 @@ const localMedia = (() => {
     );
     batch.hidden = true;
     const controls = div("row", pick, search);
+    const drop = div("folderDrop", "ここにフォルダをドロップして追加（複数可）");
+    drop.hidden = !window.DataTransferItem?.prototype.getAsFileSystemHandle;
+    d.ondragover = event => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = pick.disabled || drop.hidden ? "none" : "copy";
+      drop.classList.toggle("dragging", !pick.disabled);
+    };
+    d.ondragleave = event => {
+      if (!d.contains(event.relatedTarget)) drop.classList.remove("dragging");
+    };
+    d.ondrop = event => {
+      event.preventDefault();
+      drop.classList.remove("dragging");
+      if (pick.disabled || drop.hidden) return;
+      // Chrome では drop イベント内で全ハンドルの取得を開始する必要がある。
+      const items = [...event.dataTransfer.items].filter(item => item.kind === "file");
+      change(null, "drop", items.map(item => item.getAsFileSystemHandle()));
+    };
     controls.style.flexWrap = "wrap";
     const filter = el("select");
     filter.setAttribute("aria-label", "検索結果の絞り込み");
@@ -734,6 +798,7 @@ const localMedia = (() => {
     d.append(
       folder,
       controls,
+      drop,
       choice,
       summary,
       batch,

@@ -1976,3 +1976,50 @@ dialog.tagUpdate { width: min(580px, 94vw); overflow-wrap: anywhere; }
 @container (max-width: 260px) {
   .moving #addall { display: none; }
 }
+
+.deckFoot #equalizer.activeEQ,
+.folderDrop.dragging {
+  color: var(--accent);
+  background: var(--soft);
+}
+.folderDrop {
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+dialog.eqDialog { width: min(580px, 96vw); }
+.eqDialog select { flex: 1; min-width: 0; }
+.eqDialog .row button { min-width: 56px; }
+.eqDialog p { font-size: 13px; color: var(--muted); }
+.eqBands {
+  display: grid;
+  grid-template-columns: repeat(10,minmax(0,1fr));
+  padding-block: 12px;
+  border-radius: 14px;
+  background: linear-gradient(var(--line),var(--line)) center / 100% 1px no-repeat var(--bg);
+}
+.eqBands label {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.eqBands output { color: var(--accent); font-weight: 700; }
+.eqBands input[type=range] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  height: clamp(110px,28dvh,190px);
+  width: min(100%,32px);
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  touch-action: none;
+}
+@media (max-width: 480px) {
+  dialog.eqDialog { padding-inline: 12px; }
+  .eqBands label { font-size: 11px; }
+}
