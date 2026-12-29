@@ -17,7 +17,7 @@
     "library-data.js?v=73",
     "local-media.js?v=74",
     "audio-artwork.js?v=74",
-    "mp3-cover.js?v=74",
+    "mp3-cover.js?v=75",
     "media-tools.js?v=51",
     "library.js?v=72",
     "excel.js?v=53",

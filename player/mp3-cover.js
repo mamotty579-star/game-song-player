@@ -129,6 +129,27 @@ const mp3Cover = (() => {
     return navigator.locks ? navigator.locks.request("gameSongPlayer.mp4",job) : job();
   }
 
+  // JPEGは再圧縮せず、透明な画像は白地に合成する。表示枠のサイズは使わない。
+  async function asJpeg(blob, img) {
+    const h = await bytes(blob.slice(0,3));
+    if (h[0] === 255 && h[1] === 216 && h[2] === 255)
+      return blob.slice(0,blob.size,"image/jpeg");
+    const canvas = el("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    try {
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(img,0,0);
+      const jpg = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",0.95));
+      if (jpg?.type !== "image/jpeg") throw Error();
+      return jpg;
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  }
+
   async function open(id,source,refresh,initial) {
     const d = modal("MP3の埋め込み画像");
     d.className = "coverEditor";
@@ -147,6 +168,26 @@ const mp3Cover = (() => {
     };
     const label = el("label");
     label.append(keep," 上書き前にバックアップを作成する");
+    // 変更・削除のプレビュー中でもファイルに埋め込まれた元画像を保存する。
+    let original, originalImage;
+    const download = btn("埋め込み画像をJPGで保存", async () => {
+      download.disabled = true;
+      try {
+        const jpg = await asJpeg(original,originalImage);
+        if (!d.open) return;
+        const link = el("a");
+        link.href = URL.createObjectURL(jpg);
+        link.download = source.file.name.replace(/\.mp3$/i,"") + ".jpg";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href),60000);
+      } catch {
+        message.textContent = "埋め込み画像をJPGに変換できませんでした。";
+      } finally {
+        download.disabled = false;
+      }
+    });
+    download.hidden = true;
+    download.title = "変更前のMP3に埋め込まれている画像を保存";
     const choose = btn("画像を選択",()=>file.click());
     const remove = btn("埋め込み画像を削除",()=>{
       ++token;
@@ -162,7 +203,7 @@ const mp3Cover = (() => {
     let info, pending, token = 0, busy = false;
     commit.disabled = choose.disabled = remove.disabled = true;
     d.append(el("p",source.file.name),box,el("p","JPEG・PNG（10MBまで）を選択、ドロップ、または Ctrl＋V で貼り付け"),
-      file,div("row",choose,remove),label,el("p","同じフォルダに初回の .mp3.bak を1つ残します。既存のバックアップは上書きしません。"),
+      file,div("row",choose,remove,download),label,el("p","同じフォルダに初回の .mp3.bak を1つ残します。既存のバックアップは上書きしません。"),
       message,div("row",cancel,commit));
     d.oncancel = e => { if (busy) e.preventDefault(); };
     d.ondragover = e => e.preventDefault();
@@ -182,6 +223,7 @@ const mp3Cover = (() => {
         img.src = url;
         await img.decode();
         if (seq === token) box.replaceChildren(img);
+        return img;
       } finally { URL.revokeObjectURL(url); }
     }
     async function pick(blob) {
@@ -227,11 +269,15 @@ const mp3Cover = (() => {
       render();
     }
     try {
+      original = await audioArtwork.mp3(source.file);
+      box.textContent = original ? "画像を表示できません" : "埋め込み画像はありません";
+      if (original) {
+        originalImage = await display(original,0).catch(()=>null);
+        download.hidden = !originalImage;
+      }
+      if (!d.open) return;
       const initialInfo = await inspect(source.file);
-      const embedded = await audioArtwork.mp3(source.file);
-      if (initialInfo.cover && !embedded) throw Error(invalid);
-      box.textContent = embedded ? "画像を表示できません" : "埋め込み画像はありません";
-      if (embedded) await display(embedded,0).catch(()=>{});
+      if (initialInfo.cover && !original) throw Error(invalid);
       if (!d.open) return;
       info = initialInfo;
       choose.disabled = false;
@@ -239,7 +285,7 @@ const mp3Cover = (() => {
       if (info.count > 1) message.textContent = "複数の画像のうち、表示中の1枚だけを変更します。";
       if (initial) pick(initial);
     } catch (error) {
-      box.textContent = "読み取り専用";
+      if (!originalImage) box.textContent = "読み取り専用";
       message.textContent = error.message;
     }
   }
