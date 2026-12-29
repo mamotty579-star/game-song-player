@@ -249,6 +249,7 @@ function edit(r = null) {
     form.append(label);
   }
   $("editor").showModal();
+  if (r) audioArtwork.preview($("editor"), form.querySelector('[name="動画URL"]'));
   $("editor").scrollTop = 0;
   $("editform").elements.namedItem("曲名").focus({ preventScroll: true });
 }

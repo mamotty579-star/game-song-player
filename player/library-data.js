@@ -729,6 +729,7 @@ function personalEdit(old = null) {
     d.append(list);
   }
   addPlaybackCheck(d, fields.動画URL);
+  if (old) audioArtwork.preview(d, fields.動画URL);
   fields["ブランド名"].addEventListener("change", () => {
     const values = [
       ...new Set(

@@ -308,23 +308,21 @@ const audioArtwork = (() => {
     return boxes("root", 0, file.size);
   }
   // 画像が壊れていても再生は続け、次の候補を試す。曲の切替後には描画しない。
-  async function show(source, player) {
-    const parse = { mp3, m4a, flac }[source.file.name.split(".").pop().toLowerCase()];
-    const embedded = await parse(source.file).catch(() => null);
+  async function readImage(source, active) {
+    const parse = { mp3, m4a, flac, mp4: m4a }[source.file.name.split(".").pop().toLowerCase()];
+    const embedded = parse ? await parse(source.file).catch(() => null) : null;
     for (const name of [null, ...source.images]) {
-      if (!player.isConnected) return;
+      if (!active()) return;
       let url;
       try {
         const blob = name ? await (await source.dir.getFileHandle(name)).getFile() : embedded;
-        if (!blob?.size || !player.isConnected) continue;
+        if (!blob?.size || !active()) continue;
         const img = new Image();
-        img.id = "audioArtwork";
         img.alt = "ジャケット画像";
         url = URL.createObjectURL(blob);
         img.src = url;
         await img.decode();
-        if (player.isConnected && !player.hidden) player.before(img);
-        return;
+        return img;
       } catch {
         // 読める画像がないときはプレイヤーの無地の背景を残す。
       } finally {
@@ -332,7 +330,58 @@ const audioArtwork = (() => {
       }
     }
   }
-  return { show, mp4: m4a, mp3, mp3Tags, mp3Lyrics, readTags };
+  async function show(source, player) {
+    const img = await readImage(source, () => player.isConnected && !player.hidden);
+    if (!img || !player.isConnected || player.hidden) return;
+    img.id = "audioArtwork";
+    player.before(img);
+  }
+
+  // 編集時は一覧の縮小キャッシュを拡大せず、選んだ1曲の画像だけを読む。
+  function preview(dialog, input) {
+    const box = el("div");
+    box.className = "editArtwork";
+    box.setAttribute("role", "status");
+    dialog.querySelector("label").before(box);
+    let timer, revision = 0;
+    async function load(id, token) {
+      const active = () => dialog.open && box.isConnected && revision === token;
+      if (!active()) return;
+      try {
+        let img;
+        if (id.startsWith("#")) {
+          const source = await localMedia.source(id);
+          if (!active()) return;
+          img = await readImage(source, active);
+        } else {
+          img = new Image();
+          img.alt = "YouTubeのサムネイル";
+          img.referrerPolicy = "no-referrer";
+          img.src = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
+          await img.decode();
+        }
+        if (active()) box.replaceChildren(img || "画像がありません");
+      } catch {
+        if (active()) box.textContent = "画像を読み込めませんでした";
+      }
+    }
+    function update(event) {
+      clearTimeout(timer);
+      const id = mediaId(input.value.trim());
+      const token = ++revision;
+      box.hidden = !id;
+      box.textContent = id ? "画像を読み込み中…" : "";
+      if (id) timer = setTimeout(() => load(id, token), event ? 300 : 0);
+    }
+    input.addEventListener("input", update);
+    dialog.addEventListener("close", () => {
+      clearTimeout(timer);
+      input.removeEventListener("input", update);
+      box.remove();
+    }, { once: true });
+    update();
+  }
+  return { show, preview, mp4: m4a, mp3, mp3Tags, mp3Lyrics, readTags };
 })();
 
 // ライブラリの縮小画像。表示中の行だけを対象とし、元画像は保持しない。
