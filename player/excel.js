@@ -151,3 +151,43 @@ function writeSongSheet(songs, filename) {
   XLSX.utils.book_append_sheet(workbook, sheet, "楽曲");
   XLSX.writeFile(workbook, filename);
 }
+
+function installFullUpdate(run) {
+  const normal = $("import");
+  const full = btn("全更新", () => run(true));
+  full.id = "fullImport";
+  full.type = "button";
+  full.disabled = normal.disabled;
+  normal.after(full);
+  normal.onclick = () => run(false);
+  $("importError").before(el("p", "全更新では先頭シートにない曲を" +
+    (management ? "下書き" : "個人追加曲") + "から削除します。実行前に削除対象を確認できます。"));
+}
+async function fullUpdateRows(before, next, ids, added, updated, blank) {
+  const kept = next.filter(r => ids.has(key(r)));
+  if (!kept.length) throw Error("先頭シートに取り込める曲がないため、全更新を中止しました。");
+  const removed = before.filter(r => !ids.has(key(r)));
+  const d = modal("全更新の確認");
+  d.id = "fullUpdateReview";
+  d.append(el("p", "追加 " + added + "曲　更新 " + updated + "曲　削除 " + removed.length + "曲"),
+    el("p", (management ? "下書き" : "個人追加曲") + "は全更新後に " + kept.length + "曲になります。"));
+  if (blank) d.append(el("p", "URLが空欄の " + blank + "行は照合できません。削除対象を確認してください。"));
+  if (removed.length) {
+    const list = div("fullUpdateList");
+    list.style.cssText = "max-height:32vh;overflow:auto;overflow-wrap:anywhere";
+    list.append(el("strong", "削除する曲"));
+    for (const r of removed) list.append(el("p", r.曲名 + "　" + r.動画URL));
+    d.append(list);
+  }
+  d.append(el("p", "元ファイル、再生履歴、評価、公式チャンネル登録は残ります。開始秒・終了秒は空欄なら現在の値を維持します。"));
+  const ok = btn(removed.length ? removed.length + "曲を削除して全更新" : "全更新を実行", () => d.close("apply"));
+  ok.className = "primary";
+  const cancel = btn("戻る", () => d.close());
+  d.append(div("row", cancel, ok));
+  cancel.focus();
+  return new Promise(resolve => d.addEventListener("close", () =>
+    resolve(d.returnValue === "apply" ? kept : null), { once: true }));
+}
+function keepPlaybackTimes(fields, old) {
+  if (old) for (const c of ["開始秒", "終了秒"]) if (!fields[c]) fields[c] = old[c] ?? "";
+}

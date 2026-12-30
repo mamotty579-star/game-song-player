@@ -42,11 +42,13 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }, mp3) 
   const protectedKeys = publicVideoIds();
   const added = [],
     updated = [];
-  let skipped = 0;
+  let skipped = 0, blank = 0;
+  const ids = new Set();
   const origin = headers.indexOf("登録元");
   for (const [index, row] of rows.entries()) {
     if (!row.some((x) => String(x).trim())) continue;
     const fields = fieldsAt(row);
+    if (!fields.動画URL) blank++;
     if (String(row[origin] ?? "").trim() === "公開曲" || fields.動画URL === "") {
       skipped++;
       continue;
@@ -57,6 +59,7 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }, mp3) 
         skipped++;
         continue;
       }
+      ids.add(ref);
       const old = personal.get(ref);
       if (fields.発売日) fields.発売日 = dateAt(index, fields.発売日);
       mp3.fill(fields, old);
@@ -71,7 +74,7 @@ function planPersonalImport({ headers, rows, fieldsAt, dateAt, firstRow }, mp3) 
       throw Error(`${firstRow + index}行目　${e.message}`);
     }
   }
-  return { songs: [...personal.values()], added, updated, skipped };
+  return { songs: [...personal.values()], added, updated, skipped, ids, blank };
 }
 
 const importDialog = $("importDialog");
@@ -80,7 +83,7 @@ let pendingImport = null,
 function clearImport() {
   previewVersion++;
   pendingImport = null;
-  $("import").disabled = true;
+  $("fullImport").disabled = $("import").disabled = true;
   $("importError").textContent = "";
   $("importPreview").replaceChildren();
 }
@@ -111,6 +114,8 @@ $("file").onchange = async () => {
     const { added, updated, skipped } = plan;
     preview.textContent =
       `追加 ${added.length}曲　更新 ${updated.length}曲　スキップ ${skipped}曲` + mp3.summary;
+    pendingImport = { ...plan, mp3, before: personalSongs };
+    $("fullImport").disabled = !plan.ids.size;
     if (!added.length && !updated.length) {
       preview.append(el("p", "追加・更新する曲がありません。"));
       return;
@@ -121,7 +126,6 @@ $("file").onchange = async () => {
       for (const r of updated) detail.append(el("div", r.曲名 + "　" + r.動画URL));
       preview.append(detail);
     }
-    pendingImport = { ...plan, mp3 };
     $("import").disabled = false;
   } catch (e) {
     if (!stillSelected()) return;
@@ -129,20 +133,35 @@ $("file").onchange = async () => {
     $("importError").textContent = e.message;
   }
 };
-$("import").onclick = () => {
+installFullUpdate(async full => {
   if (!pendingImport) return;
   try {
     ensurePersonalData();
-    const { songs, added, updated, mp3 } = pendingImport;
+    const plan = pendingImport;
+    let { songs, added, updated, mp3, ids, blank, before } = plan;
+    if (before !== personalSongs) throw Error("個人曲が変更されました。ファイルを選び直してください。");
+    let deleted = 0;
+    if (full) {
+      const kept = await fullUpdateRows(before, songs, ids, added.length, updated.length, blank);
+      if (!kept || plan !== pendingImport || !importDialog.open) return;
+      deleted = songs.length - kept.length;
+      const old = new Map(before.map(r => [key(r), r]));
+      songs = kept.map(r => {
+        const fields = { ...r };
+        keepPlaybackTimes(fields, old.get(key(r)));
+        return validatePersonal(fields);
+      });
+    }
     if (!personalCommit(songs))
       throw Error("保存できません。ブラウザの空き容量と保存設定を確認してください。");
     importDialog.close();
     resetLibrary();
     const message = `個人追加曲を保存しました　追加 ${added.length}曲・更新 ${updated.length}曲`;
+    const summary = message + (full ? "・削除 " + deleted + "曲" : "");
     const isLocal = (r) => localVideoId(r.動画URL);
-    if (added.some(isLocal) || updated.some(isLocal)) void mp3.rescan(message + mp3.summary);
-    else notify(message);
+    if (added.some(isLocal) || updated.some(isLocal)) void mp3.rescan(summary + mp3.summary);
+    else notify(summary);
   } catch (e) {
     $("importError").textContent = e.message;
   }
-};
+});

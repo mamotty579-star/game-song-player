@@ -20,9 +20,9 @@
     "mp3-cover.js?v=76",
     "media-tools.js?v=51",
     "library.js?v=80",
-    "excel.js?v=80",
+    "excel.js?v=84",
     "admin-review.js?v=82",
-    "admin.js?v=82",
+    "admin.js?v=84",
     "tabs.js?v=81",
     "positions.js?v=77",
     "lyrics.js?v=79",
@@ -163,7 +163,7 @@
       if (!node.textContent.includes("曲ID")) continue;
       node.textContent =
         node.tagName === "LI"
-          ? "入力ファイルに含まれていない曲は下書きに残ります。"
+          ? "通常の追加・更新では入力ファイルに含まれていない曲も残ります。"
           : "「動画URL」列のURLまたはファイルIDで照合し、一致する曲は更新します。URLの空欄は読み飛ばし、ファイル内に重複があると取り込みを中止します。";
     }
     for (const note of root.querySelectorAll("#auditDialog p")) {

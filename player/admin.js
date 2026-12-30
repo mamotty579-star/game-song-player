@@ -260,8 +260,9 @@ $("openImport").onclick = () => {
   $("importDialog").showModal();
 };
 $("cancelImport").onclick = () => $("importDialog").close();
-$("import").onclick = async () => {
-  $("import").disabled = true;
+installFullUpdate(async full => {
+  $("fullImport").disabled = $("import").disabled = true;
+  const ids = new Set();
   try {
     if (!window.XLSX) throw Error("Excelライブラリの読み込み失敗");
     let f = $("file").files[0];
@@ -285,6 +286,8 @@ $("import").onclick = async () => {
       const r = fieldsAt(row);
       const id = key(r);
       const old = byVideo.get(id);
+      if (id) ids.add(id);
+      if (full) keepPlaybackTimes(r, old);
       if (!r.動画URL) {
         skipped++;
         continue;
@@ -299,6 +302,11 @@ $("import").onclick = async () => {
       }
       mp3.fill(r, old);
       const merged = { ...old, ...r };
+      if (full) {
+        const start = seconds(merged.開始秒), end = seconds(merged.終了秒);
+        if (Number.isNaN(start) || Number.isNaN(end) || (end !== null && end <= (start ?? 0)))
+          throw Error((firstRow + j) + "行目の再生区間を確認してください。");
+      }
       if (missingSongInfo(merged))
         throw Error(
           `${firstRow + j}行目：曲名が必要です。` +
@@ -317,6 +325,7 @@ $("import").onclick = async () => {
       if (localVideoId(r.動画URL)) localVideoChanged = true;
     }
     checkVideos(draft);
+    const blank = skipped;
     const pending = await videoAudit.preview(songs, draft);
     if (!pending || !active()) return;
     const previous = new Map();
@@ -327,11 +336,18 @@ $("import").onclick = async () => {
       if (x.old) updated--;
       else added--;
     }
-    const selectedRows = draft.map(r => previous.has(r) ? previous.get(r) : r).filter(Boolean);
+    let selectedRows = draft.map(r => previous.has(r) ? previous.get(r) : r).filter(Boolean);
     const selected = pending.filter(x => x.include);
+    let deleted = 0;
+    if (full) {
+      const rows = await fullUpdateRows(songs, selectedRows, ids, added, updated, blank);
+      if (!rows || !active()) return;
+      deleted = selectedRows.length - rows.length;
+      selectedRows = rows;
+    }
     applyDraft(
       selectedRows,
-      "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + mp3.summary,
+      "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + (full ? " ／ 削除 " + deleted : "") + mp3.summary,
       undefined, selected.length ? officialReview.importState(selected) : undefined,
     );
     $("importDialog").close();
@@ -341,9 +357,9 @@ $("import").onclick = async () => {
     $("importError").textContent = e.message;
   } finally {
     $("import").removeAttribute("aria-busy");
-    $("import").disabled = false;
+    $("fullImport").disabled = $("import").disabled = false;
   }
-};
+});
 $("export").onclick = () => {
   if (!window.XLSX) return alert("Excelライブラリ未読込");
   writeSongSheet(songs, "eroge_songs.xlsx");
