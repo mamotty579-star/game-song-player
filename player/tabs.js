@@ -519,14 +519,6 @@ function chooseTabs(rows, suggestedName = "", rule, pinned) {
   input.placeholder = "＋ 新しいタブ名";
   input.setAttribute("aria-label", "新しいタブ名");
   input.value = pinned ? "" : suggestedName;
-  if (rule) {
-    const smart = action("スマートタブを作成", () => {
-      d.close();
-      libraryTools.smartDialog(rule, input.value.trim() || suggestedName);
-    });
-    smart.id = "bulkSmart";
-    choices.before(smart, el("h3", "通常タブに追加"));
-  }
   const existing = customTabs.find((t) => !t.rule && t.name === suggestedName);
   let edited = false;
   input.oninput = () => {
@@ -573,8 +565,21 @@ function chooseTabs(rows, suggestedName = "", rule, pinned) {
       ok,
     ),
   );
+  if (rule) {
+    const smart = btn("自動追加", () => {
+      const base = input.value.trim() || suggestedName || rule.label || "全曲";
+      let name = base;
+      for (let i = 2; !validName(name); i++) name = base + " (" + i + ")";
+      if (libraryTools.saveSmart(rule, name)) d.close();
+      else error.textContent = $("toast").textContent;
+    });
+    smart.id = "bulkSmart";
+    smart.title = "条件に合う曲を自動で追加する新しいスマートタブを作成";
+    ok.after(smart);
+    input.after(el("small", "自動追加の条件　" + rule.label));
+  }
   if (existing && !pinned)
-    input.after(el("small", "同じ名前のタブがあります。そのまま追加すると既存のタブに入ります。"));
+    input.after(el("small", "同じ名前のタブがあります。「追加」を押すと既存のタブに入ります。"));
   if (!customTabs.length) input.focus();
 }
 // 長押しの後にブラウザが合成するクリックで、追加が二重にならないようにする。

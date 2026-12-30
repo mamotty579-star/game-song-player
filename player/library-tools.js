@@ -65,11 +65,24 @@ const libraryTools = (() => {
     }
     if (changed && initialized) drawTabs();
   }
-  function smartDialog(preset, suggestedName) {
+  function saveSmart(rule, name, existing) {
+    const item = { ...(existing || makeTab(name)), rule };
+    if (!commitTabs(existing ? customTabs.map((t) => (t === existing ? item : t)) : [...customTabs, item]))
+      return false;
+    updateSmart();
+    views.delete(item.id);
+    if (tab === item.id) {
+      filters = { ...defaults };
+      $("query").value = "";
+    }
+    setTab(item.id);
+    return true;
+  }
+  function smartDialog() {
     const d = modal("スマートタブ");
     d.className = "studio";
     const t = getTab(tab);
-    if (t && !preset) {
+    if (t) {
       d.append(el("p", "登録条件　" + t.rule.label));
       if (t.rule.related || t.rule.also) {
         d.append(action("条件に合う曲を表示", () => {
@@ -87,9 +100,9 @@ const libraryTools = (() => {
       }
       return;
     }
-    const rule = preset || bulkRule();
+    const rule = bulkRule();
     const name = el("input");
-    const label = suggestedName || (rule.label === "全曲" ? "" : rule.label);
+    const label = rule.label === "全曲" ? "" : rule.label;
     name.placeholder = "タブ名";
     name.value = label;
     for (let i = 2; label && !validName(name.value); i++) name.value = label + " (" + i + ")";
@@ -108,17 +121,8 @@ const libraryTools = (() => {
         error.textContent = "未使用のタブ名を入力してください。";
         return;
       }
-      const item = { ...(existing || makeTab(name.value.trim())), rule };
-      if (!commitTabs(existing ? customTabs.map((t) => (t === existing ? item : t)) : [...customTabs, item]))
-        return;
-      d.close();
-      updateSmart();
-      views.delete(item.id);
-      if (tab === item.id) {
-        filters = { ...defaults };
-        $("query").value = "";
-      }
-      setTab(item.id);
+      if (saveSmart(rule, name.value.trim(), existing)) d.close();
+      else error.textContent = $("toast").textContent;
     });
     ok.className = "primary";
     d.append(
@@ -646,7 +650,7 @@ const libraryTools = (() => {
       msg.textContent = e.message;
     }
   }
-  return { score, migrate, updateSmart, layout, actions, smartDialog, bulkRule };
+  return { score, migrate, updateSmart, layout, actions, smartDialog, saveSmart, bulkRule };
 })();
 // 既存のボタンとイベントを移し、入出力・復元の処理は各画面に任せる。
 (() => {

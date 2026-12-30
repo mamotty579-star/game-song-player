@@ -2165,3 +2165,11 @@ body header .bar h1 { flex:1; min-width:0; }
   body #library .libtitle h2 { font-size:14px; }
   body #library .libtitle h2 small { margin-left:0; }
 }
+
+.tabDialog #bulkSmart { background:var(--soft); color:var(--accent); font-weight:600; }
+.tabDialog input ~ small { display:block; margin-top:8px; overflow-wrap:anywhere; }
+.tabActions:has(#bulkSmart) button { white-space:nowrap; }
+@media (max-width:420px) {
+  .tabActions:has(#bulkSmart) { gap:4px; }
+  .tabActions:has(#bulkSmart) button { padding-inline:7px; font-size:13px; }
+}

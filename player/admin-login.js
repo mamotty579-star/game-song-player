@@ -23,13 +23,13 @@
     "excel.js?v=80",
     "admin-review.js?v=49",
     "admin.js?v=79",
-    "tabs.js?v=80",
+    "tabs.js?v=81",
     "positions.js?v=77",
     "lyrics.js?v=79",
     "sound-tools.js?v=77",
     "lyric-editor.js?v=77",
     "equalizer.js?v=77",
-    "library-tools.js?v=80",
+    "library-tools.js?v=81",
     "playback.js?v=77",
   ];
 
