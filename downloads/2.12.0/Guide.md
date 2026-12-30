@@ -2,7 +2,7 @@
 
 [公開プレイヤー](https://mamotty579-star.github.io/game-song-player/player/)の公開曲と、このブラウザに追加した個人曲を、自宅のスマホやタブレットで再生できます。管理画面へのログインは不要です。
 
-**Windows 11 x64・PC版Google Chrome用**。下の「Assets」から **GameSongHome.exe** をダウンロードします。実行ファイルは未署名です。Windows実機とDefenderでの動作確認は完了していません。旧版にはDefenderによる検出の報告があります。セキュリティ警告や検出が出た場合は実行せず、保護機能を有効にしたままにしてください。
+**Windows 11 x64・PC版Google Chrome用**。公開プレイヤーの「データ管理」→「自宅配信サーバー」から **GameSongHome.exe** をダウンロードします。実行ファイルは未署名です。Windows実機とDefenderでの動作確認は完了していません。旧版にはDefenderによる検出の報告があります。セキュリティ警告や検出が出た場合は実行せず、保護機能を有効にしたままにしてください。
 
 ## 初回の設定
 
