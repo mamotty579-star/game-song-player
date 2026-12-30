@@ -736,7 +736,9 @@ setInterval(() => {
     $("duration").textContent = time(n);
   } else if (current.end !== null && position() >= current.end) next(true);
 }, 250);
+let publicCatalogReady = false;
 async function loadPublicLibrary() {
+  publicCatalogReady = false;
   try {
     if (location.protocol === "file:") throw Error("ローカル表示");
     const res = await fetch("songs.json", {
@@ -748,6 +750,7 @@ async function loadPublicLibrary() {
     if (!Array.isArray(data) || data.some((r) => !r?.曲名)) throw Error("データ形式が不正です");
     catalog = checkVideos(normalizeRows(data).filter((r) => !localVideoId(r.動画URL)));
     rememberRefs(data);
+    publicCatalogReady = res.ok;
   } catch (e) {
     $("status").textContent = "公開曲を読み込めません（" + e.message + "）";
   }

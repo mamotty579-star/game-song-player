@@ -2153,3 +2153,9 @@ body header .bar h1 { flex:1; min-width:0; }
   .tabActions:has(#bulkSmart) { gap:4px; }
   .tabActions:has(#bulkSmart) button { padding-inline:7px; font-size:13px; }
 }
+
+#data .homeDownload { border-top:1px solid var(--line); margin-top:16px; padding-top:12px; }
+#data .homeDownload h3 { margin:0; }
+#data .homeDownload a { font-size:13px; color:var(--accent); }
+#data .homeDownload a.primary { display:inline-flex; background:var(--accent); color:white; border-radius:10px; padding:10px 12px; text-decoration:none; }
+#data .homeDownload small { display:block; margin-top:10px; color:var(--muted); }
