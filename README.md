@@ -5,7 +5,7 @@ Game Song Player
 
 [公開プレイヤー](https://mamotty579-star.github.io/game-song-player/player/)の「データ管理」から、Windows用の自宅配信サーバーをダウンロードできます。スマホでは「…」から「データ管理」を開けます。
 
-**[GameSongHome.exe のダウンロードと初回設定](https://github.com/mamotty579-star/game-song-player/releases/tag/home-v2.12.0)**
+**[GameSongHome.exe のダウンロードと初回設定](https://github.com/mamotty579-star/game-song-player/releases/tag/home-v2.12.1)**
 
 Windows 11 x64 と Google Chrome に対応しています。公開画面の利用に管理者ログインは不要です。同期元を「公開画面」にすると、表示中の公開曲と、そのChromeプロフィールで追加した個人曲、タブ、曲順を共有できます。再生履歴と評価は端末ごとに保存します。
 
