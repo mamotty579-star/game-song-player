@@ -316,10 +316,23 @@ $("import").onclick = async () => {
       }
       if (localVideoId(r.動画URL)) localVideoChanged = true;
     }
-    if (!(await officialReview.changes(songs, draft))) return;
+    checkVideos(draft);
+    const pending = await videoAudit.preview(songs, draft);
+    if (!pending || !active()) return;
+    const previous = new Map();
+    for (const x of pending) {
+      if (x.include) continue;
+      previous.set(x.r, x.old);
+      skipped++;
+      if (x.old) updated--;
+      else added--;
+    }
+    const selectedRows = draft.map(r => previous.has(r) ? previous.get(r) : r).filter(Boolean);
+    const selected = pending.filter(x => x.include);
     applyDraft(
-      draft,
+      selectedRows,
       "追加 " + added + " ／ 更新 " + updated + " ／ 除外 " + skipped + mp3.summary,
+      undefined, selected.length ? officialReview.importState(selected) : undefined,
     );
     $("importDialog").close();
     resetLibrary();
@@ -439,7 +452,7 @@ $("publish").onclick = () => {
     );
   });
 };
-(() => {
+const videoAudit = (() => {
   const d = $("auditDialog"),
     body = $("auditRows");
   let results = [],
@@ -462,7 +475,7 @@ $("publish").onclick = () => {
       id = vid(r["動画URL"]),
       a = seconds(r["開始秒"]),
       b = seconds(r["終了秒"]);
-    officialReview.record(id, v?.snippet);
+
     if (!id) bad.push("URL異常");
     else if (err) warn.push(err);
     else if (!v) bad.push("削除・非公開等（取得不可）");
@@ -487,6 +500,7 @@ $("publish").onclick = () => {
     if (Number.isNaN(a) || Number.isNaN(b) || (b !== null && b <= (a ?? 0))) bad.push("区間指定異常");
     return {
       r,
+      video: err ? undefined : officialReview.videoInfo(v?.snippet),
       state: bad.length ? "再生不可" : warn.length ? "要確認" : "問題なし",
       reason: [...bad, ...warn].join(" / ") || "API上問題なし",
     };
@@ -520,17 +534,17 @@ $("publish").onclick = () => {
   showChecked.onchange = () => paint(total);
   // 確認済みは再生可否チェックの表示だけに使用。JSONの公開承認とは区別する。
   function assessment(x) {
-    const info = officialReview.inspect(x.r);
+    const info = officialReview.inspect(x.r, x.video);
     const mismatch = info.warning;
     const state = mismatch && x.state === "問題なし" ? "要確認" : x.state;
     const reason = [x.reason, "公式区分 " + (x.r.公式区分 || "空欄"), info.problem].join(" / ");
     const stamp = JSON.stringify([info.fingerprint, x.r.公式区分, x.r.開始秒, x.r.終了秒,
       info.registration?.brand, x.state, reason]);
-    const confirmed = officialReview.auditValue(info.id) === stamp;
+    const confirmed = (x.confirmation === undefined ? officialReview.auditValue(info.id) : x.confirmation) === stamp;
     const checked = confirmed || (info.checked && x.state === "問題なし" && mismatch);
     return { info, state, reason, stamp, checked, confirmed };
   }
-  function correctSong(x) {
+  function correctSong(x, previewRefresh) {
     const id = key(x.r);
     const dialog = modal("登録内容を確認");
     dialog.className = "reviewPanel";
@@ -546,7 +560,7 @@ $("publish").onclick = () => {
     brand.value = x.r.ブランド名 || "";
     typeLabel.append(type);
     brandLabel.append(brand);
-    const save = btn("曲情報を保存", null);
+    const save = btn(previewRefresh ? "取込内容に反映" : "曲情報を保存", null);
     save.type = "submit";
     save.className = "primary";
     const error = div("error");
@@ -556,7 +570,7 @@ $("publish").onclick = () => {
     const scope = info.registration.brand || "全ブランド";
     const channel = btn("チャンネル登録を編集", () => {
       dialog.close();
-      officialReview.editChannel(info, () => paint(total));
+      officialReview.editChannel(info, previewRefresh || (() => paint(total)));
     });
     dialog.append(
       el("strong", [x.r.ゲーム名, x.r.曲名].filter(Boolean).join(" ／ ")),
@@ -567,6 +581,12 @@ $("publish").onclick = () => {
     form.onsubmit = (e) => {
       e.preventDefault();
       try {
+        if (previewRefresh) {
+          Object.assign(x.r, { 公式区分: type.value, ブランド名: brand.value.trim() });
+          dialog.close();
+          previewRefresh();
+          return;
+        }
         const before = songs.find((r) => key(r) === id);
         if (!before || checkedDraft !== songs) throw Error("曲が更新されました。再チェックしてください。");
         const after = { ...before, 公式区分: type.value, ブランド名: brand.value.trim() };
@@ -611,7 +631,7 @@ $("publish").onclick = () => {
       total -= targets.length;
       selected.clear();
       $("auditStatus").textContent = message;
-      $("auditRun").disabled = !total;
+      $("auditRun").disabled = !songs.some(r => !localVideoId(r.動画URL));
       paint(total);
     } catch (e) {
       $("auditStatus").textContent = e.message;
@@ -659,6 +679,7 @@ $("publish").onclick = () => {
       tr.append(cell);
       for (const [, value] of columns) tr.append(el("td", value(x)));
       const reason = tr.lastElementChild;
+      if (x.time) reason.append(el("small", "　確認日時 " + new Date(x.time).toLocaleString("ja-JP")));
       if (x.info.id) {
         const detail = officialReview.channelInfo(x.r, x.info, () => paint(total), () => correctSong(x));
         if (x.checked) detail.append(el("strong", "確認済み"));
@@ -683,9 +704,13 @@ $("publish").onclick = () => {
     last();
     $("auditRun").disabled = !songs.some((r) => !localVideoId(r.動画URL));
     if (checkedDraft !== songs) {
-      results = [];
-      total = 0;
-      $("auditStatus").textContent =
+      checkedDraft = songs;
+      const youtube = songs.filter(r => !localVideoId(r.動画URL));
+      total = youtube.length;
+      results = youtube.map(officialReview.cached).filter(Boolean);
+      $("auditStatus").textContent = results.length
+        ? "保存済みの判定を表示中。未チェック " + (total - results.length) + "曲。全曲チェックで最新の状態に更新できます。"
+        :
         "YouTubeの投稿チャンネルも照合します。端末内の動画・音声は設定 → 動画・音声の「動画・音声フォルダ設定」で確認できます。";
     }
     paint(total);
@@ -744,7 +769,11 @@ $("publish").onclick = () => {
           return;
         }
         let map = new Map(data.map((v) => [v.id, v]));
-        for (let id of batch) for (let r of groups.get(id)) results.push(assess(r, map.get(id)));
+        for (let id of batch) for (let r of groups.get(id)) {
+          const result = assess(r, map.get(id));
+          officialReview.record(result);
+          results.push(result);
+        }
         paint(total);
       }
       if (signal.aborted)
@@ -788,4 +817,168 @@ $("publish").onclick = () => {
     );
     XLSX.writeFile(w, "playability_check.xlsx");
   };
+  function preview(before, draft) {
+    const oldRows = new Map(before.map(r => [key(r), r]));
+    const entries = [];
+    for (const r of draft) {
+      if (localVideoId(r.動画URL)) continue;
+      const old = oldRows.get(key(r));
+      const changes = () => old ? ["動画URL", "公式区分", "ブランド名"]
+        .filter(field => (old[field] ?? "") !== (r[field] ?? ""))
+        .map(field => field === "動画URL" ? "動画URL変更" :
+          field + " " + (old[field] || "空欄") + " → " + (r[field] || "空欄")) : ["新規"];
+      if (changes().length) entries.push({ r, old, include: true, changes });
+    }
+    if (!entries.length) return [];
+    const dialog = modal("Excel入力 ｜ 動画チェック");
+    dialog.id = "officialChanges";
+    dialog.className = "reviewPanel";
+    const api = createApiKeyInput("YouTube Data API");
+    const apiLabel = el("label", "APIキー");
+    apiLabel.append(api);
+    const run = btn("一括チェック", check);
+    run.id = "checkImport";
+    const stop = btn("中止", () => request?.abort());
+    const status = el("span", "APIキーを入力して一括チェックできます。未判定のまま取り込むこともできます。");
+    status.setAttribute("role", "status");
+    const summary = div("auditSummary");
+    const count = el("span");
+    const table = el("table");
+    const head = table.createTHead().insertRow();
+    for (const title of ["取込", ...columns.map(([title]) => title)]) head.append(el("th", title));
+    const rows = table.createTBody();
+    const list = div("importAuditList", table);
+    const submit = btn("確認して取り込む", () => dialog.close("ok"));
+    submit.className = "primary";
+    const back = btn("戻る", () => dialog.close());
+    const manage = officialReview.manageButton(draw);
+    let request;
+    function option(text) {
+      const label = el("label");
+      const box = el("input");
+      box.type = "checkbox";
+      box.onchange = draw;
+      label.append(box, text);
+      return label;
+    }
+    const all = option("問題なしも表示");
+    const reviewed = option("確認済みも表示");
+    dialog.append(
+      el("p", "新規・変更のYouTube動画が対象です。チェックを外すと新規曲は除外し、登録済みの曲は変更しません。チャンネル登録は即時保存されます。"),
+      div("reviewBar", apiLabel, run, stop, status),
+      summary, div("reviewLinks", all, reviewed, manage), list,
+      div("reviewFooter", back, count, submit)
+    );
+    function selection() {
+      const n = entries.filter(x => x.include).length;
+      count.textContent = "チェック対象のうち " + n + " / " + entries.length + "曲を取込";
+    }
+    function draw() {
+      if (!dialog.open) return;
+      const busy = !!request;
+      api.disabled = run.disabled = submit.disabled = manage.disabled = busy;
+      stop.disabled = !busy;
+      const counts = { 未判定: 0, 問題なし: 0, 再生不可: 0, 要確認: 0, 確認済み: 0 };
+      const fragment = document.createDocumentFragment();
+      for (const x of entries) {
+        const report = x.state ? assessment(x) : null;
+        const state = report?.checked ? "確認済み" : report?.state || "未判定";
+        counts[state]++;
+        if ((state === "問題なし" && !all.firstChild.checked) ||
+            (state === "確認済み" && !reviewed.firstChild.checked)) continue;
+        const row = el("tr");
+        const box = el("input");
+        box.type = "checkbox";
+        box.checked = x.include;
+        box.setAttribute("aria-label", x.r.曲名 + " を取り込む");
+        box.onchange = () => { x.include = box.checked; selection(); };
+        const label = el("label");
+        label.append(box, el("span", "取込"));
+        const pick = el("td");
+        pick.append(label);
+        const song = el("td");
+        const link = el("a", x.r.曲名);
+        link.href = "https://www.youtube.com/watch?v=" + vid(x.r.動画URL);
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        song.append(link, el("small", x.changes().join(" ／ ")));
+        const verdict = el("td", state);
+        verdict.dataset.state = state;
+        const reason = el("td", report?.reason || "公式区分 " + (x.r.公式区分 || "空欄"));
+        if (report) {
+          const detail = officialReview.channelInfo(x.r, report.info, draw, () =>
+            correctSong({ ...x, info: report.info }, draw));
+          if (report.confirmed || (!report.checked && report.state !== "問題なし")) {
+            detail.append(btn(report.confirmed ? "確認を取り消す" : "確認済みにする", () => {
+              x.confirmation = report.confirmed ? null : report.stamp;
+              draw();
+            }));
+          }
+          if (busy) detail.querySelectorAll("button").forEach(b => b.disabled = true);
+          reason.append(detail);
+        }
+        row.append(pick, el("td", x.r.ブランド名 ?? ""), el("td", x.r.ゲーム名 ?? ""), song, verdict, reason);
+        fragment.append(row);
+      }
+      if (!fragment.childNodes.length) {
+        const empty = el("td", "表示対象はありません。上のチェックで非表示の曲も確認できます。");
+        empty.colSpan = 6;
+        const row = el("tr");
+        row.append(empty);
+        fragment.append(row);
+      }
+      rows.replaceChildren(fragment);
+      summary.replaceChildren(...Object.entries(counts).map(([label, n]) => el("strong", label + " " + n)));
+      selection();
+    }
+    async function check() {
+      if (request) return;
+      const apiKey = api.value.trim();
+      if (!apiKey) {
+        status.textContent = "APIキーを入力してください。";
+        api.focus();
+        return;
+      }
+      request = new AbortController();
+      const { signal } = request;
+      const groups = new Map();
+      for (const x of entries) {
+        const id = vid(x.r.動画URL);
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(x);
+        delete x.state;
+        delete x.video;
+      }
+      const ids = [...groups.keys()];
+      draw();
+      try {
+        for (let i = 0; i < ids.length; i += 50) {
+          const batch = ids.slice(i, i + 50);
+          status.textContent = "チェック中　" + i + " / " + ids.length;
+          const data = await officialReview.fetchVideos(batch, apiKey, signal, "status,contentDetails,snippet");
+          if (signal.aborted || !dialog.open) return;
+          const map = new Map(data.map(v => [v.id, v]));
+          for (const id of batch) for (const x of groups.get(id))
+            Object.assign(x, assess(x.r, map.get(id)));
+        }
+        status.textContent = "完了（API判定は実際の再生を保証しません）";
+      } catch (e) {
+        status.textContent = signal.aborted ? "中止しました。" : "取得できませんでした。APIキーと通信状況を確認してください。";
+      } finally {
+        if (signal.aborted) status.textContent = "中止しました。";
+        request = null;
+        draw();
+      }
+    }
+    draw();
+    api.focus();
+    return new Promise(resolve => {
+      dialog.addEventListener("close", () => {
+        request?.abort();
+        api.value = "";
+        resolve(dialog.returnValue === "ok" ? entries : null);
+      }, { once: true });
+    });
+  }
+  return { preview };
 })();

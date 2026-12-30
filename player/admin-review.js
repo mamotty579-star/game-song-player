@@ -5,6 +5,7 @@ const officialReview = (() => {
   const brand = (r) => String(r.ブランド名 ?? "").trim();
   let channels = new Map(),
     videos = new Map(),
+    checks = new Map(),
     audit = new Map(),
     approvals = new Map(),
     saved = null;
@@ -14,6 +15,7 @@ const officialReview = (() => {
     const data = JSON.parse(saved || "{}");
     channels = new Map(data.channels);
     videos = new Map(data.videos);
+    checks = new Map(data.checks || []);
     audit = new Map(data.audit || []);
     const previous = new Map(data.approvals);
     approvals = migrateApprovals(previous);
@@ -21,6 +23,7 @@ const officialReview = (() => {
   } catch {
     channels.clear();
     videos.clear();
+    checks.clear();
     approvals.clear();
     audit.clear();
   }
@@ -48,7 +51,7 @@ const officialReview = (() => {
     }
   }
   function snapshot() {
-    return { channels: [...channels], videos: [...videos], approvals: [...approvals], audit: [...audit] };
+    return { checks: [...checks], channels: [...channels], videos: [...videos], approvals: [...approvals], audit: [...audit] };
   }
   function backup(rows) {
     if (localStorage.getItem(store) !== saved)
@@ -106,13 +109,13 @@ const officialReview = (() => {
     };
   }
   function restore(rows, state) {
-    const previous = { channels, videos, approvals, audit };
+    const previous = { channels, videos, approvals, audit, checks };
     try {
-      ({ channels, videos, approvals, audit } = state);
+      ({ channels, videos, approvals, audit, checks = new Map() } = state);
       prune(rows);
       persist();
     } catch (error) {
-      ({ channels, videos, approvals, audit } = previous);
+      ({ channels, videos, approvals, audit, checks } = previous);
       throw error;
     }
   }
@@ -130,9 +133,9 @@ const officialReview = (() => {
         : "公式確認を保存できません。ブラウザの保存設定と空き容量を確認してください。",
     );
   }
-  function inspect(r) {
+  function inspect(r, preview) {
     const id = vid(r.動画URL);
-    const video = id && videos.get(id);
+    const video = preview ?? (id && videos.get(id));
     const channel = video?.id;
     const registration = channel && channels.get(channel);
     const trusted = !!registration && (!registration.brand || registration.brand === brand(r));
@@ -164,6 +167,7 @@ const officialReview = (() => {
     }
     const ids = new Set(rows.map((r) => vid(r.動画URL)));
     for (const id of audit.keys()) if (!ids.has(id)) audit.delete(id);
+    for (const id of checks.keys()) if (!ids.has(id)) checks.delete(id);
     for (const id of videos.keys()) if (!ids.has(id)) videos.delete(id);
   }
   function sync(rows) {
@@ -174,13 +178,35 @@ const officialReview = (() => {
       reportError(e);
     }
   }
-  function record(id, snippet) {
-    if (!id) return;
+  function videoInfo(snippet) {
     const channel = snippet?.channelId;
-    videos.set(
-      id,
-      validChannel(channel) ? { id: channel, name: String(snippet.channelTitle || channel) } : { id: "" },
-    );
+    return validChannel(channel) ? { id: channel, name: String(snippet.channelTitle || channel) } : { id: "" };
+  }
+  // 再生可否はブラウザだけに保存する。表示時に現在の公式区分・チャンネル登録と再照合する。
+  const signature = r => JSON.stringify([r.動画URL, r.開始秒, r.終了秒]);
+  function record(result, target = { videos, checks }) {
+    const { r, video, state, reason } = result;
+    const id = vid(r.動画URL);
+    if (!id || !video) return;
+    target.videos.set(id, video);
+    target.checks.set(id, { signature: signature(r), state, reason, time: Date.now() });
+  }
+  function cached(r) {
+    const entry = checks.get(vid(r.動画URL));
+    if (!entry || entry.signature !== signature(r)) return null;
+    return { r: { ...r }, state: entry.state, reason: entry.reason, time: entry.time };
+  }
+  // 取り込み前の判定は一時保持し、選択した行だけを下書きと同時に確定する。
+  function importState(results) {
+    const state = { channels, videos: new Map(videos), approvals: new Map(approvals),
+      audit: new Map(audit), checks: new Map(checks) };
+    for (const x of results) {
+      record(x, state);
+      const id = key(x.r);
+      if (x.confirmation === null) state.audit.delete(id);
+      else if (x.confirmation) state.audit.set(id, x.confirmation);
+    }
+    return state;
   }
   function link(text, path) {
     const a = el("a", text);
@@ -537,122 +563,6 @@ const officialReview = (() => {
     return data.items;
   }
 
-  // 投稿元の取得とチャンネル登録は別の操作。登録は曲ごとのボタンからのみ行う。
-  function importChannels(d, entries, submit) {
-    const api = createApiKeyInput("YouTube Data API");
-    const label = el("label", "APIキー");
-    label.append(api);
-    const status = el("span");
-    status.setAttribute("role", "status");
-    const batch = btn("投稿元を一括取得", () => lookup(missing()));
-    const tools = div("reviewBar", label, batch, status);
-    let request;
-    function missing() {
-      const ids = entries.map(({ r }) => inspect(r)).filter((info) => info.id && !info.channel);
-      return [...new Set(ids.map((info) => info.id))];
-    }
-    function draw() {
-      const pending = missing().length;
-      tools.hidden = !pending;
-      batch.disabled = submit.disabled = !!request;
-      api.disabled = !!request;
-      for (const { r, target } of entries) {
-        const info = inspect(r);
-        const state = el("span", info.trusted ? "登録済み" : info.problem);
-        state.className = info.trusted ? "matched" : "reviewWarning";
-        target.replaceChildren(state, channelInfo(r, info, draw));
-        if (!info.channel && info.id) {
-          target.append(btn("投稿元を取得", () => lookup([info.id])));
-        }
-        for (const button of target.querySelectorAll("button")) button.disabled = !!request;
-      }
-    }
-    async function lookup(ids) {
-      if (request || !ids.length) return;
-      const key = api.value.trim();
-      if (!key) {
-        status.textContent = "投稿元の取得にはAPIキーを入力してください。";
-        api.focus();
-        return;
-      }
-      request = new AbortController();
-      draw();
-      try {
-        for (let i = 0; i < ids.length; i += 50) {
-          status.textContent = "投稿元を取得中　" + i + " / " + ids.length;
-          const group = ids.slice(i, i + 50);
-          const items = await fetchVideos(group, key, request.signal);
-          if (!d.open) return;
-          const found = new Map(items.map((item) => [item.id, item.snippet]));
-          for (const id of group) record(id, found.get(id));
-        }
-        const unavailable = ids.filter((id) => !videos.get(id)?.id).length;
-        status.textContent = unavailable ? unavailable + "件の投稿元を取得できませんでした。" : "";
-      } catch (e) {
-        status.textContent = "取得に失敗しました。APIキーと通信状況を確認してください。";
-      } finally {
-        request = null;
-        if (d.open) draw();
-      }
-    }
-    d.addEventListener(
-      "close",
-      () => {
-        request?.abort();
-        api.value = "";
-      },
-      { once: true },
-    );
-    draw();
-    return tools;
-  }
-  function changes(before, after) {
-    const exact = new Map(before.map((r) => [key(r), r]));
-    const updated = [];
-    const entries = [];
-    for (const r of after) {
-      const old = exact.get(key(r));
-      const reasons = [];
-      if (old) {
-        if (isOfficial(old) !== isOfficial(r))
-          reasons.push((old.公式区分 || "空欄") + " → " + (r.公式区分 || "空欄"));
-        if (isOfficial(r) && old.動画URL !== r.動画URL) reasons.push("動画URL変更（同じ動画ID）");
-        if (isOfficial(r) && brand(old) !== brand(r)) reasons.push("ブランド名変更");
-      } else if (isOfficial(r)) {
-        reasons.push("新規の公式曲");
-      }
-      if (!reasons.length) continue;
-      const box = div("reviewSong", el("strong", reasons.join(" ・ ")));
-      if (isOfficial(r)) {
-        const target = div("reviewSong");
-        entries.push({ r, target });
-        box.append(target);
-      }
-      updated.push(div("reviewCard", songInfo(r), box));
-    }
-    if (!updated.length) return true;
-    return new Promise((resolve) => {
-      const d = panel("Excel入力 ｜ 公式区分の変更", "officialChanges");
-      const list = div("reviewList");
-      list.replaceChildren(...updated);
-      const submit = primary("確認して取り込む", () => d.close("ok"));
-      d.append(
-        el(
-          "p",
-          updated.length +
-            "曲の変更があります。動画IDが異なる場合は別の曲になります。チャンネル登録は即時保存され、曲の取り込みを中止しても残ります。",
-        ),
-        importChannels(d, entries, submit),
-        list,
-        div(
-          "reviewFooter",
-          btn("戻る", () => d.close()),
-          submit,
-        ),
-      );
-      d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true });
-    });
-  }
   function review(rows, download) {
     const d = panel("JSON出力 ｜ 公式曲の確認", "officialExport");
     const summary = el("strong");
@@ -782,7 +692,9 @@ const officialReview = (() => {
     },
     auditValue: (id) => audit.get(id),
     markAudit,
-    changes,
+    videoInfo,
+    cached,
+    importState,
     review,
     fetchVideos,
     backup,
