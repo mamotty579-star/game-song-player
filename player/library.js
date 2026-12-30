@@ -664,6 +664,16 @@ function trackInfo(r, jacket = false) {
     if (field === main) title.append(item);
     else meta.append(item);
   }
+  if (jacket) {
+    const game = relatedValues(r, "ゲーム名");
+    if (game.length) {
+      const line = relatedLinks(r, "ゲーム名", game);
+      line.className = "jacketGame";
+      d.prepend(line);
+    }
+    title.title = r.曲名;
+    meta.title = singerText(r);
+  }
   if (meta.childElementCount) d.append(meta);
   return d;
 }
@@ -679,7 +689,8 @@ function songRow(entry, index) {
   });
   playButton.className = "coverBtn";
   libraryPictures.watch(playButton, r);
-  const info = trackInfo(r, $("rows").classList.contains("jackets"));
+  const jacket = $("rows").classList.contains("jackets");
+  const info = trackInfo(r, jacket);
   if (!moving && !isDemo(r)) libraryTools.actions(info,r);
   if (entry?.error) info.append(el("small", "再生不可 ・ " + entry.error));
   info.title = r.曲名 + " を再生";
@@ -699,6 +710,12 @@ function songRow(entry, index) {
         ? ib("more", isPersonal(r) ? "個人追加曲を編集" : "自分用に編集", () => personalEdit(r))
         : ib("more", "曲の詳細・次に再生", () => details(r)),
   );
+  if (jacket) {
+    const rating = info.querySelector(".rateSong");
+    if (rating) info.after(rating);
+    const error = info.querySelector("small");
+    if (error) error.title = error.textContent;
+  }
   if (management) row.lastElementChild.className = "editSong";
   attachPositionControls(row, tab === "all" ? r : entry);
   return row;
