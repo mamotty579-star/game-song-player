@@ -1,4 +1,6 @@
 const aliases = {
+  ...Object.fromEntries(Object.entries(mediaTools.gsp).flatMap(([name,code]) =>
+    [[code,name],[code.slice(5),name]])),
   URL: "動画URL",
   ブランドカナ: "ブランド名カナ",
   ゲームタイトルカナ: "ゲーム名カナ",
@@ -29,7 +31,8 @@ async function readSongSheet(file) {
   const first = XLSX.utils.decode_range(sheet["!ref"]).s;
   const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
   const headers = (rows.shift() || []).map((value) => {
-    const name = currentColumn(String(value).trim());
+    const raw = currentColumn(String(value).trim());
+    const name = /^(TXXX:)?GSP_/i.test(raw) ? raw.toUpperCase() : raw;
     return Object.hasOwn(aliases, name) ? aliases[name] : name;
   });
   for (const name of [...songColumns, "登録元"]) {

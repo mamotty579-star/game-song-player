@@ -698,6 +698,14 @@ dialog .close {
   color: white;
   background: var(--button);
 }
+dialog:has(.settings)[open] {
+  display:flex;
+  flex-direction:column;
+  margin-block: min(5dvh, 48px) auto;
+  overflow:hidden;
+  max-height:90dvh;
+}
+.preferencePages { overflow:auto; min-height:0; overscroll-behavior:contain; }
 dialog:has(.settings) {
   width: min(480px, 94vw);
 }
@@ -2159,3 +2167,9 @@ body header .bar h1 { flex:1; min-width:0; }
 #data .homeDownload a { font-size:13px; color:var(--accent); }
 #data .homeDownload a.primary { display:inline-flex; background:var(--accent); color:white; border-radius:10px; padding:10px 12px; text-decoration:none; }
 #data .homeDownload small { display:block; margin-top:10px; color:var(--muted); }
+
+dialog.gspWriter { width:min(560px,94vw); overflow-wrap:anywhere; font-size:14px; }
+.gspChanges label { display:flex; gap:12px; padding:10px 0; border-top:1px solid var(--line); align-items:center; }
+.gspChanges label input { flex:none; }
+.gspChanges strong { font-size:12px; color:var(--muted); }
+.gspWriter .row { justify-content:flex-end; }

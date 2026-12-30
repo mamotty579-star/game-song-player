@@ -581,7 +581,7 @@ const localMedia = (() => {
       }
     }
   }
-  async function exportMp3(rows, status, dialog) {
+  async function exportMp3(rows, status, dialog, raw) {
     if (!management) await loadExcel();
     const items = rows.filter(row => mp3(row.path) && ["一致","未登録"].includes(row.state));
     if (!items.length) throw Error("MP3がありません。フォルダを再検索してください。");
@@ -591,13 +591,28 @@ const localMedia = (() => {
       if (!dialog.open) return;
       status.textContent = "MP3タグを読み込み中… " + (output.length + 1) + " / " + items.length;
       const { file } = await source(id);
+      if (raw) {
+        const tags = await audioArtwork.readTags(file);
+        const fields = Object.values(mediaTools.gsp).map(code => tags.get(code) || "");
+        output.push([id, tags.get("TIT2") || song?.曲名 || titleFromPath(path),
+          tags.get("TPE1") || "", tags.get("TEXT") || "", tags.get("TCOM") || "", ...fields]);
+        continue;
+      }
       const tags = await audioArtwork.mp3Tags(file, mapping).catch(() => ({}));
       const row = { ...song, 動画URL: id };
       for (const [col, value] of Object.entries(tags || {})) if (!row[col]) row[col] = value;
       row.曲名 ||= titleFromPath(path);
       output.push(row);
     }
-    if (dialog.open) writeSongSheet(output, "MP3一覧.xlsx");
+    if (!dialog.open) return;
+    if (!raw) return writeSongSheet(output, "MP3一覧.xlsx");
+    const book = XLSX.utils.book_new();
+    const header = ["動画URL","曲名","歌手名","作詞者","作曲者", ...Object.values(mediaTools.gsp).map(c => c.slice(5))];
+    const sheet = XLSX.utils.aoa_to_sheet([header,...output]);
+    sheet["!cols"] = header.map((_,i) => ({wch:i ? 26 : 48}));
+    sheet["!autofilter"] = {ref:sheet["!ref"]};
+    XLSX.utils.book_append_sheet(book,sheet,"MP3タグ");
+    XLSX.writeFile(book,"MP3タグ.xlsx");
   }
   function open() {
     const d = modal("動画・音声フォルダ設定");
@@ -691,12 +706,14 @@ const localMedia = (() => {
     pick.className = "primary";
     const search = btn("すべて再検索", () => change(null,"scan"));
     const download = btn("結果をExcel出力", () => run(() => exportIndex(rows)));
-    const mp3Sheet = btn("MP3一覧をExcel出力", () => run(async () => {
+    const exportButton = (label,raw) => btn(label, () => run(async () => {
       const current = await savedFolder();
       if (!current || current.scanned !== meta?.scanned) throw Error("フォルダの設定を開き直してください。");
       await authorize();
-      await withIndexLock(() => exportMp3(rows, status, d));
+      await withIndexLock(() => exportMp3(rows, status, d, raw));
     }));
+    const mp3Sheet = exportButton("MP3一覧をExcel出力",false);
+    const tagSheet = exportButton("MP3タグをExcel出力",true);
     let pending = [], registered = [], cancelled = false;
     const updateTags = btn("登録済みMP3のタグ情報を更新", () =>
       tagUpdate(registered, meta, authorize, (message) => run(() => message)));
@@ -786,7 +803,8 @@ const localMedia = (() => {
     for (const label of ["すべて", "未検出", "ID重複", "未登録", "一致", "接続不可"])
       filter.add(new Option(label, label));
     filter.onchange = showRows;
-    const results = div("row", filter, download, mp3Sheet);
+    const results = div("row", filter, download, tagSheet, mp3Sheet);
+    results.style.flexWrap = "wrap";
     const prefer = el("input");
     prefer.type = "checkbox";
     prefer.checked = read("preferConverted", true);
@@ -818,7 +836,7 @@ const localMedia = (() => {
       ),
       el(
         "p",
-        "「MP3一覧をExcel出力」でタグを読み込み、登録済みの値を優先した入力用の表を作れます。曲名とゲーム名を確認してからExcel入力してください。相対パスは移動・改名で変わります。Excel入力で動画・音声ファイルの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画・音声は再生できません。",
+        "「MP3タグをExcel出力」はファイルのGSPタグをそのまま出力します。Excel入力で取り込むと空欄も更新されるため、元の曲情報を残す場合は不要な列を削除してください。「MP3一覧をExcel出力」でタグを読み込み、登録済みの値を優先した入力用の表を作れます。曲名とゲーム名を確認してからExcel入力してください。相対パスは移動・改名で変わります。Excel入力で動画・音声ファイルの曲を追加・更新すると、サブフォルダも自動で再検索します。ファイルだけを追加・移動・改名した場合は「再検索」を押してください。拡張子が違っても、IDが重複する動画・音声は再生できません。",
       ),
       el(
         "p",
@@ -894,13 +912,13 @@ const localMedia = (() => {
         " ID　未登録 " +
         info.unused +
         " ID";
-      mp3Sheet.hidden = !rows.some(row => mp3(row.path) && ["一致","未登録"].includes(row.state));
+      tagSheet.hidden = mp3Sheet.hidden = !rows.some(row => mp3(row.path) && ["一致","未登録"].includes(row.state));
       list.hidden = results.hidden = !rows.length;
       filter.selectedIndex = 0;
       showRows();
     }
     async function run(job) {
-      const buttons = [...folder.querySelectorAll("button"), pick, search, download, mp3Sheet, add, updateTags, prefer];
+      const buttons = [...folder.querySelectorAll("button"), pick, search, download, tagSheet, mp3Sheet, add, updateTags, prefer];
       for (const b of buttons) b.disabled = true;
       status.textContent = "";
       try {

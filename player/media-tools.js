@@ -12,7 +12,17 @@ const mediaTools = (() => {
     楽曲区分: "TCON",
     タグ: "COMM",
   };
+  const gsp = {
+    ゲーム名:"TXXX:GSP_GAME", ブランド名:"TXXX:GSP_BRAND",
+    関係ブランド:"TXXX:GSP_RELATEDBRAND", 楽曲区分:"TXXX:GSP_TYPE",
+    発売日:"TXXX:GSP_DATE", 流通:"TXXX:GSP_DISTRIBUTION",
+    年齢:"TXXX:GSP_AGE", 媒体:"TXXX:GSP_MEDIA",
+    曲名カナ:"TXXX:GSP_TITLEKANA", 歌手名カナ:"TXXX:GSP_ARTISTKANA",
+    ゲーム名カナ:"TXXX:GSP_GAMEKANA", ブランド名カナ:"TXXX:GSP_BRANDKANA",
+  };
+  const recommended = {...defaults, ...gsp};
   const sources = {
+    ...Object.fromEntries(Object.entries(gsp).map(([name,code]) => [code,name])),
     TIT2: "タイトル",
     TPE1: "アーティスト",
     TALB: "アルバム",
@@ -43,7 +53,7 @@ const mediaTools = (() => {
   };
   const targets = songColumns.filter((name) => !["動画URL", "開始秒", "終了秒"].includes(name));
   function currentMapping() {
-    const saved = read(storageKey, defaults);
+    const saved = read(storageKey, recommended);
     const result = {};
     for (const name of targets) {
       const code = saved?.[name];
@@ -65,6 +75,7 @@ const mediaTools = (() => {
     note.setAttribute("role", "status");
     function render(values) {
       for (const [name, { select, custom }] of rows) {
+        if (values === gsp && !Object.hasOwn(gsp,name)) continue;
         const code = values[name] || "";
         const other = code && ![...select.options].some((o) => o.value === code);
         select.value = other ? "other" : code;
@@ -91,7 +102,9 @@ const mediaTools = (() => {
       rows.set(name, { select, custom });
     }
     render(currentMapping());
-    const reset = btn("初期設定に戻す", () => render(defaults));
+    const preset = btn("GSPの12項目を適用", () => render(gsp));
+    preset.type = "button";
+    const reset = btn("従来の標準タグに戻す", () => render(defaults));
     reset.type = "button";
     const save = el("button", "保存");
     save.className = "primary";
@@ -144,10 +157,10 @@ const mediaTools = (() => {
     d.append(
       el(
         "p",
-        "登録済みの曲には「動画・音声フォルダ設定」→「登録済みMP3のタグ情報を更新」で反映できます。Excel入力では空欄だけを補完します。発売日は年のみです。設定はこのブラウザの公開・管理画面で共通です。",
+        "登録済みの曲には「動画・音声フォルダ設定」→「登録済みMP3のタグ情報を更新」で反映できます。Excel入力では空欄だけを補完します。GSP_DATEは年月日まで読み込みます。GSPタグがない場合は従来の標準タグで補完します。設定はこのブラウザの公開・管理画面で共通です。",
       ),
       sample,
-      inspect,
+      preset, inspect,
       preview,
       form,
     );
@@ -257,5 +270,5 @@ const mediaTools = (() => {
       ),
     );
   }
-  return { currentMapping, mapping, convert };
+  return { gsp, defaults, currentMapping, mapping, convert };
 })();

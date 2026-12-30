@@ -960,7 +960,7 @@ $("settings").onclick = () => {
     nav.append(button);
     pages.append(content);
   }
-  page("画面表示", themeSetting(), captionSetting(), tabRowSetting(), libraryPictures.setting());
+  page("画面表示", themeSetting(), libraryPictures.setting(), captionSetting(), tabRowSetting());
   page("表示項目", panel, action("列を初期設定に戻す", () => {
     columns = structuredClone(initialCols);
     setArranging(false);

@@ -237,9 +237,15 @@ const audioArtwork = (() => {
             : source === "TEXT"
               ? ["TEXT", "TXXX:LYRICIST"]
               : [source];
+      if (source === mediaTools.gsp[column] && mediaTools.defaults[column]) {
+        const fallback = mediaTools.defaults[column];
+        codes.push(...(fallback === "YEAR" ? ["TDRL","TDRC","TYER"] : [fallback]));
+      }
       for (const code of codes) {
         let value = tags.get(code);
-        if (column === "発売日") value = value?.match(/^([1-9]\d{3})(?:$|[-/.年 ])/u)?.[1];
+        if (column === "発売日" && code === "TXXX:GSP_DATE") {
+          try { value = normalizeDate(value); } catch { continue; }
+        } else if (column === "発売日") value = value?.match(/^([1-9]\d{3})(?:$|[-/.年 ])/u)?.[1];
         if (!value) continue;
         result[column] = value;
         break;
@@ -358,7 +364,21 @@ const audioArtwork = (() => {
     const saved = el("div");
     saved.className = "coverResult";
     saved.setAttribute("role", "status");
-    box.after(edit, saved);
+    const tags = btn("MP3にGSPタグを書き込む", () => {
+      if (!target) return;
+      const values = {};
+      for (const name of Object.keys(mediaTools.gsp))
+        values[name] = dialog.querySelector('input[name="' + name + '"]').value.trim();
+      mp3Cover.writeTags(target.id, target.source, values, note => {
+        update();
+        saved.textContent = note;
+        saved.hidden = false;
+      });
+    });
+    tags.type = "button";
+    tags.className = "editCover";
+    tags.hidden = true;
+    box.after(edit, tags, saved);
     box.ondragover = e => e.preventDefault();
     box.ondrop = e => { e.preventDefault(); editCover(e.dataTransfer.files[0]); };
     function paste(e) {
@@ -377,7 +397,7 @@ const audioArtwork = (() => {
           if (!active()) return;
           if (/\.mp3$/i.test(source.file.name) && source.dir?.requestPermission) {
             target = {id, source};
-            edit.hidden = false;
+            tags.hidden = edit.hidden = false;
           }
           img = await readImage(source, active);
         } else {
@@ -397,7 +417,7 @@ const audioArtwork = (() => {
       const id = mediaId(input.value.trim());
       saved.hidden = true;
       target = null;
-      edit.hidden = true;
+      tags.hidden = edit.hidden = true;
       const token = ++revision;
       box.hidden = !id;
       box.textContent = id ? "画像を読み込み中…" : "";
@@ -409,12 +429,13 @@ const audioArtwork = (() => {
       input.removeEventListener("input", update);
       dialog.removeEventListener("paste", paste);
       saved.remove();
+      tags.remove();
       edit.remove();
       box.remove();
     }, { once: true });
     update();
   }
-  return { flac, readImage, show, preview, mp4: m4a, mp3, mp3Tags, mp3Lyrics, readTags };
+  return { decodeText, flac, readImage, show, preview, mp4: m4a, mp3, mp3Tags, mp3Lyrics, readTags };
 })();
 
 // ライブラリの縮小画像。表示中の行だけを対象とし、元画像は保持しない。
@@ -585,7 +606,7 @@ const libraryPictures = (() => {
     };
     const label = el("label");
     label.className = "pictureSetting";
-    label.append(input, "ライブラリに画像を表示（MP3・M4A・FLAC・MP4・WebM・YouTube）");
+    label.append(input, "ライブラリに画像を表示");
     return label;
   }
   window.addEventListener("storage", (e) => {

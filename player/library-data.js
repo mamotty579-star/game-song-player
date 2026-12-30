@@ -696,6 +696,7 @@ function personalEdit(old = null) {
   for (const c of songColumns) {
     let l = el("label", c),
       i = el("input");
+    i.name = c;
     i.value = old?.[c] ?? "";
     i.maxLength = 4096;
     if (c === "楽曲区分") i.setAttribute("list", "kinds");

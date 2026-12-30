@@ -102,7 +102,104 @@ const mp3Cover = (() => {
     return "元のMP3を.bakに保存しました。";
   }
 
-  async function save(id,source,info,image,keep) {
+  // 変更対象以外はフレーム単位で元のバイト列を維持する。
+  function buildTags(info, changes) {
+    const {version,base,tag,used,audio} = info;
+    const parts = [], seen = new Set();
+    for (let pos=0; pos<used;) {
+      const end = pos + 10 + number(tag.subarray(pos+4,pos+8),base);
+      let key;
+      if (String.fromCharCode(...tag.subarray(pos,pos+4)) === "TXXX") {
+        const enc = tag[pos+10];
+        if (enc > 3) throw Error(invalid);
+        const text = audioArtwork.decodeText(tag.subarray(pos+11,end),enc);
+        if (!text.includes("\0")) throw Error(invalid);
+        key = "TXXX:" + text.split("\0")[0].trim().toUpperCase();
+      }
+      if (!changes.has(key)) parts.push(tag.subarray(pos,end));
+      else {
+        if (seen.has(key)) throw Error(key + " が重複しています。");
+        seen.add(key);
+      }
+      pos = end;
+    }
+    for (const [key,value] of changes) {
+      if (!value) continue;
+      if (value.length > 4096 || value.includes("\0")) throw Error(key + " の値が不正です。");
+      const text = key.slice(5) + "\0" + value;
+      let data;
+      if (version === 4) data = new Blob([new Uint8Array([3]),ascii(text)]);
+      else {
+        const s = "\uFEFF" + text.replace("\0","\0\uFEFF");
+        const buf = new DataView(new ArrayBuffer(s.length*2));
+        for (let i=0; i<s.length; i++) buf.setUint16(i*2,s.charCodeAt(i),true);
+        data = new Blob([new Uint8Array([1]),buf]);
+      }
+      parts.push(ascii("TXXX"),sizeBytes(data.size,base),new Uint8Array(2),data);
+    }
+    const frames = new Blob(parts);
+    if (frames.size > limit) throw Error(invalid);
+    return new Blob([ascii("ID3"),new Uint8Array([version,0,0]),sizeBytes(frames.size,128),frames,audio]);
+  }
+
+  async function writeTags(id,source,values,refresh) {
+    const d = modal("MP3にGSPタグを書き込む");
+    d.className = "gspWriter";
+    const status = el("p","タグを確認中…");
+    status.setAttribute("role","status");
+    d.append(el("strong",source.file.name),status);
+    try {
+      const info = await inspect(source.file);
+      const tags = await audioArtwork.readTags(source.file);
+      if (!d.open) return;
+      const rows = [];
+      const list = div("gspChanges");
+      for (const [name,key] of Object.entries(mediaTools.gsp)) {
+        const old = tags.get(key) || "";
+        const value = name === "発売日" ? normalizeDate(values[name]) : values[name];
+        if (old === value) continue;
+        const box = el("input");
+        box.type = "checkbox";
+        box.checked = !!value;
+        const label = el("label");
+        label.append(box,div("",el("strong",name+"　"+key.slice(5)),
+          el("div",(old || "未設定")+" → "+(value || "削除"))));
+        list.append(label);
+        rows.push({box,key,value});
+      }
+      if (!rows.length) {
+        status.textContent = "変更するGSPタグはありません。";
+        return;
+      }
+      status.textContent = "選択した項目を元のMP3に保存します。初回は同じフォルダに .bak を作成します。曲情報の保存は別途必要です。";
+      const footer = div("row");
+      const cancel = btn("戻る",()=>d.close());
+      const submit = btn("書き込む",async()=>{
+        const changes = new Map(rows.filter(x=>x.box.checked).map(x=>[x.key,x.value]));
+        if (!changes.size) return;
+        d.oncancel = e=>e.preventDefault();
+        for (const item of d.querySelectorAll("button,input")) item.disabled = true;
+        try {
+          const note = await save(id,source,info,null,true,changes);
+          d.close();
+          refresh("GSPタグを"+changes.size+"項目更新しました。"+note);
+        } catch (error) {
+          d.oncancel = null;
+          for (const item of d.querySelectorAll("button,input")) item.disabled = false;
+          status.textContent = error.message;
+          d.scrollTop = 0;
+        }
+      });
+      submit.className = "primary";
+      const sync = () => { submit.disabled = !rows.some(x=>x.box.checked); };
+      list.onchange = sync;
+      sync();
+      footer.append(cancel,submit);
+      d.append(list,footer);
+    } catch (error) { status.textContent = error.message; }
+  }
+
+  async function save(id,source,info,image,keep,changes) {
     const dir = source.dir;
     const permissionTarget = keep ? dir : source.handle;
     if (await permissionTarget.requestPermission({mode:"readwrite"}) !== "granted")
@@ -118,12 +215,22 @@ const mp3Cover = (() => {
           throw Error("ファイルが変更されています。編集画面を開き直してください。");
       }
       await check();
-      const result = build(info,image);
+      const result = changes ? buildTags(info,changes) : build(info,image);
+      if (changes) {
+        const tags = await audioArtwork.readTags(result);
+        for (const [key,value] of changes)
+          if ((tags.get(key) || "") !== value) throw Error(key+" の検証に失敗しました。");
+      }
       const parsed = await inspect(result);
-      if (parsed.count !== info.count + (image ? 1 : 0) - (info.cover ? 1 : 0) ||
+      if (parsed.count !== info.count + (changes ? 0 : Number(!!image) - Number(!!info.cover)) ||
           !await same(parsed.audio,info.audio)) throw Error(invalid);
       const note = keep ? await backup(source,info) : "バックアップは作成していません。";
       await writeBlob(handle,result,check);
+      if (changes) {
+        const written = await inspect(await handle.getFile());
+        if (!await same(new Blob([written.tag]),new Blob([parsed.tag])))
+          throw Error("書き込み後のタグを確認できません。バックアップをご確認ください。");
+      }
       return note;
     };
     return navigator.locks ? navigator.locks.request("gameSongPlayer.mp4",job) : job();
@@ -322,5 +429,5 @@ const mp3Cover = (() => {
       message.textContent = error.message;
     }
   }
-  return {open};
+  return {open,writeTags};
 })();
