@@ -392,20 +392,26 @@ function relatedValues(r, c) {
   if (c === "公開") return [isOfficial(r) ? "公開対象" : "対象外"];
   return [String(r[c] ?? "").trim()].filter(Boolean);
 }
-function related(r, c, value) {
+// 一覧とスマートタブで同じ一致条件を使用する。
+function relatedMatch({ field: c, value, brand, demo }) {
   const target = norm(value);
-  const rows = songs.filter((s) => {
-    if (isDemo(r) !== isDemo(s)) return false;
+  return (s) => {
+    if (demo !== isDemo(s)) return false;
     if (c === "ブランド名" || c === "関係ブランド")
-      return (
-        norm(s.ブランド名) === target || relatedValues(s, "関係ブランド").some((v) => norm(v) === target)
-      );
-    if (c === "ゲーム名" && norm(r.ブランド名) !== norm(s.ブランド名)) return false;
+      return norm(s.ブランド名) === target || relatedValues(s, "関係ブランド").some((v) => norm(v) === target);
+    if (c === "ゲーム名" && norm(brand) !== norm(s.ブランド名)) return false;
     return relatedValues(s, c).some((v) => norm(v) === target);
-  });
-  showTracks(c === "発売日" ? value + "年発売の曲" : value, rows, undefined, value);
+  };
 }
-function showTracks(title, rows, playIndex = (i) => startList(rows, rows[i], null, i), suggestedName = "") {
+function related(r, c, value) {
+  const related = { field: c, value, demo: isDemo(r) };
+  if (c === "ゲーム名") related.brand = r.ブランド名 || "";
+  const rows = songs.filter(relatedMatch(related));
+  const label = c + "「" + value + "」" + (related.brand ? "（" + related.brand + "）" : "");
+  showTracks(c === "発売日" ? value + "年発売の曲" : value, rows, undefined, value,
+    { related, label, filters: {}, query: "" });
+}
+function showTracks(title, rows, playIndex = (i) => startList(rows, rows[i], null, i), suggestedName = "", rule) {
   const d = modal(title);
   d.className = "trackList";
   d.querySelector("h2").append(el("small", rows.length + "曲"));
@@ -420,7 +426,7 @@ function showTracks(title, rows, playIndex = (i) => startList(rows, rows[i], nul
       btn("全曲再生", () => play(0)),
       btn("タブに一括登録", () => {
         d.close();
-        chooseTabs(rows, suggestedName);
+        chooseTabs(rows, suggestedName, rule);
       }),
     ),
     list,

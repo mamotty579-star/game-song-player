@@ -17,6 +17,13 @@ function packTabs(lists) {
     order: order && { ...order, indices: entries.map((e) => e.originalIndex) },
   }));
 }
+function validClause(clause) {
+  if (typeof clause?.query !== "string" || !clause.filters ||
+      !Object.values(clause.filters).every(v => typeof v === "string")) return false;
+  const link = clause.related;
+  return !link || (typeof link.field === "string" && typeof link.value === "string" &&
+    typeof link.demo === "boolean");
+}
 function unpackTab(saved) {
   const { order, keys } = saved;
   const sorted =
@@ -34,8 +41,8 @@ function unpackTab(saved) {
   }));
   return {
     id: saved.id,
-    rule: saved.rule && typeof saved.rule.query==="string" && saved.rule.filters &&
-      Object.values(saved.rule.filters).every(v=>typeof v==="string") ? saved.rule : undefined,
+    rule: validClause(saved.rule) && (!saved.rule.also ||
+      (Array.isArray(saved.rule.also) && saved.rule.also.every(validClause))) ? saved.rule : undefined,
     name: saved.name,
     entries,
     order: sorted ? { column: order.column, direction: order.direction } : null,
@@ -490,7 +497,7 @@ function appendTracks(rows, ids, added = null) {
   notify(label + "に" + rows.length + "曲を追加しました");
   return true;
 }
-function chooseTabs(rows, suggestedName = "") {
+function chooseTabs(rows, suggestedName = "", rule, pinned) {
   if (!rows.length) return;
   const d = modal("追加先を選択");
   d.className = "tabDialog";
@@ -503,6 +510,7 @@ function chooseTabs(rows, suggestedName = "") {
     const box = el("input");
     box.type = "checkbox";
     box.value = t.id;
+    box.checked = pinned === t.id;
     checks.push(box);
     label.append(box, el("span", t.name), el("small", t.entries.length + "曲"));
     choices.append(label);
@@ -510,7 +518,15 @@ function chooseTabs(rows, suggestedName = "") {
   const input = el("input");
   input.placeholder = "＋ 新しいタブ名";
   input.setAttribute("aria-label", "新しいタブ名");
-  input.value = suggestedName;
+  input.value = pinned ? "" : suggestedName;
+  if (rule) {
+    const smart = action("スマートタブを作成", () => {
+      d.close();
+      libraryTools.smartDialog(rule, input.value.trim() || suggestedName);
+    });
+    smart.id = "bulkSmart";
+    choices.before(smart, el("h3", "通常タブに追加"));
+  }
   const existing = customTabs.find((t) => !t.rule && t.name === suggestedName);
   let edited = false;
   input.oninput = () => {
@@ -557,12 +573,12 @@ function chooseTabs(rows, suggestedName = "") {
       ok,
     ),
   );
-  if (existing)
+  if (existing && !pinned)
     input.after(el("small", "同じ名前のタブがあります。そのまま追加すると既存のタブに入ります。"));
   if (!customTabs.length) input.focus();
 }
 // 長押しの後にブラウザが合成するクリックで、追加が二重にならないようにする。
-function bindAdd(button, getRows, suggestName = () => "") {
+function bindAdd(button, getRows, suggestName = () => "", getRule) {
   let timer,
     origin,
     opened = false;
@@ -574,7 +590,7 @@ function bindAdd(button, getRows, suggestName = () => "") {
     cancel();
     if (opened) return;
     opened = true;
-    chooseTabs(getRows(), suggestName());
+    chooseTabs(getRows(), suggestName(), getRule?.());
   }
   button.onpointerdown = (e) => {
     opened = false;
@@ -604,7 +620,7 @@ function bindAdd(button, getRows, suggestName = () => "") {
       return;
     }
     const rows = getRows();
-    if (!getTab(destination)) chooseTabs(rows, suggestName());
+    if (getRule || !getTab(destination)) chooseTabs(rows, suggestName(), getRule?.(), destination);
     else appendTracks(rows, new Set([destination]));
   };
 }
@@ -633,4 +649,5 @@ bindAdd(
     return tabSongs;
   },
   bulkTabName,
+  () => libraryTools.bulkRule(),
 );

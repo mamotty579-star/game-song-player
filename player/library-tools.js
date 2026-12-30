@@ -12,12 +12,39 @@ const libraryTools = (() => {
       }
     write(ratingKey, [...ratings]);
   }
+  function smartMatches(rule) {
+    if (!rule.also) {
+      if (rule.related) return songs.filter(relatedMatch(rule.related));
+      const f = { ...defaults, ...rule.filters };
+      return pool(f.source).filter(matchSong(f, rule.query));
+    }
+    const clauses = [rule, ...rule.also];
+    const tests = clauses.map((clause) => {
+      if (clause.related) return relatedMatch(clause.related);
+      const f = { ...defaults, ...clause.filters };
+      const allowed = new Set(pool(f.source));
+      const match = matchSong(f, clause.query);
+      return r => allowed.has(r) && match(r);
+    });
+    return songs.filter(r => tests.every(test => test(r)));
+  }
+  function bulkRule() {
+    const label = bulkTabName();
+    const parent = getTab(tab)?.rule;
+    if (parent && !label) return parent;
+    const rule = { filters: { ...filters }, query: $("query").value, label: label || "全曲" };
+    if (parent) {
+      const { also = [], ...base } = parent;
+      rule.also = [base, ...also];
+      rule.label = parent.label + " ＋ " + label;
+    }
+    return rule;
+  }
   function updateSmart() {
     let changed = false;
     for (const t of customTabs) {
       if (!t.rule) continue;
-      const f = { ...defaults, ...t.rule.filters };
-      const matches = pool(f.source).filter(matchSong(f, t.rule.query));
+      const matches = smartMatches(t.rule);
       const found = new Map(matches.map((r) => [key(r), r]));
       let index = 0;
       const next = t.entries.filter((e) => {
@@ -38,40 +65,34 @@ const libraryTools = (() => {
     }
     if (changed && initialized) drawTabs();
   }
-  function smartDialog() {
+  function smartDialog(preset, suggestedName) {
     const d = modal("スマートタブ");
     d.className = "studio";
     const t = getTab(tab);
-    if (t) {
-      d.append(
-        el(
-          "p",
-          t.rule ? "登録条件　" + t.rule.label : "「すべて」で検索・絞り込みを行ってから作成できます。",
-        ),
-      );
-      if (t.rule)
-        d.append(
-          action("「すべて」で条件を開く", () => {
-            d.close();
-            setTab("all");
-            filters = { ...defaults, ...t.rule.filters };
-            $("query").value = t.rule.query;
-            refresh();
-          }),
-        );
-      else
-        d.append(
-          action("すべてを開く", () => {
-            d.close();
-            setTab("all");
-          }),
-        );
+    if (t && !preset) {
+      d.append(el("p", "登録条件　" + t.rule.label));
+      if (t.rule.related || t.rule.also) {
+        d.append(action("条件に合う曲を表示", () => {
+          d.close();
+          showTracks(t.rule.label, smartMatches(t.rule), undefined, t.name, t.rule);
+        }));
+      } else {
+        d.append(action("「すべて」で条件を開く", () => {
+          d.close();
+          setTab("all");
+          filters = { ...defaults, ...t.rule.filters };
+          $("query").value = t.rule.query;
+          refresh();
+        }));
+      }
       return;
     }
-    const name = el("input"),
-      label = bulkTabName();
+    const rule = preset || bulkRule();
+    const name = el("input");
+    const label = suggestedName || (rule.label === "全曲" ? "" : rule.label);
     name.placeholder = "タブ名";
     name.value = label;
+    for (let i = 2; label && !validName(name.value); i++) name.value = label + " (" + i + ")";
     const error = el("p");
     const target = el("select");
     target.setAttribute("aria-label", "条件の保存先");
@@ -87,19 +108,22 @@ const libraryTools = (() => {
         error.textContent = "未使用のタブ名を入力してください。";
         return;
       }
-      const rule = { filters: { ...filters }, query: $("query").value, label: label || "全曲" };
       const item = { ...(existing || makeTab(name.value.trim())), rule };
       if (!commitTabs(existing ? customTabs.map((t) => (t === existing ? item : t)) : [...customTabs, item]))
         return;
       d.close();
       updateSmart();
       views.delete(item.id);
+      if (tab === item.id) {
+        filters = { ...defaults };
+        $("query").value = "";
+      }
       setTab(item.id);
     });
     ok.className = "primary";
     d.append(
-      el("p", "現在の検索・絞り込みに合う曲を自動で追加・除外します。手動追加は通常タブで行えます。"),
-      el("strong", (label || "全曲") + "　" + results.length + "曲"),
+      el("p", "ライブラリ全体から、条件に合う曲を自動で追加・除外します。"),
+      el("strong", rule.label + "　" + smartMatches(rule).length + "曲"),
       div("row", target, name),
       ok,
       error,
@@ -622,7 +646,7 @@ const libraryTools = (() => {
       msg.textContent = e.message;
     }
   }
-  return { score, migrate, updateSmart, layout, actions, smartDialog };
+  return { score, migrate, updateSmart, layout, actions, smartDialog, bulkRule };
 })();
 // 既存のボタンとイベントを移し、入出力・復元の処理は各画面に任せる。
 (() => {

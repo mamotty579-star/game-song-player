@@ -130,10 +130,11 @@ async function prepareMp3Import(sheet, existing, active) {
 function writeSongSheet(songs, filename) {
   const headers = [...songColumns];
   if (!management) headers.push("登録元");
+  headers.push("評価");
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     headers,
-    ...songs.map((song) => headers.map((column) => song[column] ?? "")),
+    ...songs.map((song) => headers.map((column) => column === "評価" ? (libraryTools.score(song) || "") : (song[column] ?? ""))),
   ]);
   const widths = {
     曲名: 34,
