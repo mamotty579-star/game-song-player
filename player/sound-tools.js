@@ -1,7 +1,7 @@
 // ローカル再生専用。音源を変更せず、再生中に測った平均電力を次回の初期値に使う。
 const soundTools = (() => {
   const prefs = read("localSound.v1", {});
-  const wanted = () => prefs.level || prefs.spectrum || prefs.center;
+  const wanted = () => prefs.level || prefs.spectrum;
   let graph, media, file, frame, last, power, samples, storage, lastSave;
   const canvas = el("canvas");
   canvas.id = "spectrum";
@@ -11,24 +11,12 @@ const soundTools = (() => {
   function connect(ctx) {
     const meter = ctx.createAnalyser(),
       volume = ctx.createGain(),
-      center = ctx.createGain();
-    const split = ctx.createChannelSplitter(2),
-      swap = ctx.createChannelMerger(2);
-    const output = ctx.createGain(),
       bands = ctx.createAnalyser(),
       compressor = ctx.createDynamicsCompressor();
     meter.fftSize = 4096;
     bands.fftSize = 2048;
     bands.smoothingTimeConstant = 0.76;
-    // 左右を入れ替え逆相で加算。中央の楽器も弱まるため信号を一部残す。
-    volume.channelCountMode = "explicit";
-    volume.channelCount = 2;
     meter.connect(volume);
-    volume.connect(split);
-    split.connect(swap, 0, 1);
-    split.connect(swap, 1, 0);
-    swap.connect(center).connect(output);
-    volume.connect(output);
     compressor.threshold.value = -5;
     compressor.ratio.value = 10;
     compressor.knee.value = 4;
@@ -37,15 +25,13 @@ const soundTools = (() => {
       wet = ctx.createGain();
     dry.gain.value = prefs.level ? 0 : 1;
     wet.gain.value = prefs.level ? 1 : 0;
-    center.gain.value = prefs.center ? -0.78 : 0;
     volume.gain.value = level();
-    output.connect(dry).connect(bands);
-    output.connect(compressor).connect(wet).connect(bands);
+    volume.connect(dry).connect(bands);
+    volume.connect(compressor).connect(wet).connect(bands);
     graph = {
       ctx,
       meter,
       volume,
-      center,
       bands,
       dry,
       wet,
@@ -112,7 +98,6 @@ const soundTools = (() => {
   function apply() {
     if (!graph) return;
     gain(graph.volume, level());
-    gain(graph.center, prefs.center ? -0.78 : 0);
     gain(graph.dry, prefs.level ? 0 : 1);
     gain(graph.wet, prefs.level ? 1 : 0);
     if (prefs.spectrum && media) $("screen").append(canvas);
@@ -145,7 +130,6 @@ const soundTools = (() => {
     for (const [id, name] of [
       ["level", "音量の自動均一化"],
       ["spectrum", "スペクトラムアナライザー"],
-      ["center", "ボーカル低減"],
     ]) {
       const label = el("label"),
         check = el("input");
@@ -163,7 +147,7 @@ const soundTools = (() => {
     area.append(
       el(
         "small",
-        "EQがOFFでも使えます。再生しながら音量を測定します。ボーカル低減は中央の音を弱めるため、モノラルや楽器にも影響します。",
+        "EQがOFFでも使えます。再生しながら音量を測定します。",
       ),
     );
     return area;

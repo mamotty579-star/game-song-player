@@ -125,14 +125,22 @@ function action(label, fn) {
 }
 function paintTheme(dark) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  mark($("theme"), dark ? "sun" : "moon", dark ? "ライトモード" : "ダークモード");
 }
+$("theme")?.remove();
 paintTheme(read("dark", matchMedia("(prefers-color-scheme:dark)").matches));
-$("theme").onclick = () => {
-  const dark = document.documentElement.dataset.theme !== "dark";
-  paintTheme(dark);
-  write("dark", dark);
-};
+function themeSetting() {
+  const label = el("label"), check = el("input");
+  check.id = "theme";
+  check.type = "checkbox";
+  check.checked = document.documentElement.dataset.theme === "dark";
+  check.onchange = () => {
+    paintTheme(check.checked);
+    write("dark", check.checked);
+  };
+  label.className = "themeSetting";
+  label.append(check, "ダークモード");
+  return label;
+}
 for (const [id, dialog] of [
   ["dataMenu", "data"],
   ["terms", "legal"],
@@ -393,8 +401,20 @@ function relatedValues(r, c) {
   return [String(r[c] ?? "").trim()].filter(Boolean);
 }
 // 一覧とスマートタブで同じ一致条件を使用する。
-function relatedMatch({ field: c, value, brand, demo }) {
+function relatedMatch({ field: c, value, brand, demo, stats }) {
   const target = norm(value);
+  if (stats) return r => {
+    const h = history.get(key(r));
+    if (stats === "metric") {
+      if (value === "今月の再生") return h?.month === monthKey();
+      if (isDemo(r) !== demo) return false;
+      return value === "登録曲" || (value === "再生済み" ? !!h : !h);
+    }
+    const listening = stats === "listening";
+    if (listening ? !statWeight(h, c) : isDemo(r)) return false;
+    if (c === "ゲーム名" && norm(brand) !== norm(r.ブランド名)) return false;
+    return statValues(r, c, listening).some(v => norm(v) === target);
+  };
   return (s) => {
     if (demo !== isDemo(s)) return false;
     if (c === "ブランド名" || c === "関係ブランド")
@@ -940,7 +960,7 @@ $("settings").onclick = () => {
     nav.append(button);
     pages.append(content);
   }
-  page("画面表示", captionSetting(), tabRowSetting(), libraryPictures.setting());
+  page("画面表示", themeSetting(), captionSetting(), tabRowSetting(), libraryPictures.setting());
   page("表示項目", panel, action("列を初期設定に戻す", () => {
     columns = structuredClone(initialCols);
     setArranging(false);
@@ -1018,6 +1038,8 @@ $("history").onclick = () => {
     if (confirm("再生履歴・回数・再生時間を消去しますか？")) {
       history.clear();
       savePrefs();
+      libraryTools.updateSmart(true);
+      render();
       elapsedSeconds = 0;
       write("metrics", {});
       paint();
@@ -1055,33 +1077,33 @@ function monthKey() {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
 }
 // 集計の数値と、一覧・タブへ渡す曲を同じグループから作る。
+function statWeight(h, field) {
+  if (field === "今月の曲") return h?.month === monthKey() ? h.monthCount : 0;
+  return h?.count;
+}
+function statValues(r, field, listening) {
+  let values;
+  if (field === "年代") {
+    const year = releaseYear(r);
+    values = year ? [year.slice(0, 3) + "0年代"] : [];
+  } else if (field === "今月の曲") values = [r.曲名];
+  else if (listening && field === "歌手名") values = [singerText(r)];
+  else values = relatedValues(r, field);
+  return !values.length && !listening ? ["未設定"] : values;
+}
 function statGroups(rows, field, listening = false) {
   const groups = new Map();
   for (const r of rows) {
-    const h = listening && history.get(key(r));
-    const weight = !listening
-      ? 1
-      : field === "今月の曲"
-        ? h?.month === monthKey()
-          ? h.monthCount
-          : 0
-        : h?.count;
+    const weight = listening ? statWeight(history.get(key(r)), field) : 1;
     if (!weight) continue;
-    let values;
-    if (field === "年代") {
-      const year = releaseYear(r);
-      values = year ? [year.slice(0, 3) + "0年代"] : [];
-    } else if (field === "今月の曲") values = [r.曲名];
-    else if (listening && field === "歌手名") values = [singerText(r)];
-    else values = relatedValues(r, field);
-    if (!values.length && !listening) values = ["未設定"];
+    const values = statValues(r, field, listening);
     const seen = new Set();
     for (const value of values) {
       const detail = field === "ゲーム名" ? r.ブランド名 || "" : "";
       const id = JSON.stringify([norm(value), norm(detail)]);
       if (!value || seen.has(id)) continue;
       seen.add(id);
-      if (!groups.has(id)) groups.set(id, { name: value, detail, count: 0, tracks: [] });
+      if (!groups.has(id)) groups.set(id, { name: value, detail, field, listening, count: 0, tracks: [] });
       const group = groups.get(id);
       group.count += weight;
       group.tracks.push(r);
@@ -1105,20 +1127,12 @@ $("stats").onclick = () => {
   const registered = btn("登録曲統計", () => draw(false));
   const content = div("statsContent");
   d.append(div("statsSwitch", listening, registered), content);
-  function bulk(label, tracks) {
-    const b = btn("タブに一括登録", () => {
-      d.close();
-      chooseTabs(tracks, label);
-    });
-    b.className = "statsAdd";
-    b.title = label + "（" + tracks.length + "曲）";
-    b.setAttribute("aria-label", label + "の" + tracks.length + "曲をタブに一括登録");
-    b.disabled = !tracks.length;
-    return b;
-  }
-  function browse(label, tracks) {
+  function browse(label, tracks, field = "", brand = "", stats = "metric") {
     d.close();
-    showTracks(label, tracks, undefined, label);
+    const related = { stats, field, brand, value: label, demo: isDemo(tracks[0]) };
+    const prefix = stats === "listening" ? "リスニング統計" : "登録曲統計";
+    const title = field ? prefix + "・" + field + "「" + label + "」" + (brand ? "（" + brand + "）" : "") : label;
+    showTracks(label, tracks, undefined, label, { related, label: title, filters: {}, query: "" });
   }
   function metric(label, value, tracks) {
     const tile = tracks ? btn("", () => browse(label, tracks)) : el("div");
@@ -1126,8 +1140,8 @@ $("stats").onclick = () => {
     tile.append(el("small", label), el("strong", value));
     return tile;
   }
-  function row({ name, detail, count, tracks }, max, unit) {
-    const b = btn("", () => browse(name, tracks));
+  function row({ name, detail, count, tracks, field, listening }, max, unit) {
+    const b = btn("", () => browse(name, tracks, field, detail, listening ? "listening" : "registered"));
     b.className = "statLabel";
     const title = el("span", name);
     if (detail) title.append(el("small", detail));
@@ -1135,7 +1149,7 @@ $("stats").onclick = () => {
     const bar = div("statBar", el("i"));
     bar.firstChild.style.width = (100 * count) / max + "%";
     b.append(title, amount, bar);
-    return div("statRow", b, bulk(name, tracks));
+    return div("statRow", b);
   }
   function draw(isListening) {
     listening.setAttribute("aria-pressed", isListening);
@@ -1166,7 +1180,6 @@ $("stats").onclick = () => {
               Math.round((100 * total) / Math.max(1, all.length)) +
               "% を再生",
           ),
-          bulk("再生履歴", listened),
         ),
         list,
       );
@@ -1176,7 +1189,7 @@ $("stats").onclick = () => {
         if (!top.length) continue;
         const title = c + "ランキング";
         list.append(
-          div("statHeading", el("h3", title), bulk(title, [...new Set(top.flatMap((g) => g.tracks))])),
+          div("statHeading", el("h3", title)),
         );
         for (const group of top) list.append(row(group, top[0].count, "回"));
       }
@@ -1221,11 +1234,9 @@ $("stats").onclick = () => {
         const q = searchKana(search.value.trim());
         const shown = groups.filter((g) => searchKana(g.name + " " + g.detail).includes(q));
         const matches = new Set(shown.flatMap((g) => g.tracks));
-        const tracks = library.filter((r) => matches.has(r));
         const label = field.selectedOptions[0].textContent;
         summary.replaceChildren(
-          el("small", label + " " + shown.length + "件　対象 " + tracks.length + "曲"),
-          bulk(q ? (shown.length === 1 ? shown[0].name : search.value.trim()) : "登録曲", tracks),
+          el("small", label + " " + shown.length + "件　対象 " + matches.size + "曲"),
         );
         list.replaceChildren();
         if (!shown.length)

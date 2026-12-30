@@ -40,10 +40,12 @@ const libraryTools = (() => {
     }
     return rule;
   }
-  function updateSmart() {
+  function updateSmart(historyOnly = false) {
     let changed = false;
     for (const t of customTabs) {
       if (!t.rule) continue;
+      if (historyOnly && ![t.rule, ...(t.rule.also || [])].some(c =>
+        ["listening", "metric"].includes(c.related?.stats))) continue;
       const matches = smartMatches(t.rule);
       const found = new Map(matches.map((r) => [key(r), r]));
       let index = 0;
@@ -134,9 +136,6 @@ const libraryTools = (() => {
     );
   }
   const heading = $("count").closest("h2");
-  const menu = ib("organize", "整理・管理", open);
-  menu.append(el("span", "整理・管理"));
-  menu.id = "libraryTools";
   const gridKey = "jackets." + mode;
   let grid = read(gridKey, false);
   const view = ib("grid", "ジャケット一覧", () => {
@@ -145,7 +144,7 @@ const libraryTools = (() => {
     render();
   });
   view.id = "toggleJackets";
-  heading.after(view, menu);
+  heading.after(view);
   const register = $(management ? "newSong" : "personalAdd");
   mark(register, "plus", "曲を登録").append(el("span", "曲を登録"));
   const lyrics = ib("music", "歌詞", () => localLyrics.menu());
@@ -650,7 +649,7 @@ const libraryTools = (() => {
       msg.textContent = e.message;
     }
   }
-  return { score, migrate, updateSmart, layout, actions, smartDialog, saveSmart, bulkRule };
+  return { score, migrate, updateSmart, layout, actions, open, smartDialog, saveSmart, bulkRule };
 })();
 // 既存のボタンとイベントを移し、入出力・復元の処理は各画面に任せる。
 (() => {
@@ -696,13 +695,16 @@ const libraryTools = (() => {
   reset.textContent = "データをリセット";
   dialog.append(div("dangerZone", reset));
   mark(data, "database", "データ管理").append(el("span", "データ管理"));
-  $("history").before(data);
+  const organize = ib("organize", "整理・管理", libraryTools.open);
+  organize.id = "libraryTools";
+  organize.append(el("span", "整理・管理"));
+  $("history").before(data, organize);
   const oldTools = document.querySelector(".bar .excelTools, .bar .tools");
   if (oldTools) oldTools.hidden = true;
   const more = ib("more", "その他のメニュー", () => {
     const d = modal("メニュー");
-    for (const item of [$("stats"), data]) {
-      const b = action(item === data ? "データ管理" : "統計", () => { d.close(); item.click(); });
+    for (const item of [$("stats"), data, organize]) {
+      const b = action(item === data ? "データ管理" : item === organize ? "整理・管理" : "統計", () => { d.close(); item.click(); });
       b.disabled = item.disabled;
       d.append(b);
     }

@@ -343,6 +343,7 @@ function refreshPrefs(remap = migrateKey, persist = false) {
 window.addEventListener("storage", (e) => {
   if (e.key === prefStore || e.key === null) {
     refreshPrefs();
+    libraryTools.updateSmart(true);
     render();
   }
 });
@@ -359,6 +360,7 @@ function recordPlay() {
     monthCount: (old?.month === monthKey() ? old.monthCount || 0 : 0) + 1,
   });
   savePrefs();
+  libraryTools.updateSmart(true);
 }
 function personalMessage(t) {
   if (!$("data")?.open) notify(t);
