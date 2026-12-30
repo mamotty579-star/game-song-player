@@ -19,7 +19,7 @@
     "audio-artwork.js?v=78",
     "mp3-cover.js?v=76",
     "media-tools.js?v=51",
-    "library.js?v=80",
+    "library.js?v=85",
     "excel.js?v=84",
     "admin-review.js?v=82",
     "admin.js?v=84",

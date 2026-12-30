@@ -618,8 +618,10 @@ function displayedFields(r) {
   const visible = columns.order.filter((c) => columns.shown.includes(c));
   return ["曲名", ...visible].map((c) => [c, relatedValues(r, c)]).filter(([, values]) => values.length);
 }
-function trackInfo(r) {
-  const fields = displayedFields(r);
+function trackInfo(r, jacket = false) {
+  const fields = jacket
+    ? ["曲名", "歌手名"].map(c => [c, relatedValues(r, c)])
+    : displayedFields(r);
   const main = fields[0];
   const title = el("strong");
   const d = div("trackInfo", div("songTitle", title));
@@ -657,7 +659,7 @@ function songRow(entry, index) {
   });
   playButton.className = "coverBtn";
   libraryPictures.watch(playButton, r);
-  const info = trackInfo(r);
+  const info = trackInfo(r, $("rows").classList.contains("jackets"));
   if (!moving && !isDemo(r)) libraryTools.actions(info,r);
   if (entry?.error) info.append(el("small", "再生不可 ・ " + entry.error));
   info.title = r.曲名 + " を再生";

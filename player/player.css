@@ -2110,9 +2110,10 @@ dialog.lyricEditor,dialog.studio { width:min(640px,94vw); overflow-wrap:anywhere
 #rows.jackets .trackInfo,#rows.jackets .song .coverBtn { grid-column:1/-1; width:100%; min-width:0; }
 #rows.jackets .song .coverBtn { height:auto; aspect-ratio:1; margin:0; background:var(--sub); }
 #rows.jackets .song .coverBtn img { width:100%; height:100%; object-fit:contain; }
-#rows.jackets .song .meta { display:none; }
+#rows.jackets .song .meta { margin-top:1px; color:var(--muted); font-size:11.5px; line-height:1.45; }
+#rows.jackets .meta .creditLink { color:inherit; }
 #rows.jackets .songTitle { gap:2px; justify-content:space-between; font-size:13px; }
-#rows.jackets .songTitle strong { overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+#rows.jackets .songTitle strong { font-size:12px; line-height:1.4; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 #rows.jackets .empty {grid-column:1/-1;}
 
 /* ナビゲーションと管理画面 */
