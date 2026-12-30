@@ -1,5 +1,11 @@
 const management = document.body.hasAttribute("data-admin");
 const paths = {
+  database: "M3 6a9 3 0 0 0 18 0 9 3 0 0 0-18 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0",
+  logout: "M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5",
+  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  list: "M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13",
+  organize: "M4 4h16v6H4zM4 14h16v6H4zM8 7h1m-1 10h1",
+  music: "M9 18V5l12-3v13M9 18a3 3 0 1 1-3-3h3m12 0a3 3 0 1 1-3-3h3",
   pin: "M15 3l6 6-3 1-4 5v4l-9-9h4l5-4zM9.5 14.5 3 21",
   edit: "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
@@ -460,14 +466,14 @@ function addPublicActions(d, r) {
     action("この曲を非表示にする", () => {
       if (
         !confirm(
-          "「" + r.曲名 + "」を非表示にしますか？ 各タブでも非表示になります。表示設定から再表示できます。",
+          "「" + r.曲名 + "」を非表示にしますか？ 各タブでも非表示になります。「整理・管理」から再表示できます。",
         )
       )
         return;
       try {
         updatePublicChange(id, fields, true);
         d.close();
-        notify("非表示にしました。表示設定から再表示できます");
+        notify("非表示にしました。「整理・管理」から再表示できます");
       } catch (e) {
         message.textContent = e.message;
       }
@@ -900,7 +906,7 @@ function captionSetting() {
   return div("captionSetting", el("strong", "曲情報の位置"), controls);
 }
 $("settings").onclick = () => {
-  const d = modal("表示設定");
+  const d = modal("設定");
   const panel = div("settings");
   const section = el("section");
   const list = div("columnList");
@@ -913,22 +919,30 @@ $("settings").onclick = () => {
   const toolbar = div("row columnToolbar", heading, controls.tools, toggle);
   section.append(toolbar, list);
   panel.append(section);
-  d.append(
-    captionSetting(),
-    tabRowSetting(),
-    libraryPictures.setting(),
-    action("動画・音声フォルダ設定", localMedia.open),
-    ...(!management && typeof mediaTools !== "undefined" ? [action("MP4変換", mediaTools.convert)] : []),
-    ...(typeof mediaTools !== "undefined" ? [action("MP3タグの割り当て", mediaTools.mapping)] : []),
-    panel,
-    action("列を初期設定に戻す", () => {
-      columns = structuredClone(initialCols);
-      setArranging(false);
-      save();
-    }),
-    el("p", "ショートカット　Space 再生・停止 ／ ← 前の曲 ／ → 次の曲 ／ R リピート ／ F シアター ／ / 検索"),
-  );
-  if (!management) panel.before(action("公開曲の編集・非表示を管理", managePublicChanges));
+  const nav = div("preferenceNav");
+  nav.setAttribute("aria-label", "設定の分類");
+  const pages = div("preferencePages");
+  d.append(nav, pages);
+  function page(label, ...items) {
+    const content = div("preferencePage", ...items);
+    const button = btn(label, () => {
+      for (const b of nav.children) b.setAttribute("aria-pressed", String(b === button));
+      for (const child of pages.children) child.hidden = child !== content;
+    });
+    nav.append(button);
+    pages.append(content);
+  }
+  page("画面表示", captionSetting(), tabRowSetting(), libraryPictures.setting());
+  page("表示項目", panel, action("列を初期設定に戻す", () => {
+    columns = structuredClone(initialCols);
+    setArranging(false);
+    save();
+  }));
+  page("動画・音声", action("動画・音声フォルダ設定", localMedia.open),
+    action("MP3タグの割り当て", mediaTools.mapping));
+  page("その他", el("h3", "キーボードショートカット"),
+    ...["Space　再生・停止", "← ／ →　前の曲・次の曲", "R　リピート", "F　シアターモード", "/　検索"].map(t => el("p", t)));
+  nav.firstChild.click();
 
   function save() {
     write(colKey, columns);

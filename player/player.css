@@ -1288,7 +1288,7 @@ body:not([data-admin]) #importDialog .row {
   margin-bottom: 0;
 }
 @media (max-width: 840px) {
-  .bar:has(.excelTools) {
+  .bar:has(.excelTools:not([hidden])) {
     height: auto;
     flex-wrap: wrap;
     row-gap: 0;
@@ -2114,3 +2114,54 @@ dialog.lyricEditor,dialog.studio { width:min(640px,94vw); overflow-wrap:anywhere
 #rows.jackets .songTitle { gap:2px; justify-content:space-between; font-size:13px; }
 #rows.jackets .songTitle strong { overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 #rows.jackets .empty {grid-column:1/-1;}
+
+/* ナビゲーションと管理画面 */
+body header .bar { flex-wrap:nowrap; gap:4px; }
+body header .bar h1 { flex:1; min-width:0; }
+.bar > .back, .bar #dataMenu { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; color:var(--muted); font-size:14px; padding:8px; border-radius:10px; }
+.bar > .back:hover { background:var(--soft); color:var(--accent); }
+.bar > .back svg { width:16px; height:16px; }
+.bar #dataMenu { margin-right:8px; }
+#headerMore { display:none; }
+#library .libtitle { container-type:inline-size; gap:5px; }
+#library .libtitle button { padding:8px; white-space:nowrap; flex:none; }
+#library .libtitle button svg { display:block; width:18px; height:18px; }
+#toggleJackets { color:var(--muted); }
+@container (max-width:430px) {
+  #library .libtitle button span { display:none; }
+  #library .libtitle button { gap:0; min-width:36px; }
+}
+@media(max-width:940px) {
+  .bar #stats, .bar #dataMenu, .bar > .back { display:none; }
+  .bar #headerMore { display:inline-flex; }
+  body header .bar { min-height:58px; height:auto; padding-block:8px; gap:1px; }
+  body header .bar #history { font-size:0; gap:0; }
+  body header .bar button { min-width:35px; padding-inline:6px; }
+}
+@media(max-width:480px) {
+  body header .bar h1 { font-size:14px; gap:5px; line-height:1.25; }
+  body header .bar h1 svg { display:none; }
+  #lyricsMenu span { display:none; }
+}
+.preferenceNav { display:flex; border-bottom:1px solid var(--line); margin:16px 0; }
+.preferenceNav button { flex:1; border-radius:0; padding:9px 1px; font-size:clamp(11px,3.2vw,14px); color:var(--muted); white-space:nowrap; border-bottom:3px solid transparent; }
+.preferenceNav [aria-pressed=true] { color:var(--accent); border-color:currentColor; font-weight:700; }
+.preferencePage[hidden] { display:none; }
+.preferencePage { min-height:180px; }
+.preferencePage > p { margin:8px 0; }
+#data .transferRows { margin-block:16px 24px; }
+.transferRow { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:6px; padding:12px 0; border-bottom:1px solid var(--line); }
+.transferRow > small { grid-column:1/-1; }
+.transferRow small,#data p { color:var(--muted); font-size:13px; line-height:1.6; }
+.transferName { display:flex; flex-wrap:wrap; column-gap:10px; align-items:center; font-size:14px; }
+#data .transferRow button { background:var(--soft); color:var(--accent); gap:4px; padding:7px 10px; font-size:13px; }
+.transferRow svg { width:16px; height:16px; }
+#data .row { flex-wrap:wrap; }
+#data .dangerZone { margin-top:20px; padding-top:12px; border-top:1px solid var(--line); text-align:right; }
+#data .dangerZone button { color:#c54052; font-size:13px; }
+:root[data-theme=dark] #data .dangerZone button { color:#ff99a4; }
+.bar :is(.tools,.excelTools)[hidden] { display:none !important; }
+@media(max-width:450px) {
+  body #library .libtitle h2 { font-size:14px; }
+  body #library .libtitle h2 small { margin-left:0; }
+}

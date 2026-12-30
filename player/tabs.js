@@ -387,16 +387,28 @@ function nameDialog(list = null) {
   };
   d.className = "tabDialog";
   d.append(form);
-  if(!list && tab==="all") d.append(action("検索・絞り込みからスマートタブを作成",()=>{d.close();libraryTools.smartDialog();}));
   input.focus();
   input.select();
 }
 function validName(name, except) {
   return name && name !== "すべて" && !customTabs.some((t) => t !== except && t.name === name);
 }
-$("newTab").onclick = () => nameDialog();
+$("newTab").onclick = () => {
+  const d = modal("タブを作成");
+  d.append(action("通常タブを作成", () => { d.close(); nameDialog(); }),
+    action("スマートタブを作成", () => {
+      d.close();
+      if (tab !== "all") setTab("all");
+      libraryTools.smartDialog();
+    }));
+  if (tab !== "all") d.append(el("p", "スマートタブは「すべて」の検索・絞り込み条件で作成します。"));
+};
 $("manageTabs").onclick = () => {
   const d = modal("タブの管理");
+  if (getTab(tab)?.rule) d.append(action("スマートタブの条件を確認", () => {
+    d.close();
+    libraryTools.smartDialog();
+  }));
   const rows = div("manageRows");
   const selected = new Set();
   const controls = moveControls("タブ", selected, () => customTabs, draw, move);

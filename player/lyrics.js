@@ -1,7 +1,16 @@
 // ローカルメディア専用。ファイルの内容をHTMLとして解釈せず、再生中だけ保持する。
 const localLyrics = (() => {
-  let dispose;
+  let dispose, controls, menuDialog;
+  function menu() {
+    const d = menuDialog = modal("歌詞");
+    const option = (title, run) => d.append(action(title, () => { d.close(); run(); }));
+    controls?.(option);
+    option("歌詞編集・タイミング登録", () => editLyrics());
+    d.append(el("p", "編集画面から歌詞をフォルダに保存・ダウンロードできます。"));
+  }
   function clear() {
+    controls = null;
+    menuDialog?.close();
     dispose?.();
     dispose = null;
   }
@@ -114,15 +123,15 @@ const localLyrics = (() => {
     const key = "lyricTiming." + id;
     const prefs = read(key, {});
     let on = read("showLyrics", true), frame, dialog;
-    const toggle = btn("歌詞", () => {
-      on = !on;
-      write("showLyrics", on);
-      update();
-    });
-    toggle.id = "toggleLyrics";
-    const adjust = ib("filter", "歌詞の調整", settings);
-    const buttons = div("lyricButtons", toggle, adjust);
-    $("realClock").before(buttons);
+    controls = (option) => {
+      option(on ? "歌詞を隠す" : "歌詞を表示", () => {
+        on = !on;
+        write("showLyrics", on);
+        update();
+      });
+      if (on) option("歌詞の調整", settings);
+      if (on && anchor) option("歌詞の位置をリセット", () => { anchor = null; update(); });
+    };
     const until = () => Math.min(end ?? Infinity, media.duration);
     function progress() {
       const from = start + (prefs.intro || 0);
@@ -141,19 +150,12 @@ const localLyrics = (() => {
       if (p < time) return position * p / time;
       return position + (1 - position) * (p - time) / (1 - time);
     }
-    const reposition = ib("refresh", "歌詞の位置をリセット", () => {
-      anchor = null;
-      update();
-    });
-    reposition.id = "resetLyricPosition";
-    reposition.hidden = true;
     if (!cues) {
-      buttons.append(reposition);
       overlay.title = "ホイール・上下スワイプで歌詞の位置を調整";
       const distance = () => words.getBoundingClientRect().height - parseFloat(getComputedStyle(words).lineHeight);
       function resumeAt(position) {
         anchor = { time: progress(), position: clamp(position) };
-        reposition.hidden = !on;
+
         draw();
       }
       overlay.addEventListener("wheel", (e) => {
@@ -247,10 +249,6 @@ const localLyrics = (() => {
       }
     }
     function update() {
-      toggle.setAttribute("aria-pressed", String(on));
-      toggle.title = on ? "歌詞を隠す" : "歌詞を表示";
-      adjust.hidden = !on;
-      reposition.hidden = !on || !anchor;
       overlay.hidden = !on;
       overlay.style.setProperty("--lyric-scale", read("lyricSize", 100) / 100);
       draw();
@@ -315,10 +313,10 @@ const localLyrics = (() => {
       controller.abort();
       cancelAnimationFrame(frame);
       dialog?.close();
-      buttons.remove();
+
       overlay.remove();
     };
     update();
   }
-  return { show, clear, parse, decode, load };
+  return { menu, show, clear, parse, decode, load };
 })();

@@ -3,7 +3,7 @@ const localMedia = (() => {
   const audioFile = /\.(?:mp3|m4a|flac)$/i;
   const imageFile = /\.(?:jpe?g|png|webp|gif|bmp|avif)$/i;
   const mp3 = (name) => /\.mp3$/i.test(name);
-  const guide = "表示設定の「動画・音声フォルダ設定」";
+  const guide = "設定 → 動画・音声の「動画・音声フォルダ設定」";
   const supported = () => typeof window.showDirectoryPicker === "function";
   const permission = guide + "でフォルダの読み取りを許可してください。";
   const unsupported = "フォルダの読み取りにはパソコン版ChromeまたはEdgeをご利用ください。";
@@ -469,7 +469,7 @@ const localMedia = (() => {
       (management ? "管理画面の下書き" : "このブラウザの個人追加曲") +
       "を更新します。タグのない項目とMP3ファイル自体は変更しません。"));
     if (!Object.keys(mapping).length) {
-      d.append(el("p", "表示設定の「MP3タグの割り当て」で項目を選択してください。"));
+      d.append(el("p", "設定 → 動画・音声の「MP3タグの割り当て」で項目を選択してください。"));
       return;
     }
     const mode = el("select");

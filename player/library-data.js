@@ -153,7 +153,7 @@ function migrateStored(name, raw, rows, reserved = new Set()) {
       el("p", label + "。URLを確認し、必要な曲を修正して取り込んでください。"),
       exportRows,
     );
-    if (skipped.length) notify(label + "。「バックアップ・復元」から保存できます。");
+    if (skipped.length) notify(label + "。「データ管理」から保存できます。");
   }
   return { rows: kept, raw: raw === null ? null : next };
 }

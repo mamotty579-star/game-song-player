@@ -106,17 +106,29 @@ const libraryTools = (() => {
     );
   }
   const heading = $("count").closest("h2");
-  const menu = btn("ツール", open);
+  const menu = ib("organize", "整理・管理", open);
+  menu.append(el("span", "整理・管理"));
   menu.id = "libraryTools";
-  heading.after(menu);
-  const lyrics = ib("edit", "歌詞編集・タイミング登録", editLyrics);
-  lyrics.id = "lyricsEdit";
-  $("equalizer").before(lyrics);
-  lyrics.hidden = true;
   const gridKey = "jackets." + mode;
   let grid = read(gridKey, false);
+  const view = ib("grid", "ジャケット一覧", () => {
+    grid = !grid;
+    write(gridKey, grid);
+    render();
+  });
+  view.id = "toggleJackets";
+  heading.after(view, menu);
+  const register = $(management ? "newSong" : "personalAdd");
+  mark(register, "plus", "曲を登録").append(el("span", "曲を登録"));
+  const lyrics = ib("music", "歌詞", () => localLyrics.menu());
+  lyrics.append(el("span", "歌詞"));
+  lyrics.id = "lyricsMenu";
+  $("equalizer").before(lyrics);
+  lyrics.hidden = true;
   function layout() {
     $("rows").classList.toggle("jackets", !!grid && !moving);
+    view.disabled = moving;
+    mark(view, grid ? "list" : "grid", grid ? "リスト表示" : "ジャケット一覧");
     lyrics.hidden = !localVideo;
   }
   function actions(info, r) {
@@ -146,7 +158,7 @@ const libraryTools = (() => {
     info.querySelector(".songTitle").append(stars);
   }
   function open() {
-    const d = modal("ライブラリツール");
+    const d = modal("整理・管理");
     d.className = "studio";
     const group = (name, items) => {
       const section = div("studioButtons");
@@ -159,18 +171,11 @@ const libraryTools = (() => {
         );
       d.append(el("h3", name), section);
     };
-    group("表示・整理", [
-      [
-        grid ? "リスト表示" : "ジャケット一覧",
-        () => {
-          grid = !grid;
-          write(gridKey, grid);
-          render();
-        },
-      ],
-      ["スマートタブ", smartDialog],
+    group("楽曲管理", [
       ["複数曲を一括編集", () => batch(tabSongs)],
       ["ファイル情報", () => files(false)],
+      ["MP4変換", mediaTools.convert],
+      ...(!management ? [["公開曲の編集・非表示を管理", managePublicChanges]] : []),
     ]);
     group("登録曲のチェック", [
       ["重複曲", () => grouped(false)],
@@ -178,7 +183,13 @@ const libraryTools = (() => {
       ["画像未設定", () => files(true)],
       ["移動したMP3", relocate],
     ]);
-    if (localVideo) group("再生中の曲", [["歌詞編集・タイミング登録", editLyrics]]);
+    if (management) {
+      group("YouTube管理", [
+        ["再生可否チェック", () => $("auditOpen").click()],
+        ["公式チャンネル管理", () => officialReview.manageButton().click()],
+      ]);
+      d.lastChild.firstChild.disabled = $("auditOpen").disabled;
+    }
     d.append(el("p", "曲名横の☆で評価できます。チェックで元ファイルや曲を自動削除することはありません。"));
   }
   function tool(title) {
@@ -612,4 +623,63 @@ const libraryTools = (() => {
     }
   }
   return { score, migrate, updateSmart, layout, actions, smartDialog };
+})();
+// 既存のボタンとイベントを移し、入出力・復元の処理は各画面に任せる。
+(() => {
+  const dialog = $("data"), data = $("dataMenu");
+  const backup = $(management ? "adminBackup" : "personalBackup");
+  const reset = $(management ? "adminReset" : "personalReset");
+  const heading = dialog.querySelector("h2") || el("h2");
+  heading.textContent = "データ管理";
+  const transfers = div("transferRows");
+  function row(label, format, input, output, hint, stay = false) {
+    const name = div("transferName", el("strong", label), el("small", format));
+    for (const button of [input, output]) {
+      const text = button === input ? "入力" : "出力";
+      button.replaceChildren(icon(button === input ? "download" : "upload"), text);
+      button.setAttribute("aria-label", label + " " + format + text);
+      if (!stay) button.addEventListener("click", () => dialog.close(), {capture:true});
+    }
+    transfers.append(div("transferRow", name, input, output, el("small", hint)));
+  }
+  row("楽曲", "Excel", $("openImport"), $("export"), management
+    ? "Excel・CSVから下書きを更新します。出力は非公式曲を含む全曲です。"
+    : "個人追加曲として読み込みます。出力は公開曲と個人追加曲です。");
+  const back = document.querySelector(".bar .back");
+  if (management) {
+    row("公開曲", "JSON", $("loadpublic"), $("publish"),
+      "入力は公開中の曲で公式曲の下書きを置き換えます。出力はYouTube公式曲のみです。");
+    const channel = officialReview.channelExcel(dialog);
+    row("公式チャンネル", "Excel", channel.input, channel.output, "入力時は登録前に変更内容を確認できます。", true);
+    transfers.append(channel.file, channel.status);
+    dialog.addEventListener("close", () => { channel.status.textContent = ""; });
+    $("adminFile").hidden = true;
+    const audit = $("auditOpen");
+    audit.hidden = true;
+    document.body.append(audit);
+    if (back) $("history").before(back);
+    const logout = mark($("logout"), "logout", "ログアウト");
+    logout.append(el("span", "ログアウト"));
+    document.querySelector(".bar").append(logout);
+  }
+  dialog.querySelector(".close").after(heading, transfers, el("h3", "バックアップ・復元"));
+  backup.textContent = "バックアップ作成";
+  $(management ? "adminRestore" : "personalRestore").textContent = "バックアップから復元";
+  reset.textContent = "データをリセット";
+  dialog.append(div("dangerZone", reset));
+  mark(data, "database", "データ管理").append(el("span", "データ管理"));
+  $("history").before(data);
+  const oldTools = document.querySelector(".bar .excelTools, .bar .tools");
+  if (oldTools) oldTools.hidden = true;
+  const more = ib("more", "その他のメニュー", () => {
+    const d = modal("メニュー");
+    for (const item of [$("stats"), data]) {
+      const b = action(item === data ? "データ管理" : "統計", () => { d.close(); item.click(); });
+      b.disabled = item.disabled;
+      d.append(b);
+    }
+    if (back) d.append(action("公開プレイヤーへ", () => { d.close(); back.click(); }));
+  });
+  more.id = "headerMore";
+  $("settings").after(more);
 })();

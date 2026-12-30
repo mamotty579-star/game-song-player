@@ -63,7 +63,7 @@ async function initAdmin() {
   $("dataMenu").disabled = false;
   $("loadpublic").disabled = false;
   $("openImport").disabled = false;
-  $("dataInput").disabled = $("dataOutput").disabled = false;
+
 }
 function applyDraft(rows, message, replacements, reviewState) {
   if (storageBlocked) throw Error("下書きを保存できません。ブラウザの保存設定を確認してください");
@@ -102,49 +102,6 @@ function applyDraft(rows, message, replacements, reviewState) {
 function adminPool(source) {
   return songs.filter((r) => source === "all" || (source === "public") === isOfficial(r));
 }
-// 既存の入出力処理とボタンの有効・無効の判定は各機能に任せる。
-(() => {
-  function menu(id, label, symbol) {
-    const dialog = el("dialog");
-    dialog.className = "transferMenu";
-    dialog.id = id + "Dialog";
-    dialog.setAttribute("aria-label", label);
-    dialog.append(el("h2", label));
-    closeButton(dialog);
-    document.body.append(dialog);
-    const trigger = btn(label, () => dialog.showModal());
-    trigger.prepend(icon(symbol));
-    trigger.id = id;
-    trigger.disabled = true;
-    trigger.setAttribute("aria-haspopup", "dialog");
-    trigger.setAttribute("aria-controls", dialog.id);
-    $("auditOpen").before(trigger);
-    return dialog;
-  }
-  function option(dialog, button, title, format, description, stay = false) {
-    button.replaceChildren(
-      div("transferLabel", el("strong", title), el("small", description)),
-      el("span", format),
-    );
-    button.removeAttribute("title");
-    button.setAttribute("aria-label", title + " " + format);
-    if (!stay) button.addEventListener("click", () => dialog.close(), { capture: true });
-    dialog.append(button);
-  }
-  const input = menu("dataInput", "入力", "download");
-  const output = menu("dataOutput", "出力", "upload");
-  const channel = officialReview.channelExcel(input);
-  option(input, $("openImport"), "楽曲", "Excel", "Excel・CSVから下書きに追加・更新");
-  option(input, $("loadpublic"), "公開曲", "JSON", "公開曲でYouTube公式曲の下書きを置き換え");
-  option(input, channel.input, "公式チャンネル", "Excel", "登録一覧を読み込み、変更内容を確認", true);
-  input.append(channel.file, channel.status);
-  input.addEventListener("close", () => {
-    channel.status.textContent = "";
-  });
-  option(output, $("export"), "楽曲", "Excel", "非公式曲を含む下書き全曲を保存");
-  option(output, $("publish"), "公開曲", "JSON", "YouTube公式曲のみ。端末内の動画・音声は対象外");
-  option(output, channel.output, "公式チャンネル", "Excel", "チャンネルID・チャンネル名・ブランド名を保存");
-})();
 function updateAdminControls() {
   $("auditOpen").disabled = !songs.length;
   $("export").disabled = !songs.length;
@@ -392,7 +349,7 @@ const backupHelp = el(
   "p",
   "バックアップには下書き全曲、公式チャンネル、動画の照合結果と個別確認を含みます。APIキーは保存しません。",
 );
-$("data").append(backupHelp, div("reviewLinks", officialReview.manageButton()));
+$("adminBackup").parentElement.before(backupHelp);
 $("adminBackup").onclick = () => {
   try {
     if (storageBlocked || localStorage.getItem(storage) !== lastSaved)
@@ -729,7 +686,7 @@ $("publish").onclick = () => {
       results = [];
       total = 0;
       $("auditStatus").textContent =
-        "YouTubeの投稿チャンネルも照合します。端末内の動画・音声は表示設定の「動画・音声フォルダ設定」で確認できます。";
+        "YouTubeの投稿チャンネルも照合します。端末内の動画・音声は設定 → 動画・音声の「動画・音声フォルダ設定」で確認できます。";
     }
     paint(total);
     d.showModal();
