@@ -2111,7 +2111,7 @@ dialog.lyricEditor,dialog.studio { width:min(640px,94vw); overflow-wrap:anywhere
   grid-area:1/1/2/-1; position:relative; align-self:end; min-width:0;
   padding:23px 8px 7px; border-radius:0 0 8px 8px;
   background:linear-gradient(transparent,rgba(0,0,0,.72) 31%,rgba(0,0,0,.91));
-  color:#eeeef4; font-size:12px; line-height:1.45; text-shadow:0 1px 3px #000;
+  color:#eeeef4; font-size:11px; line-height:1.45; text-shadow:0 1px 3px #000;
   pointer-events:none;
 }
 #rows.jackets .songTitle strong, #rows.jackets .jacketGame,
@@ -2119,7 +2119,7 @@ dialog.lyricEditor,dialog.studio { width:min(640px,94vw); overflow-wrap:anywhere
   display:block; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   pointer-events:auto;
 }
-#rows.jackets .songTitle strong { font-size:13px; color:white; font-weight:700; }
+#rows.jackets .songTitle strong { font-size:12px; color:white; font-weight:700; }
 #rows.jackets .song .meta { margin:0; font:inherit; color:inherit; }
 #rows.jackets .trackInfo .creditLink { color:inherit; text-shadow:inherit; }
 #rows.jackets .trackInfo .creditLink:only-child { display:block; width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
