@@ -19,7 +19,7 @@
     "audio-artwork.js?v=95",
     "mp3-cover.js?v=89",
     "media-tools.js?v=89",
-    "drive.js?v=95",
+    "drive.js?v=96",
     "library.js?v=95",
     "excel.js?v=89",
     "admin-review.js?v=82",
@@ -102,6 +102,7 @@
         return;
       }
     }
+    if (typeof drive !== "undefined") drive.forget();
     forget();
     try { localStorage.setItem(logoutKey, String(Date.now())); } catch {}
     document.documentElement.hidden = true;
@@ -221,6 +222,7 @@
     });
     try {
       await Promise.all(scripts.map(loadScript));
+      drive.start();
     } catch {
       document.getElementById("status").textContent =
         "読み込みに失敗しました。ページを再読み込みしてください。";

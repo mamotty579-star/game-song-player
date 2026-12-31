@@ -43,11 +43,91 @@ const drive = (() => {
   function library() {
     return { files: [...index.values()], folders: [...profiles.values()] };
   }
+  const rememberedKey = "drive.previous.v1";
+  let renewalTimer, pending, retry, redraw;
+  function forget() {
+    pending?.abort();
+    clearTimeout(renewalTimer);
+    clearTimeout(expiryTimer);
+    write(rememberedKey, false);
+    if (retry) retry.hidden = true;
+  }
+  function expired(auth) {
+    if (session !== auth) return;
+    session = null;
+    clearTimeout(renewalTimer);
+    retry.hidden = false;
+    redraw?.();
+  }
+  function schedule(next) {
+    clearTimeout(renewalTimer);
+    clearTimeout(expiryTimer);
+    const left = next.expiry - Date.now();
+    expiryTimer = setTimeout(() => expired(next), Math.max(0, left));
+    if (left > 120000) renewalTimer = setTimeout(() => reconnect(true), left - 120000);
+  }
+  async function reconnect(auto) {
+    const last = read(rememberedKey, null);
+    const client = read(clientKey, "");
+    if (pending || !client || last?.client !== client || !last.id) return;
+    const task = new AbortController();
+    pending = task;
+    retry.disabled = true;
+    const timer = setTimeout(() => task.abort(), auto ? 12000 : 120000);
+    try {
+      if (!window.google?.accounts?.oauth2) await identity();
+      task.signal.throwIfAborted();
+      await authorize(client, last.sync, task.signal, last, auto);
+    } catch (e) {
+      if (pending === task && read(rememberedKey, null)) {
+        retry.hidden = false;
+        if (!auto) notify(task.signal.aborted ? "接続がタイムアウトしました。" : e.message);
+      }
+    } finally {
+      clearTimeout(timer);
+      if (pending === task) {
+        pending = null;
+        retry.disabled = false;
+      }
+    }
+  }
+  function start() {
+    retry = document.createElement("button");
+    retry.id = "driveReconnect";
+    retry.className = "primary";
+    retry.textContent = "Googleに再接続";
+    retry.style.margin = "8px 4%";
+    retry.hidden = true;
+    retry.onclick = async () => {
+      if (read(rememberedKey, null)) return reconnect(false);
+      retry.disabled = true;
+      try {
+        await authorize(read(clientKey, ""), false, new AbortController().signal);
+      } catch (e) {
+        notify(e.message);
+      } finally {
+        retry.disabled = false;
+      }
+    };
+    document.querySelector(".bar").after(retry);
+    window.addEventListener("storage", e => {
+      if (e.key === "gameSongPlayer." + rememberedKey && (!e.newValue || e.newValue === "false")) disconnect();
+    });
+    // 旧版はクライアントIDだけ保存していたため、最初の一度はアカウントを選んでもらう。
+    if (read(clientKey, "") && read(rememberedKey, null) === null) {
+      retry.hidden = false;
+      identity().catch(() => {});
+    } else reconnect(true);
+  }
   function disconnect() {
     if (current?.local?.startsWith("gdrive:")) stop();
     clearTimeout(expiryTimer);
+    clearTimeout(renewalTimer);
+    pending?.abort();
+    retry.hidden = true;
     session = account = null;
     install({ files: [], folders: [] });
+    redraw?.();
   }
   function identity() {
     if (window.google?.accounts?.oauth2) return Promise.resolve();
@@ -63,7 +143,8 @@ const drive = (() => {
       document.head.append(s);
     }));
   }
-  async function authorize(client, sync, signal) {
+  async function authorize(client, sync, signal, last = null, auto = false) {
+    if (!last) pending?.abort();
     if (!/^\d+[\w-]*\.apps\.googleusercontent\.com$/.test(client))
       throw Error("ウェブ用のクライアントIDを入力してください。");
     if (!window.google?.accounts?.oauth2) {
@@ -71,14 +152,15 @@ const drive = (() => {
       throw Error("準備ができました。もう一度ボタンを押してください。");
     }
     const auth = await new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       const fail = () =>
         reject(Error("Googleの許可を確認できません。テストユーザーとポップアップの設定をご確認ください。"));
       const token = google.accounts.oauth2.initTokenClient({
         client_id: client,
         scope: sync ? readonly + " " + appdata : readonly,
         include_granted_scopes: false,
-        prompt: sync ? "consent" : "select_account",
-        ...(sync && account.emailAddress ? { hint: account.emailAddress } : {}),
+        prompt: last ? (auto ? "none" : "") : sync ? "consent" : "select_account",
+        hint: last?.email || (sync ? account?.emailAddress : undefined),
         callback: (r) =>
           r.access_token && google.accounts.oauth2.hasGrantedAllScopes(r, readonly, ...(sync ? [appdata] : []))
             ? resolve(r)
@@ -89,35 +171,30 @@ const drive = (() => {
     });
     signal.throwIfAborted();
     const next = { key: auth.access_token, expiry: Date.now() + Number(auth.expires_in) * 1000 - 30000, sync };
-    const { user } = await json("about", { fields: "user(permissionId,emailAddress,displayName)" }, next);
-    if (!user?.permissionId || (sync && user.permissionId !== account?.permissionId))
+    const { user } = await json("about", { fields: "user(permissionId,emailAddress,displayName)" }, next, signal);
+    if (!user?.permissionId || ((last || sync) && user.permissionId !== (last?.id || account?.permissionId)))
       throw Error("同じGoogleアカウントを選んでください。");
-    const lib = await profile(user.permissionId);
+    const same = account?.permissionId === user.permissionId;
+    const lib = same ? null : await profile(user.permissionId);
     signal.throwIfAborted();
-    if (account && user.permissionId !== account.permissionId) disconnect();
+    if (last && read(rememberedKey, null)?.id !== last.id) throw Error("接続が変更されました。");
+    if (account && !same) disconnect();
+    const signedAtStart = signed();
     session = next;
     account = user;
-    clearTimeout(expiryTimer);
-    expiryTimer = setTimeout(
-      () => {
-        if (session !== next) return;
-        session = null;
-        const box = document.querySelector(".driveSettings");
-        if (box) {
-          box.close();
-          notify("Googleの認証期限が切れました。もう一度ログインしてください。");
-        }
-      },
-      Math.max(0, next.expiry - Date.now()),
-    );
+    schedule(next);
     write(clientKey, client);
-    install(lib);
+    write(rememberedKey, { client, id: user.permissionId, email: user.emailAddress, sync });
+    retry.hidden = true;
+    if (lib) install(lib);
+    else if (!signedAtStart) render();
+    redraw?.();
   }
   function signed(auth = session) {
     return auth && auth.expiry > Date.now();
   }
   async function request(path, query, auth = session, options = {}) {
-    if (!signed(auth)) throw Error("Googleドライブ設定で再ログインしてください。");
+    if (!signed(auth)) throw Error("Googleに再接続してください。");
     const url = new URL(path, base);
     if (url.origin !== "https://www.googleapis.com") throw Error("接続先が不正です。");
     url.search = new URLSearchParams(query);
@@ -130,6 +207,7 @@ const drive = (() => {
     });
     if (response.status === 401) {
       auth.expiry = 0;
+      expired(auth);
       throw Error("Googleの認証期限が切れました。再ログインしてください。");
     }
     if (!response.ok)
@@ -206,6 +284,7 @@ const drive = (() => {
   }
   async function blob(f, signal, range) {
     if (!valid(f.id)) throw Error("ファイルIDが不正です。");
+    const owner = account;
     const auth = session;
     const response = await request("files/" + f.id, { alt: "media", supportsAllDrives: true }, auth, {
       signal,
@@ -216,7 +295,7 @@ const drive = (() => {
       throw Error("部分読み込みに対応していません。");
     }
     const data = await response.blob();
-    if (auth !== session) throw Error("接続が変更されました。");
+    if (owner?.permissionId !== account?.permissionId) throw Error("接続が変更されました。");
     return new File([data], f.name, {
       type:
         { MP3: "audio/mpeg", M4A: "audio/mp4", MP4: "video/mp4", WEBM: "video/webm", FLAC: "audio/flac" }[
@@ -395,7 +474,7 @@ const drive = (() => {
           local.tabs.length +
           "件 → " +
           data.tabs.length +
-          "件。評価とDriveフォルダ設定も置き換え、再読み込みします。端末だけの変更は失われます。受信後はGoogleに再ログインしてください。続けますか？",
+          "件。評価とDriveフォルダ設定も置き換え、再読み込みします。端末だけの変更は失われます。受信後はGoogleへの再接続を試みます。続けますか？",
       )
     )
       return;
@@ -473,8 +552,9 @@ const drive = (() => {
     const login = button("Googleでログイン", (signal) => authorize(input.value.trim(), false, signal));
     login.className = "primary";
     const logout = button("接続を解除", () => {
+      forget();
       disconnect();
-      return "このタブの接続を解除しました。登録曲は残ります。";
+      return "自動再接続を解除しました。登録曲は残ります。";
     });
     async function rebuild(folders, signal) {
       const data = await scan(folders, signal, say);
@@ -558,7 +638,7 @@ const drive = (() => {
       const ok = signed();
       input.disabled = !!ok;
       login.hidden = !!ok;
-      logout.hidden = !account;
+      logout.hidden = !account && !read(rememberedKey, null);
       controls.hidden = !ok;
       who.textContent = ok
         ? (account.emailAddress || account.displayName || "接続中") + "　検出 " + index.size + "件"
@@ -597,7 +677,7 @@ const drive = (() => {
     d.append(
       el(
         "p",
-        "Google Drive APIで音楽を読み取ります。Googleの閲覧許可はドライブ全体に及びます。元のファイルは変更しません。ページを再読み込みすると再ログインが必要です。",
+        "Google Drive APIで音楽を読み取ります。Googleの閲覧許可はドライブ全体に及びます。元のファイルは変更しません。前回のアカウントをこのブラウザに記憶し、自動で再接続を試みます。「接続を解除」で停止できます。",
       ),
       input,
       div("row", login, logout),
@@ -606,8 +686,10 @@ const drive = (() => {
       cancel,
       controls,
     );
+    redraw = () => { if (!work) draw(); };
+    d.addEventListener("close", () => { redraw = null; });
     draw();
     identity().catch((e) => say(e.message));
   }
-  return { open, source, cancel, format, picture, version: (id) => signed() && index.get(id)?.modifiedTime };
+  return { start, forget, open, source, cancel, format, picture, version: (id) => signed() && index.get(id)?.modifiedTime };
 })();
