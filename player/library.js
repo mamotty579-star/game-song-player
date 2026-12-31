@@ -669,7 +669,7 @@ function trackInfo(r, jacket = false) {
     if (game.length) {
       const line = relatedLinks(r, "ゲーム名", game);
       line.className = "jacketGame";
-      d.prepend(line);
+      d.append(line);
     }
     title.title = r.曲名;
     meta.title = singerText(r);
@@ -962,7 +962,8 @@ $("settings").onclick = () => {
   heading.append(el("small", "全タブ共通"));
   const controls = moveControls("項目", selected, () => columns.order, draw, move);
   const toolbar = div("row columnToolbar", heading, controls.tools, toggle);
-  section.append(toolbar, list);
+  const note = el("p", "リスト表示の項目と並び順を設定します。ジャケット一覧には適用されません。");
+  section.append(toolbar, note, list);
   panel.append(section);
   const nav = div("preferenceNav");
   nav.setAttribute("aria-label", "設定の分類");
