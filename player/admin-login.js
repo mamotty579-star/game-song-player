@@ -19,7 +19,7 @@
     "audio-artwork.js?v=95",
     "mp3-cover.js?v=89",
     "media-tools.js?v=89",
-    "drive.js?v=98",
+    "drive.js?v=100",
     "library.js?v=95",
     "excel.js?v=98",
     "admin-review.js?v=82",
@@ -31,7 +31,7 @@
     "lyric-editor.js?v=77",
     "equalizer.js?v=77",
     "library-tools.js?v=86",
-    "playback.js?v=97",
+    "playback.js?v=100",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;

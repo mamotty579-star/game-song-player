@@ -242,8 +242,8 @@ function updateDeck() {
   $("repeat").title = ["リピート オフ", "全曲リピート", "1曲リピート"][repeat];
   $("repeat").setAttribute("aria-label", $("repeat").title);
 }
-function stop(switching = false) {
-  if (typeof drive!=="undefined") drive.cancel();
+function stop(switching = false, keepId = null) {
+  if (typeof drive!=="undefined") drive.cancel(keepId);
   ++attempt;
   active = false;
   playing = false;
@@ -421,7 +421,7 @@ async function playLocal(id, pos, start, token) {
   equalizer.warm();
   const source = driveId(id) ? await drive.source(id) : await localMedia.source(id);
   if (token !== attempt) return;
-  const media = el(source.audioOnly ? "audio" : "video");
+  const media = source.preparedMedia || el(source.audioOnly ? "audio" : "video");
   localVideo = media;
   libraryTools.layout();
   media.id = source.audioOnly ? "localAudio" : "localVideo";
@@ -429,24 +429,30 @@ async function playLocal(id, pos, start, token) {
   soundTools.start(media, source, id);
   if (source.audioOnly) prepareFade(media);
   equalizer.attach();
-  media.onloadedmetadata = () => {
+  function begin() {
     if (media !== localVideo) return;
+    media.onloadedmetadata = null;
     if (start >= media.duration) return fail("開始秒がファイルの長さ以上です");
-    media.currentTime = pos < media.duration ? pos : start;
+    const target = pos < media.duration ? pos : start;
+    if (media.currentTime !== target) media.currentTime = target;
     resumeLocal(media);
-  };
-  let prefetched = false;
+  }
+  media.onloadedmetadata = begin;
+  let planned = null;
   if (source.url) media.onwaiting = () => source.buffering(true);
   if (driveId(id)) media.addEventListener("timeupdate", () => {
-    if (prefetched || media !== localVideo || media.paused || repeat === 2 ||
-        (current.end ?? media.duration) - media.currentTime > 15) return;
+    if (media !== localVideo || media.paused) return;
     const {entries, cursor} = playbackOrder();
     const following = entries[cursor + 1] || (repeat === 1 && entries[0]);
     const target = driveId(following?.song?.動画URL);
-    if (target && target !== id) {
-      prefetched = true;
-      drive.prefetch(target);
-    }
+    const remaining = Math.min(current.end ?? Infinity, media.duration) - media.currentTime;
+    const prepare = target && target !== id && repeat !== 2 &&
+      remaining <= (drive.format(target) === "MP4" ? 30 : 15);
+    const offset = seconds(following?.song?.開始秒) || 0;
+    const plan = prepare ? target + ":" + offset : null;
+    if (planned === plan) return;
+    planned = plan;
+    void drive.prefetch(prepare ? target : null, offset);
   });
   media.onplaying = () => {
     source.buffering?.(false);
@@ -463,6 +469,7 @@ async function playLocal(id, pos, start, token) {
     if (media !== localVideo) return;
     if (!streaming) return fail("ファイルを読み込めません。形式や保存先を確認してください。");
     streaming = false;
+    media.onloadedmetadata = begin;
     pos = media.currentTime || pos;
     source.buffering(true);
     notify("ストリーミングを利用できないため、全体を読み込みます。");
@@ -473,8 +480,9 @@ async function playLocal(id, pos, start, token) {
       if (media === localVideo) fail(error.message);
     }
   };
-  media.src = source.url || URL.createObjectURL(source.file);
+  if (!source.preparedMedia) media.src = source.url || URL.createObjectURL(source.file);
   $("screen").append(media);
+  if (source.preparedMedia && media.readyState >= 1) begin();
   if (source.audioOnly) void audioArtwork.show(source, media);
   void localLyrics.show(source, media, id, start, current.end);
 }
@@ -564,7 +572,7 @@ function followPlayingRow(token, wasVisible) {
   if (bottom > innerHeight) window.scrollBy(0, Math.ceil(Math.min(bottom - innerHeight, rect.top)));
 }
 async function play(r, entry, followRow = true) {
-  stop(true);
+  stop(true, driveId(r.動画URL));
   const token = attempt;
   const demo = isDemo(r),
     start = seconds(r.開始秒) ?? 0,

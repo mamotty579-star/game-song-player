@@ -325,11 +325,24 @@ const drive = (() => {
     cancel();
     cache.clear();
   }
-  function cancel() {
+  function discardWarm() {
+    const old = warming;
+    warming = null;
+    if (!old) return;
+    old.controller.abort();
+    old.release?.();
+    if (old.media) {
+      old.media.onloadedmetadata = old.media.onerror = null;
+      old.media.removeAttribute("src");
+      old.media.load();
+    }
+  }
+  function cancel(keepId = null) {
     playback?.abort();
-    warming?.abort();
+    if (!keepId || warming?.id !== keepId || warming?.file !== index.get(keepId) ||
+        !warming?.media || warming.media.error || !signed()) discardWarm();
     stream = null;
-    inflight.clear();
+    for (const [key, job] of inflight) if (job.signal.aborted) inflight.delete(key);
     progress?.remove();
     progress = null;
   }
@@ -355,7 +368,8 @@ const drive = (() => {
       cache.set(key, hit);
       return Promise.resolve(hit);
     }
-    if (inflight.has(key)) return inflight.get(key);
+    const pendingBlock = inflight.get(key);
+    if (pendingBlock && !pendingBlock.signal.aborted) return pendingBlock.promise;
     const end = Math.min(start + chunk, Number(f.size)) - 1;
     const job = blob(f, signal, start + "-" + end).then(data => {
       signal.throwIfAborted();
@@ -364,13 +378,14 @@ const drive = (() => {
       if (cache.size > 16) cache.delete(cache.keys().next().value);
       return data;
     }).finally(() => {
-      if (inflight.get(key) === job) inflight.delete(key);
+      if (inflight.get(key)?.promise === job) inflight.delete(key);
     });
-    inflight.set(key, job);
+    inflight.set(key, {promise: job, signal});
     return job;
   }
   async function serveBlock(event) {
-    const port = event.ports[0], item = stream, msg = event.data;
+    const port = event.ports[0], msg = event.data;
+    const item = msg?.url === stream?.url ? stream : warming;
     if (!port || msg?.type !== "drive-range") return;
     try {
       if (!item || event.source !== navigator.serviceWorker.controller || item.url !== msg.url || !signed())
@@ -379,14 +394,20 @@ const drive = (() => {
       if (offset === -1) return port.postMessage(size);
       if (!Number.isSafeInteger(offset) || offset < 0 || offset >= size) throw Error();
       const start = offset - offset % chunk;
+      // Count distinct ranges, including metadata at the end and the requested seek point.
+      if (item === warming && !item.requested.has(start)) {
+        if (item.requested.size >= 8) await item.promoted;
+        signal.throwIfAborted();
+        item.requested.add(start);
+      }
       const data = await block(file, start, signal);
       const bytes = await data.slice(offset - start).arrayBuffer();
       signal.throwIfAborted();
-      if (item !== stream) throw Error();
+      if (item !== stream && item !== warming) throw Error();
       if (!item.seen.has(start)) {
         item.seen.add(start);
         item.done += data.size;
-        report(item.done, size, signal);
+        if (item === stream) report(item.done, size, signal);
       }
       port.postMessage(bytes, [bytes]);
     } catch {
@@ -407,14 +428,41 @@ const drive = (() => {
     await Promise.race([workerReady, new Promise(resolve => setTimeout(resolve, 3000))]);
     return sw.controller?.scriptURL === new URL("./drive-worker.js", location.href).href;
   }
-  function prefetch(id) {
+  function createStream(file, signal) {
+    const url = new URL("./admin.html/media/" + crypto.randomUUID(), location.href).href;
+    return {url, file, signal, seen:new Set(), done:0};
+  }
+  async function prefetch(id, start = 0) {
+    discardWarm();
     const file = index.get(id), connection = navigator.connection;
-    if (!signed() || !file || !Number(file.size) || connection?.saveData ||
+    if (!signed() || !file || !valid(file.id) || !Number(file.size) || connection?.saveData ||
         (ext(file.name) !== "MP4" && Number(file.size) > 32 * 1024 * 1024) ||
         connection?.type === "cellular" || /2g/.test(connection?.effectiveType)) return;
-    warming?.abort();
-    warming = new AbortController();
-    void block(file, 0, warming.signal).catch(() => {});
+    const controller = new AbortController(), signal = controller.signal;
+    const item = warming = {id, file, controller, signal};
+    try {
+      if (ext(file.name) !== "MP4" || !await enableStream()) {
+        signal.throwIfAborted();
+        await block(file, 0, signal);
+        return;
+      }
+      signal.throwIfAborted();
+      Object.assign(item, createStream(file, signal));
+      item.requested = new Set();
+      item.promoted = new Promise(resolve => { item.release = resolve; });
+      // Keep the paused element detached. Do not start audio, lyrics, or history here.
+      const media = item.media = el("video");
+      media.playsInline = true;
+      media.preload = "auto";
+      media.onloadedmetadata = () => {
+        if (item === warming && start > 0 && start < media.duration) media.currentTime = start;
+      };
+      media.onerror = () => { if (item === warming) discardWarm(); };
+      media.src = item.url;
+      media.load();
+    } catch {
+      if (item === warming) discardWarm();
+    }
   }
   async function download(f, signal) {
     const total = Number(f.size);
@@ -451,23 +499,26 @@ const drive = (() => {
     if (!signed()) throw Error("設定 → 動画・音声 → Googleドライブ設定でログインしてください。");
     const f = index.get(id);
     if (!f) throw Error("Googleドライブ設定で対象フォルダを登録・再検索してください。");
-    cancel();
-    playback = new AbortController();
+    cancel(id);
+    const prepared = warming;
+    warming = null;
+    playback = prepared?.controller || new AbortController();
     const signal = playback.signal;
     if (!valid(f.id)) throw Error("ファイルIDが不正です。");
     const size = Number(f.size);
     let url, file;
-    report(0, size, signal);
+    report(prepared?.done || 0, size, signal);
     const fallback = async () => {
       signal.throwIfAborted();
       stream = null;
       try { return await download(f, signal); }
       finally { if (!signal.aborted) progress?.remove(); }
     };
-    if (ext(f.name) === "MP4" && Number.isSafeInteger(size) && size > 0 && await enableStream()) {
+    if (prepared || (ext(f.name) === "MP4" && Number.isSafeInteger(size) && size > 0 && await enableStream())) {
       signal.throwIfAborted();
-      url = new URL("./admin.html/media/" + crypto.randomUUID(), location.href).href;
-      stream = {url, file:f, signal, seen:new Set(), done:0};
+      stream = prepared || createStream(f, signal);
+      url = stream.url;
+      prepared?.release();
       file = {name:f.name, size, lastModified:Date.parse(f.modifiedTime)||0};
     } else file = await fallback();
     const extra = f.extra || [];
@@ -477,7 +528,7 @@ const drive = (() => {
       return blob(item, signal);
     };
     return {
-      file, url, fallback,
+      file, url, fallback, preparedMedia: prepared?.media,
       buffering(show) { if (!signal.aborted && progress) progress.hidden = !show; },
       audioOnly: /\.(mp3|flac|m4a)$/i.test(f.name),
       images: extra.filter((x) => /\.(jpg|jpeg|png|webp)$/i.test(x.name)).map((x) => x.name),
