@@ -1,0 +1,613 @@
+// 管理画面のみ。認証情報はこのタブのメモリに限定する。
+const drive = (() => {
+  const readonly = "https://www.googleapis.com/auth/drive.readonly";
+  const appdata = "https://www.googleapis.com/auth/drive.appdata";
+  const base = "https://www.googleapis.com/drive/v3/";
+  const valid = (id) => typeof id === "string" && /^[\w-]{8,200}$/.test(id);
+  const ext = (name) => name.split(".").pop().toUpperCase();
+  const media = /\.(mp3|m4a|flac|mp4|webm)$/i;
+  const folderType = "application/vnd.google-apps.folder";
+  const clientKey = "drive.client.v1";
+  let session, loader, account, playback, expiryTimer;
+  const index = new Map();
+  const profiles = new Map();
+  function connect() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open("gameSongPlayer.drive.v1", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("libraries");
+      req.onerror = () => reject(Error("ドライブの設定を開けません。"));
+      req.onsuccess = () => resolve(req.result);
+    });
+  }
+  async function profile(id, value) {
+    const db = await connect();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("libraries", value ? "readwrite" : "readonly");
+        const store = tx.objectStore("libraries");
+        const req = value ? store.put(value, id) : store.get(id);
+        tx.oncomplete = () => resolve(value || req.result || { folders: [], files: [] });
+        tx.onabort = () => reject(Error("ドライブの設定を保存できません。"));
+      });
+    } finally {
+      db.close();
+    }
+  }
+  function install(data) {
+    index.clear();
+    for (const f of data.files) index.set("gdrive:" + f.id, f);
+    profiles.clear();
+    for (const folder of data.folders) profiles.set(folder.id, folder);
+    render();
+  }
+  function library() {
+    return { files: [...index.values()], folders: [...profiles.values()] };
+  }
+  function disconnect() {
+    if (current?.local?.startsWith("gdrive:")) stop();
+    clearTimeout(expiryTimer);
+    session = account = null;
+    install({ files: [], folders: [] });
+  }
+  function identity() {
+    if (window.google?.accounts?.oauth2) return Promise.resolve();
+    return (loader ||= new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client";
+      s.onload = resolve;
+      s.onerror = () => {
+        loader = null;
+        s.remove();
+        reject(Error("Googleログインを読み込めません。通信設定を確認してください。"));
+      };
+      document.head.append(s);
+    }));
+  }
+  async function authorize(client, sync, signal) {
+    if (!/^\d+[\w-]*\.apps\.googleusercontent\.com$/.test(client))
+      throw Error("ウェブ用のクライアントIDを入力してください。");
+    if (!window.google?.accounts?.oauth2) {
+      await identity();
+      throw Error("準備ができました。もう一度ボタンを押してください。");
+    }
+    const auth = await new Promise((resolve, reject) => {
+      const fail = () =>
+        reject(Error("Googleの許可を確認できません。テストユーザーとポップアップの設定をご確認ください。"));
+      const token = google.accounts.oauth2.initTokenClient({
+        client_id: client,
+        scope: sync ? readonly + " " + appdata : readonly,
+        include_granted_scopes: false,
+        prompt: sync ? "consent" : "select_account",
+        ...(sync && account.emailAddress ? { hint: account.emailAddress } : {}),
+        callback: (r) =>
+          r.access_token && google.accounts.oauth2.hasGrantedAllScopes(r, readonly, ...(sync ? [appdata] : []))
+            ? resolve(r)
+            : fail(),
+        error_callback: fail,
+      });
+      token.requestAccessToken();
+    });
+    signal.throwIfAborted();
+    const next = { key: auth.access_token, expiry: Date.now() + Number(auth.expires_in) * 1000 - 30000, sync };
+    const { user } = await json("about", { fields: "user(permissionId,emailAddress,displayName)" }, next);
+    if (!user?.permissionId || (sync && user.permissionId !== account?.permissionId))
+      throw Error("同じGoogleアカウントを選んでください。");
+    const lib = await profile(user.permissionId);
+    signal.throwIfAborted();
+    if (account && user.permissionId !== account.permissionId) disconnect();
+    session = next;
+    account = user;
+    clearTimeout(expiryTimer);
+    expiryTimer = setTimeout(
+      () => {
+        if (session !== next) return;
+        session = null;
+        const box = document.querySelector(".driveSettings");
+        if (box) {
+          box.close();
+          notify("Googleの認証期限が切れました。もう一度ログインしてください。");
+        }
+      },
+      Math.max(0, next.expiry - Date.now()),
+    );
+    write(clientKey, client);
+    install(lib);
+  }
+  function signed(auth = session) {
+    return auth && auth.expiry > Date.now();
+  }
+  async function request(path, query, auth = session, options = {}) {
+    if (!signed(auth)) throw Error("Googleドライブ設定で再ログインしてください。");
+    const url = new URL(path, base);
+    if (url.origin !== "https://www.googleapis.com") throw Error("接続先が不正です。");
+    url.search = new URLSearchParams(query);
+    const response = await fetch(url, {
+      ...options,
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+      headers: { ...options.headers, Authorization: "Bearer " + auth.key },
+    });
+    if (response.status === 401) {
+      auth.expiry = 0;
+      throw Error("Googleの認証期限が切れました。再ログインしてください。");
+    }
+    if (!response.ok)
+      throw Error(
+        {
+          403: "アクセス権、Drive APIの有効化と利用上限をご確認ください。",
+          404: "見つかりません。フォルダや共有設定を確認してください。",
+          429: "利用上限に達しました。時間をおいて再試行してください。",
+        }[response.status] || "Drive API エラー " + response.status,
+      );
+    return response;
+  }
+  async function json(path, q, auth, signal) {
+    return (await request(path, q, auth, { signal })).json();
+  }
+  async function scan(folders, signal, progress) {
+    const queue = folders.map((f) => f.id),
+      visited = new Set(),
+      files = new Map();
+    for (const parent of queue) {
+      if (visited.has(parent)) continue;
+      visited.add(parent);
+      if (!valid(parent)) throw Error("フォルダIDを確認してください。");
+      let pageToken;
+      const children = [];
+      do {
+        const result = await json(
+          "files",
+          {
+            q: "'" + parent + "' in parents and trashed = false",
+            fields:
+              "nextPageToken,incompleteSearch,files(id,name,mimeType,size,modifiedTime,capabilities(canDownload))",
+            pageSize: 1000,
+            spaces: "drive",
+            supportsAllDrives: true,
+            includeItemsFromAllDrives: true,
+            ...(pageToken ? { pageToken } : {}),
+          },
+          session,
+          signal,
+        );
+        if (result.incompleteSearch) throw Error("検索が完了しませんでした。再検索してください。");
+        children.push(...result.files);
+        pageToken = result.nextPageToken;
+      } while (pageToken);
+      const extra = new Map();
+      for (const f of children) {
+        if (!valid(f.id)) continue;
+        if (f.mimeType === folderType) queue.push(f.id);
+        if (!/\.(txt|lrc|vtt|jpg|jpeg|png|webp)$/i.test(f.name)) continue;
+        const stem = f.name.replace(/\.[^.]+$/, "");
+        if (!extra.has(stem)) extra.set(stem, []);
+        extra.get(stem).push({ id: f.id, name: f.name, size: f.size });
+      }
+      for (const f of children) {
+        if (
+          !valid(f.id) ||
+          !media.test(f.name) ||
+          f.mimeType.startsWith("application/vnd.google-apps.") ||
+          f.capabilities?.canDownload === false
+        )
+          continue;
+        files.set(f.id, {
+          id: f.id,
+          name: f.name,
+          size: f.size,
+          modifiedTime: f.modifiedTime,
+          extra: extra.get(f.name.replace(/\.[^.]+$/, "")) || [],
+        });
+      }
+      progress(visited.size + "フォルダを検索　" + files.size + "件");
+    }
+    return { folders, files: [...files.values()] };
+  }
+  async function blob(f, signal, range) {
+    if (!valid(f.id)) throw Error("ファイルIDが不正です。");
+    const auth = session;
+    const response = await request("files/" + f.id, { alt: "media", supportsAllDrives: true }, auth, {
+      signal,
+      headers: range ? { Range: "bytes=" + range } : {},
+    });
+    if (range && response.status !== 206 && Number(f.size) > 8388608) {
+      await response.body?.cancel();
+      throw Error("部分読み込みに対応していません。");
+    }
+    const data = await response.blob();
+    if (auth !== session) throw Error("接続が変更されました。");
+    return new File([data], f.name, {
+      type:
+        { MP3: "audio/mpeg", M4A: "audio/mp4", MP4: "video/mp4", WEBM: "video/webm", FLAC: "audio/flac" }[
+          ext(f.name)
+        ] || data.type,
+      lastModified: Date.parse(f.modifiedTime) || 0,
+    });
+  }
+  // タグ確認では音声全体を転送しない。ID3v2の先頭部分のみ取得。
+  async function head(f, signal) {
+    const first = await blob(f, signal, "0-65535");
+    const h = new Uint8Array(await first.slice(0, 10).arrayBuffer());
+    if (String.fromCharCode(...h.slice(0, 3)) !== "ID3") return first;
+    const n = h.slice(6).reduce((a, b) => a * 128 + b, 0) + 10;
+    if (n > 8388608) throw Error("タグが8MBを超えています。");
+    if (n <= first.size) return first;
+    const rest = await blob(f, signal, first.size + "-" + (n - 1));
+    return new File([first, rest], f.name);
+  }
+  const format = (id) => (index.has(id) ? ext(index.get(id).name) : "Google Drive");
+  function cancel() {
+    playback?.abort();
+  }
+  async function source(id) {
+    if (!signed()) throw Error("設定 → 動画・音声 → Googleドライブ設定でログインしてください。");
+    const f = index.get(id);
+    if (!f) throw Error("Googleドライブ設定で対象フォルダを登録・再検索してください。");
+    cancel();
+    playback = new AbortController();
+    const signal = playback.signal;
+    notify(
+      "Googleドライブから読み込み中…" +
+        (Number(f.size) > 0 ? "　" + (Number(f.size) / 1e6).toFixed(1) + " MB" : ""),
+    );
+    const file = await blob(f, signal);
+    const extra = f.extra || [];
+    const get = (name) => {
+      const item = extra.find((x) => x.name === name);
+      if (!item || Number(item.size) > 10485760) throw Error("関連ファイルを取得できません。");
+      return blob(item, signal);
+    };
+    return {
+      file,
+      audioOnly: /\.(mp3|flac|m4a)$/i.test(f.name),
+      images: extra.filter((x) => /\.(jpg|jpeg|png|webp)$/i.test(x.name)).map((x) => x.name),
+      cover: get,
+      lyrics: extra.filter((x) => /\.(txt|lrc|vtt)$/i.test(x.name)).map((x) => x.name),
+      lyricFile: get,
+    };
+  }
+  async function picture(id) {
+    const f = index.get(id);
+    if (!f || !signed()) return;
+    if (/\.mp3$/i.test(f.name)) {
+      const image = await audioArtwork.mp3(await head(f)).catch(() => null);
+      if (image) return image;
+    }
+    const image = f.extra?.find((x) => /\.(jpg|jpeg|png|webp)$/i.test(x.name));
+    if (image && Number(image.size) <= 10485760) return blob(image);
+  }
+  const syncName = "game-song-library-v1.json";
+  const ratingKey = "gameSongPlayer.stars.admin";
+  function snapshot() {
+    if (
+      storageBlocked ||
+      tabsSnapshot === undefined ||
+      localStorage.getItem(storage) !== lastSaved ||
+      localStorage.getItem(plStorage) !== tabsSnapshot
+    )
+      throw Error("下書きが変更されています。再読み込みしてください。");
+    return {
+      version: 1,
+      songs: songs.map((r) =>
+        Object.fromEntries(songColumns.filter((k) => r[k] != null).map((k) => [k, String(r[k])])),
+      ),
+      tabs: packTabs(customTabs),
+      stars: songs.filter((r) => libraryTools.score(r)).map((r) => [key(r), libraryTools.score(r)]),
+      folders: [...profiles.values()],
+    };
+  }
+  function validate(data) {
+    if (
+      data?.version !== 1 ||
+      !Array.isArray(data.songs) ||
+      !plValid(data.tabs) ||
+      data.tabs.some(
+        (t) => !t.id || t.id === "all" || typeof t.id !== "string" || (t.rule && !unpackTab(t).rule),
+      ) ||
+      new Set(data.tabs.map((t) => t.id)).size !== data.tabs.length ||
+      !Array.isArray(data.stars) ||
+      data.stars.some(
+        (v) => !Array.isArray(v) || typeof v[0] !== "string" || !Number.isInteger(v[1]) || v[1] < 1 || v[1] > 5,
+      ) ||
+      !Array.isArray(data.folders) ||
+      data.folders.some((f) => !valid(f.id) || typeof f.name !== "string") ||
+      data.songs.some(
+        (r) => !r || Object.keys(r).some((k) => !songColumns.includes(k) || typeof r[k] !== "string"),
+      )
+    )
+      throw Error("同期データの形式が正しくありません。");
+    data.songs = checkVideos(auditDraft(data.songs));
+    return data;
+  }
+  async function remote(signal) {
+    const { files } = await json(
+      "files",
+      {
+        spaces: "appDataFolder",
+        q: "name = '" + syncName + "' and trashed = false",
+        orderBy: "modifiedTime desc",
+        pageSize: 1,
+        fields: "files(id,modifiedTime,size)",
+      },
+      session,
+      signal,
+    );
+    return files[0];
+  }
+  async function sync(upload, signal, progress) {
+    if (!session?.sync || !signed()) throw Error("同期を許可してください。");
+    const prev = await remote(signal);
+    const local = snapshot();
+    if (upload) {
+      if (!local.songs.length) throw Error("送信する曲がありません。");
+      if (
+        !confirm(
+          local.songs.length +
+            "曲・" +
+            local.tabs.length +
+            "タブを送信します。PCの相対パスを含む曲情報、タブ、評価、Driveフォルダ情報が保存されます。" +
+            (prev ? "クラウドの前回分を置き換えます。" : "") +
+            "続けますか？",
+        )
+      )
+        return;
+      // Drive multipart/related は境界を明示する。
+      const boundary = "gsp_" + crypto.randomUUID();
+      const metadata = prev ? {} : { name: syncName, parents: ["appDataFolder"] };
+      const payload = new Blob(
+        [metadata, local]
+          .map(
+            (v) =>
+              "--" +
+              boundary +
+              "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" +
+              JSON.stringify(v) +
+              "\r\n",
+          )
+          .concat("--" + boundary + "--\r\n"),
+      );
+      if (payload.size > 33554432) throw Error("同期データが大きすぎます。");
+      await request(
+        "/upload/drive/v3/files" + (prev ? "/" + prev.id : ""),
+        { uploadType: "multipart" },
+        session,
+        {
+          method: prev ? "PATCH" : "POST",
+          headers: { "Content-Type": "multipart/related; boundary=" + boundary },
+          body: payload,
+          signal,
+        },
+      );
+      return "送信しました。別の端末で同じアカウントにログインし、受信してください。";
+    }
+    if (!prev) throw Error("同期データがありません。先に元の端末から送信してください。");
+    if (Number(prev.size) > 33554432) throw Error("同期データが大きすぎます。");
+    const data = validate(await json("files/" + prev.id, { alt: "media" }, session, signal));
+    if (
+      !confirm(
+        new Date(prev.modifiedTime).toLocaleString() +
+          " のデータを受信します。\nこの端末の下書き " +
+          local.songs.length +
+          "曲 → " +
+          data.songs.length +
+          "曲、タブ " +
+          local.tabs.length +
+          "件 → " +
+          data.tabs.length +
+          "件。評価とDriveフォルダ設定も置き換え、再読み込みします。端末だけの変更は失われます。受信後はGoogleに再ログインしてください。続けますか？",
+      )
+    )
+      return;
+    const lib = await scan(data.folders, signal, progress);
+    signal.throwIfAborted();
+    const before = library();
+    const owner = account.permissionId;
+    await profile(owner, lib);
+    const rollback = [];
+    try {
+      signal.throwIfAborted();
+      if (JSON.stringify(snapshot()) !== JSON.stringify(local))
+        throw Error("受信中に変更がありました。もう一度お試しください。");
+      for (const [k, v] of [
+        [storage, encodeSongRows(data.songs)],
+        [storage + ".empty", String(!data.songs.length)],
+        [plStorage, JSON.stringify(data.tabs)],
+        [ratingKey, JSON.stringify(data.stars)],
+      ]) {
+        rollback.push([k, localStorage.getItem(k)]);
+        localStorage.setItem(k, v);
+      }
+    } catch (error) {
+      for (const [k, v] of rollback.reverse())
+        v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
+      await profile(owner, before);
+      throw error;
+    }
+    location.reload();
+  }
+  function open() {
+    const d = modal("Googleドライブ設定");
+    d.className = "mediaTools driveSettings";
+    const input = el("input"),
+      folder = el("input"),
+      status = el("p"),
+      who = el("p"),
+      list = div("driveFolders");
+    input.placeholder = "ウェブ用クライアントID";
+    input.value = read(clientKey, "");
+    folder.placeholder = "GoogleドライブのフォルダURLまたはID";
+    for (const i of [input, folder]) {
+      i.autocomplete = "off";
+      i.setAttribute("aria-label", i.placeholder);
+    }
+    status.setAttribute("role", "status");
+    const say = (s) => (status.textContent = s);
+    const controls = div("driveControls");
+    const cancel = btn("中止", () => work?.abort());
+    cancel.hidden = true;
+    let work;
+    d.addEventListener("close", () => work?.abort());
+    const button = (label, fn) =>
+      btn(label, async () => {
+        if (work) return;
+        work = new AbortController();
+        const signal = work.signal;
+        status.scrollIntoView({ block: "nearest" });
+        for (const b of d.querySelectorAll("input,button:not(.close)")) b.disabled = true;
+        cancel.disabled = false;
+        cancel.hidden = false;
+        say("処理中…");
+        try {
+          const message = await fn(signal);
+          say(message || "");
+        } catch (e) {
+          say(e.name === "AbortError" ? "中止しました。" : e.message);
+        } finally {
+          work = null;
+          cancel.hidden = true;
+          for (const b of d.querySelectorAll("input,button")) b.disabled = false;
+          draw();
+        }
+      });
+    const login = button("Googleでログイン", (signal) => authorize(input.value.trim(), false, signal));
+    login.className = "primary";
+    const logout = button("接続を解除", () => {
+      disconnect();
+      return "このタブの接続を解除しました。登録曲は残ります。";
+    });
+    async function rebuild(folders, signal) {
+      const data = await scan(folders, signal, say);
+      signal.throwIfAborted();
+      await profile(account.permissionId, data);
+      install(data);
+      folder.value = "";
+      return "検索完了　" + data.files.length + "件";
+    }
+    const add = button("フォルダを追加", async (signal) => {
+      const text = folder.value.trim();
+      let id = text;
+      if (text.startsWith("https://")) {
+        const u = new URL(text);
+        id = u.hostname === "drive.google.com" && u.pathname.match(/\/folders\/([\w-]+)/)?.[1];
+      }
+      if (!valid(id)) throw Error("フォルダのリンクまたはIDを入力してください。");
+      if (profiles.has(id)) throw Error("登録済みのフォルダです。");
+      const f = await json(
+        "files/" + id,
+        { fields: "id,name,mimeType,trashed", supportsAllDrives: true },
+        session,
+        signal,
+      );
+      if (f.mimeType !== folderType || f.trashed) throw Error("フォルダを指定してください。");
+      return rebuild([...profiles.values(), { id, name: f.name }], signal);
+    });
+    const rescan = button("再検索", (signal) => rebuild([...profiles.values()], signal));
+    const register = button("未登録の曲を追加", () => {
+      const known = new Set(songs.map(key)),
+        rows = [];
+      for (const [id, f] of index)
+        if (!known.has(id)) rows.push({ 曲名: f.name.replace(/\.[^.]+$/, "").trim() || f.name, 動画URL: id });
+      if (!rows.length) return "すべて登録済みです。";
+      if (!confirm(rows.length + "曲をファイル名で下書きに追加しますか？")) return;
+      applyDraft([...songs, ...normalizeRows(rows)], "Driveから" + rows.length + "曲追加");
+      return rows.length + "曲を追加しました。";
+    });
+    register.className = "primary";
+    const tags = button("MP3タグで補完", async (signal) => {
+      const targets = songs.filter((r) => format(key(r)) === "MP3");
+      if (!targets.length) return "登録済みのMP3がありません。";
+      if (
+        !confirm(
+          targets.length +
+            "曲のタグを読み込み、空欄とファイル名から付けた曲名を補完します。大量の通信が発生する場合があります。続けますか？",
+        )
+      )
+        return;
+      const mapping = mediaTools.currentMapping(),
+        updates = new Map();
+      let count = 0,
+        failed = 0;
+      for (const r of targets) {
+        const f = index.get(key(r));
+        say("MP3タグを確認中　" + ++count + " / " + targets.length);
+        try {
+          const values = await audioArtwork.mp3Tags(await head(f, signal), mapping);
+          const next = { ...r };
+          for (const [k, v] of Object.entries(values))
+            if (!r[k] || (k === "曲名" && r[k] === f.name.slice(0, -4).trim())) next[k] = v;
+          if (JSON.stringify(next) !== JSON.stringify(r)) updates.set(r, next);
+        } catch (e) {
+          if (!signed() || signal.aborted) throw e;
+          failed++;
+        }
+      }
+      signal.throwIfAborted();
+      if (updates.size)
+        applyDraft(
+          songs.map((r) => updates.get(r) || r),
+          "Driveのタグを補完",
+        );
+      return "更新 " + updates.size + "曲　読込失敗 " + failed + "曲";
+    });
+    const permit = button("端末間同期を許可", (signal) => authorize(input.value.trim(), true, signal));
+    const send = button("この端末から送信", (s) => sync(true, s, say));
+    const receive = button("この端末で受信", (s) => sync(false, s, say));
+    const syncRow = div("row", send, receive);
+    function draw() {
+      const ok = signed();
+      input.disabled = !!ok;
+      login.hidden = !!ok;
+      logout.hidden = !account;
+      controls.hidden = !ok;
+      who.textContent = ok
+        ? (account.emailAddress || account.displayName || "接続中") + "　検出 " + index.size + "件"
+        : "未接続";
+      list.replaceChildren();
+      for (const f of profiles.values()) {
+        const remove = button("解除", (signal) => {
+          if (!confirm(f.name + " を検索対象から外します。下書きの曲は残ります。")) return;
+          return rebuild(
+            [...profiles.values()].filter((x) => x.id !== f.id),
+            signal,
+          );
+        });
+        list.append(div("row", el("span", f.name), remove));
+      }
+      permit.hidden = !!session?.sync;
+      syncRow.hidden = !session?.sync;
+      register.disabled = !index.size;
+      tags.disabled = !index.size;
+    }
+    controls.append(
+      el("h3", "音楽フォルダ"),
+      list,
+      folder,
+      div("row", add, rescan),
+      el("p", "共有フォルダも指定できます。サブフォルダを含めて検索し、同じファイルIDは1曲にまとめます。"),
+      div("row", register, tags),
+      el("h3", "端末間同期"),
+      el(
+        "p",
+        "同じGoogleアカウントのアプリ専用領域を使います。受信時は下書き・タブ・評価とDriveフォルダ設定を置き換えます。先にバックアップをおすすめします。",
+      ),
+      permit,
+      syncRow,
+    );
+    d.append(
+      el(
+        "p",
+        "Google Drive APIで音楽を読み取ります。Googleの閲覧許可はドライブ全体に及びます。元のファイルは変更しません。ページを再読み込みすると再ログインが必要です。",
+      ),
+      input,
+      div("row", login, logout),
+      who,
+      status,
+      cancel,
+      controls,
+    );
+    draw();
+    identity().catch((e) => say(e.message));
+  }
+  return { open, source, cancel, format, picture, version: (id) => signed() && index.get(id)?.modifiedTime };
+})();

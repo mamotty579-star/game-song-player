@@ -243,6 +243,7 @@ function updateDeck() {
   $("repeat").setAttribute("aria-label", $("repeat").title);
 }
 function stop(switching = false) {
+  if (typeof drive!=="undefined") drive.cancel();
   ++attempt;
   active = false;
   playing = false;
@@ -417,7 +418,7 @@ function resumeLocal(media) {
 }
 async function playLocal(id, pos, start, token) {
   equalizer.warm();
-  const source = await localMedia.source(id);
+  const source = driveId(id) ? await drive.source(id) : await localMedia.source(id);
   if (token !== attempt) return;
   const media = el(source.audioOnly ? "audio" : "video");
   localVideo = media;
@@ -541,7 +542,7 @@ async function play(r, entry, followRow = true) {
   const demo = isDemo(r),
     start = seconds(r.開始秒) ?? 0,
     end = seconds(r.終了秒),
-    local = localVideoId(r.動画URL),
+    local = driveId(r.動画URL) || localVideoId(r.動画URL),
     id = local || vid(r.動画URL);
   let pos = start;
   if (
@@ -588,7 +589,13 @@ async function play(r, entry, followRow = true) {
       player.loadVideoById(opts);
     }
   } catch (e) {
-    if (token === attempt) fail(e.message);
+    if (token === attempt) {
+      if (driveId(local)) {
+        stop();
+        notify(e.message);
+        render();
+      } else fail(e.message);
+    }
   }
 }
 function togglePlay() {

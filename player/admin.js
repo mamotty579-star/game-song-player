@@ -1,5 +1,5 @@
 const storage = "erogeSongAdmin.v1";
-const isOfficial = (r) => !localVideoId(r.動画URL) && String(r.公式区分 ?? "").trim() === "公式";
+const isOfficial = (r) => !!vid(r.動画URL) && String(r.公式区分 ?? "").trim() === "公式";
 let storageBlocked = false;
 let lastSaved = null;
 function missingSongInfo(row) {
@@ -21,7 +21,7 @@ async function loadCatalog() {
   if (response.status === 404) return [];
   if (!response.ok) throw Error("HTTP " + response.status);
   const raw = await response.json();
-  const rows = checkVideos(auditDraft(raw).filter((r) => !localVideoId(r.動画URL)));
+  const rows = checkVideos(auditDraft(raw).filter((r) => !!vid(r.動画URL)));
   rememberRefs(raw);
   return rows;
 }
@@ -647,7 +647,7 @@ const videoAudit = (() => {
       total -= targets.length;
       selected.clear();
       $("auditStatus").textContent = message;
-      $("auditRun").disabled = !songs.some(r => !localVideoId(r.動画URL));
+      $("auditRun").disabled = !songs.some(r => !!vid(r.動画URL));
       paint(total);
     } catch (e) {
       $("auditStatus").textContent = e.message;
@@ -718,10 +718,10 @@ const videoAudit = (() => {
   $("auditAll").onchange = () => paint(total);
   $("auditOpen").onclick = () => {
     last();
-    $("auditRun").disabled = !songs.some((r) => !localVideoId(r.動画URL));
+    $("auditRun").disabled = !songs.some((r) => !!vid(r.動画URL));
     if (checkedDraft !== songs) {
       checkedDraft = songs;
-      const youtube = songs.filter(r => !localVideoId(r.動画URL));
+      const youtube = songs.filter(r => !!vid(r.動画URL));
       total = youtube.length;
       results = youtube.map(officialReview.cached).filter(Boolean);
       $("auditStatus").textContent = results.length
@@ -747,7 +747,7 @@ const videoAudit = (() => {
     if (!api) return alert("APIキーを入力してください");
     selected.clear();
     checkedDraft = songs;
-    let snapshot = songs.filter((r) => !localVideoId(r.動画URL)).map((r) => ({ ...r }));
+    let snapshot = songs.filter((r) => !!vid(r.動画URL)).map((r) => ({ ...r }));
     total = snapshot.length;
     results = [];
     controller = new AbortController();
@@ -837,7 +837,7 @@ const videoAudit = (() => {
     const oldRows = new Map(before.map(r => [key(r), r]));
     const entries = [];
     for (const r of draft) {
-      if (localVideoId(r.動画URL)) continue;
+      if (!vid(r.動画URL)) continue;
       const old = oldRows.get(key(r));
       const changes = () => old ? ["動画URL", "公式区分", "ブランド名"]
         .filter(field => (old[field] ?? "") !== (r[field] ?? ""))

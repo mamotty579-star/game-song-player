@@ -181,6 +181,11 @@ const audioFormats = new Set(["MP3", "M4A", "FLAC"]);
 const videoFormats = new Set(["MP4", "WebM", "AVI", "MPG", "MPEG", "WMV", "MKV"]);
 function playbackFormat(r) {
   if (isDemo(r)) return "デモ";
+  const cloud = driveId(r.動画URL);
+  if (cloud) {
+    const format = drive.format(cloud);
+    return format === "WEBM" ? "WebM" : format;
+  }
   const id = localVideoId(r.動画URL);
   if (!id) return "YouTube";
   const value = localMedia.format(id);
@@ -985,6 +990,7 @@ $("settings").onclick = () => {
     save();
   }));
   page("動画・音声", action("動画・音声フォルダ設定", localMedia.open),
+    ...(typeof drive==="undefined" ? [] : [action("Googleドライブ設定", drive.open)]),
     action("MP3タグの割り当て", mediaTools.mapping));
   page("その他", el("h3", "キーボードショートカット"),
     ...["Space　再生・停止", "← ／ →　前の曲・次の曲", "R　リピート", "F　シアターモード", "/　検索"].map(t => el("p", t)));

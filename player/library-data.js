@@ -54,8 +54,12 @@ function localVideoId(value) {
 function isPathMp3(value) {
   return /\.mp3$/i.test(localVideoId(value) || "");
 }
+function driveId(value) {
+  const id=String(value??"").trim();
+  return typeof drive!=="undefined" && /^gdrive:[\w-]{8,200}$/.test(id) ? id : null;
+}
 function mediaId(value) {
-  return localVideoId(value) || vid(value);
+  return driveId(value) || localVideoId(value) || vid(value);
 }
 function validPersonalVideo(value) {
   return localVideoId(value) || (/^https:\/\//i.test(value) && vid(value));
@@ -67,7 +71,7 @@ function key(r) {
 const duplicateVideo = "同じ動画または音声がすでに登録されています。";
 // 旧版の「任意の接頭辞-動画ID」を末尾から読む。動画ID内のハイフンも保持する。
 function videoRef(ref) {
-  if (typeof ref !== "string" || ref.includes("\u001f")) return ref;
+  if (driveId(ref) || typeof ref !== "string" || ref.includes("\u001f")) return ref;
   return ref.match(/^.+-([\w-]{11})$/)?.[1] ?? ref;
 }
 const oldRefs = new Map();

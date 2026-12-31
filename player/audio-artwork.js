@@ -321,7 +321,7 @@ const audioArtwork = (() => {
       if (!active()) return;
       let url;
       try {
-        const blob = name ? await (await source.dir.getFileHandle(name)).getFile() : embedded;
+        const blob = name ? (source.cover ? await source.cover(name) : await (await source.dir.getFileHandle(name)).getFile()) : embedded;
         if (!blob?.size || !active()) continue;
         const img = new Image();
         img.alt = "ジャケット画像";
@@ -392,7 +392,14 @@ const audioArtwork = (() => {
       if (!active()) return;
       try {
         let img;
-        if (id.startsWith("#")) {
+        if (driveId(id)) {
+          const blob = await drive.picture(id);
+          if (blob) {
+            img = new Image();
+            img.src = URL.createObjectURL(blob);
+            try { await img.decode(); } finally { URL.revokeObjectURL(img.src); }
+          }
+        } else if (id.startsWith("#")) {
           const source = await localMedia.source(id);
           if (!active()) return;
           if (/\.mp3$/i.test(source.file.name) && source.dir?.requestPermission) {
@@ -503,13 +510,17 @@ const libraryPictures = (() => {
     const file = source?.file;
     const format = file?.name.split(".").pop().toLowerCase();
     if (!needed()) return;
-    const version = file ? JSON.stringify([file.name, file.size, file.lastModified,
+    const version = driveId(id) ? drive.version(id) : file ? JSON.stringify([file.name, file.size, file.lastModified,
       source.imageRevision, source.images]) : "yt";
     const old = memory.get(cacheKey) || await cache(cacheKey);
     if (old?.version === version && Date.now() - old.time < week) return remember(cacheKey, old);
     if (!needed()) return;
     let src;
-    if (file) {
+    if (driveId(id)) {
+      const blob=await drive.picture(id);
+      if (!needed()) return;
+      src=blob ? await shrink(blob,jacket) : "";
+    } else if (file) {
       const parser = {mp3:audioArtwork.mp3,mp4:audioArtwork.mp4,m4a:audioArtwork.mp4,flac:audioArtwork.flac}[format];
       src = parser ? await parser(file).then(blob => shrink(blob, jacket)).catch(() => "") : "";
       for (const name of source.images) {
@@ -575,7 +586,7 @@ const libraryPictures = (() => {
   function watch(button, song) {
     if ((!enabled && !$("rows").classList.contains("jackets")) || !window.IntersectionObserver || isDemo(song)) return;
     const id = key(song);
-    if (!id || (id.startsWith("#") ? !["MP3", "MP4", "WEBM", "M4A", "FLAC"].includes(localMedia.format(id)) : !/^[\w-]{11}$/.test(id))) return;
+    if (!id || (driveId(id) ? !drive.version(id) : id.startsWith("#") ? !["MP3", "MP4", "WEBM", "M4A", "FLAC"].includes(localMedia.format(id)) : !/^[\w-]{11}$/.test(id))) return;
     if (!observer) observer = new IntersectionObserver((entries) => {
       for (const { target, isIntersecting, intersectionRatio } of entries) {
         if (!target.isConnected) continue;

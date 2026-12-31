@@ -5,6 +5,10 @@ const localLyrics = (() => {
     const d = menuDialog = modal("歌詞");
     const option = (title, run) => d.append(action(title, () => { d.close(); run(); }));
     controls?.(option);
+    if (current?.local?.startsWith("gdrive:")) {
+      if (!controls) d.append(el("p","この曲には表示できる歌詞がありません。"));
+      return;
+    }
     option("歌詞編集・タイミング登録", () => editLyrics());
     d.append(el("p", "編集画面から歌詞をフォルダに保存・ダウンロードできます。"));
   }

@@ -852,3 +852,11 @@ dialog#officialChanges[open] { width:min(985px,96vw); }
   dialog#officialChanges[open] { padding:14px; gap:8px; }
   #officialChanges .reviewFooter span { order:-1; width:100%; }
 }
+
+.driveSettings .row { gap:8px; margin:8px 0; }
+.driveSettings .driveFolders .row { justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); }
+.driveFolders span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.driveSettings h3 { margin-top:20px; }
+.driveSettings [role=status]:not(:empty) { padding:10px; background:var(--soft); border-radius:9px; color:var(--text); }
+.driveSettings button:not(.close) { padding:8px 12px; }
+.driveSettings button:not(.close,.primary) { background:var(--sub); color:var(--accent); }
