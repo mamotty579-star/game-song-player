@@ -289,6 +289,7 @@ function fail(reason) {
   const token = attempt;
   active = false;
   playing = false;
+  if (driveId(current.local)) drive.cancel();
   releaseLocalVideo();
   if (current.entry) current.entry.error = reason;
   notify("再生不可 ・ " + reason);
@@ -434,7 +435,21 @@ async function playLocal(id, pos, start, token) {
     media.currentTime = pos < media.duration ? pos : start;
     resumeLocal(media);
   };
+  let prefetched = false;
+  if (source.url) media.onwaiting = () => source.buffering(true);
+  if (driveId(id)) media.addEventListener("timeupdate", () => {
+    if (prefetched || media !== localVideo || media.paused || repeat === 2 ||
+        (current.end ?? media.duration) - media.currentTime > 15) return;
+    const {entries, cursor} = playbackOrder();
+    const following = entries[cursor + 1] || (repeat === 1 && entries[0]);
+    const target = driveId(following?.song?.動画URL);
+    if (target && target !== id) {
+      prefetched = true;
+      drive.prefetch(target);
+    }
+  });
   media.onplaying = () => {
+    source.buffering?.(false);
     if (media === localVideo) loaded();
   };
   media.onpause = () => {
@@ -443,10 +458,22 @@ async function playLocal(id, pos, start, token) {
   media.onended = () => {
     if (media === localVideo) next(true);
   };
-  media.onerror = () => {
-    if (media === localVideo) fail("ファイルを読み込めません。形式や保存先を確認してください。");
+  let streaming = !!source.url;
+  media.onerror = async () => {
+    if (media !== localVideo) return;
+    if (!streaming) return fail("ファイルを読み込めません。形式や保存先を確認してください。");
+    streaming = false;
+    pos = media.currentTime || pos;
+    source.buffering(true);
+    notify("ストリーミングを利用できないため、全体を読み込みます。");
+    try {
+      const file = await source.fallback();
+      if (media === localVideo) media.src = URL.createObjectURL(file);
+    } catch (error) {
+      if (media === localVideo) fail(error.message);
+    }
   };
-  media.src = URL.createObjectURL(source.file);
+  media.src = source.url || URL.createObjectURL(source.file);
   $("screen").append(media);
   if (source.audioOnly) void audioArtwork.show(source, media);
   void localLyrics.show(source, media, id, start, current.end);

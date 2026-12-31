@@ -46,6 +46,7 @@ const drive = (() => {
   const rememberedKey = "drive.previous.v1";
   let renewalTimer, pending, retry, redraw;
   function forget() {
+    clearMedia();
     pending?.abort();
     clearTimeout(renewalTimer);
     clearTimeout(expiryTimer);
@@ -120,6 +121,7 @@ const drive = (() => {
     } else reconnect(true);
   }
   function disconnect() {
+    clearMedia();
     if (current?.local?.startsWith("gdrive:")) stop();
     clearTimeout(expiryTimer);
     clearTimeout(renewalTimer);
@@ -316,8 +318,133 @@ const drive = (() => {
     return new File([first, rest], f.name);
   }
   const format = (id) => (index.has(id) ? ext(index.get(id).name) : "Google Drive");
+  const chunk = 2 * 1024 * 1024, cache = new Map(), inflight = new Map();
+  let stream, progress, warming, workerReady;
+  function clearMedia() {
+    cancel();
+    cache.clear();
+  }
   function cancel() {
     playback?.abort();
+    warming?.abort();
+    stream = null;
+    inflight.clear();
+    progress?.remove();
+    progress = null;
+  }
+  function report(done, total, signal) {
+    if (signal.aborted) return;
+    if (!progress) {
+      progress = el("div");
+      progress.className = "driveProgress";
+      progress.setAttribute("role", "status");
+      $("screen").append(progress);
+    }
+    const mb = n => (n / 1e6).toFixed(1) + " MB";
+    progress.textContent = "読み込み中　" + mb(done) + (total ? " / " + mb(total) : "");
+  }
+  function keyFor(f, start) {
+    return JSON.stringify([account.permissionId, f.id, f.modifiedTime, f.size, start]);
+  }
+  function block(f, start, signal) {
+    const key = keyFor(f, start);
+    if (cache.has(key)) {
+      const hit = cache.get(key);
+      cache.delete(key);
+      cache.set(key, hit);
+      return Promise.resolve(hit);
+    }
+    if (inflight.has(key)) return inflight.get(key);
+    const end = Math.min(start + chunk, Number(f.size)) - 1;
+    const job = blob(f, signal, start + "-" + end).then(data => {
+      signal.throwIfAborted();
+      if (data.size !== end - start + 1) throw Error("部分読み込みに失敗しました。");
+      cache.set(key, data);
+      if (cache.size > 16) cache.delete(cache.keys().next().value);
+      return data;
+    }).finally(() => {
+      if (inflight.get(key) === job) inflight.delete(key);
+    });
+    inflight.set(key, job);
+    return job;
+  }
+  async function serveBlock(event) {
+    const port = event.ports[0], item = stream, msg = event.data;
+    if (!port || msg?.type !== "drive-range") return;
+    try {
+      if (!item || event.source !== navigator.serviceWorker.controller || item.url !== msg.url || !signed())
+        throw Error();
+      const {file, signal} = item, size = Number(file.size), offset = msg.offset;
+      if (offset === -1) return port.postMessage(size);
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset >= size) throw Error();
+      const start = offset - offset % chunk;
+      const data = await block(file, start, signal);
+      const bytes = await data.slice(offset - start).arrayBuffer();
+      signal.throwIfAborted();
+      if (item !== stream) throw Error();
+      if (!item.seen.has(start)) {
+        item.seen.add(start);
+        item.done += data.size;
+        report(item.done, size, signal);
+      }
+      port.postMessage(bytes, [bytes]);
+    } catch {
+      port.postMessage(null);
+    } finally {
+      port.close();
+    }
+  }
+  async function enableStream() {
+    const sw = navigator.serviceWorker;
+    if (!sw || !crypto.randomUUID) return false;
+    if (!workerReady) {
+      sw.addEventListener("message", serveBlock);
+      workerReady = sw.register("./drive-worker.js", {scope:"./admin.html"})
+        .then(() => sw.ready).then(() => sw.controller || new Promise(resolve =>
+          sw.addEventListener("controllerchange", resolve, {once:true}))).catch(() => false);
+    }
+    await Promise.race([workerReady, new Promise(resolve => setTimeout(resolve, 3000))]);
+    return sw.controller?.scriptURL === new URL("./drive-worker.js", location.href).href;
+  }
+  function prefetch(id) {
+    const file = index.get(id), connection = navigator.connection;
+    if (!signed() || !file || !Number(file.size) || connection?.saveData ||
+        (ext(file.name) !== "MP4" && Number(file.size) > 32 * 1024 * 1024) ||
+        connection?.type === "cellular" || /2g/.test(connection?.effectiveType)) return;
+    warming?.abort();
+    warming = new AbortController();
+    void block(file, 0, warming.signal).catch(() => {});
+  }
+  async function download(f, signal) {
+    const total = Number(f.size);
+    // Reuse a prefetched first block for smaller audio files too.
+    if (total && total <= 32 * 1024 * 1024 && cache.has(keyFor(f, 0))) {
+      const parts = [];
+      try {
+        for (let start = 0; start < total; start += chunk) {
+          const part = await block(f, start, signal);
+          parts.push(part);
+          report(start + part.size, total, signal);
+        }
+        return new File(parts, f.name, {type:parts[0].type, lastModified:parts[0].lastModified});
+      } catch { signal.throwIfAborted(); }
+    }
+    if (!/\.mp4$/i.test(f.name)) return blob(f, signal);
+    const response = await request("files/" + f.id, {alt:"media",supportsAllDrives:true}, session, {signal});
+    const reader = response.body?.getReader();
+    let count = 0;
+    const body = reader ? new ReadableStream({
+      async pull(controller) {
+        const {value, done} = await reader.read();
+        if (done) return controller.close();
+        count += value.length;
+        report(count, total, signal);
+        controller.enqueue(value);
+      },
+      cancel() { return reader.cancel(); }
+    }) : null;
+    const full = body ? await new Response(body).blob() : await response.blob();
+    return new File([full], f.name, {type:"video/mp4", lastModified:Date.parse(f.modifiedTime)||0});
   }
   async function source(id) {
     if (!signed()) throw Error("設定 → 動画・音声 → Googleドライブ設定でログインしてください。");
@@ -326,11 +453,22 @@ const drive = (() => {
     cancel();
     playback = new AbortController();
     const signal = playback.signal;
-    notify(
-      "Googleドライブから読み込み中…" +
-        (Number(f.size) > 0 ? "　" + (Number(f.size) / 1e6).toFixed(1) + " MB" : ""),
-    );
-    const file = await blob(f, signal);
+    if (!valid(f.id)) throw Error("ファイルIDが不正です。");
+    const size = Number(f.size);
+    let url, file;
+    report(0, size, signal);
+    const fallback = async () => {
+      signal.throwIfAborted();
+      stream = null;
+      try { return await download(f, signal); }
+      finally { if (!signal.aborted) progress?.remove(); }
+    };
+    if (ext(f.name) === "MP4" && Number.isSafeInteger(size) && size > 0 && await enableStream()) {
+      signal.throwIfAborted();
+      url = new URL("./admin.html/media/" + crypto.randomUUID(), location.href).href;
+      stream = {url, file:f, signal, seen:new Set(), done:0};
+      file = {name:f.name, size, lastModified:Date.parse(f.modifiedTime)||0};
+    } else file = await fallback();
     const extra = f.extra || [];
     const get = (name) => {
       const item = extra.find((x) => x.name === name);
@@ -338,7 +476,8 @@ const drive = (() => {
       return blob(item, signal);
     };
     return {
-      file,
+      file, url, fallback,
+      buffering(show) { if (!signal.aborted && progress) progress.hidden = !show; },
       audioOnly: /\.(mp3|flac|m4a)$/i.test(f.name),
       images: extra.filter((x) => /\.(jpg|jpeg|png|webp)$/i.test(x.name)).map((x) => x.name),
       cover: get,
@@ -691,5 +830,5 @@ const drive = (() => {
     draw();
     identity().catch((e) => say(e.message));
   }
-  return { start, forget, open, source, cancel, format, picture, version: (id) => signed() && index.get(id)?.modifiedTime };
+  return { start, forget, open, prefetch, source, cancel, format, picture, version: (id) => signed() && index.get(id)?.modifiedTime };
 })();
