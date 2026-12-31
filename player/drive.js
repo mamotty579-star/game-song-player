@@ -226,10 +226,10 @@ const drive = (() => {
     return (await request(path, q, auth, { signal })).json();
   }
   async function scan(folders, signal, progress) {
-    const queue = folders.map((f) => f.id),
+    const queue = folders.map((f) => ({id:f.id, path:f.name})),
       visited = new Set(),
       files = new Map();
-    for (const parent of queue) {
+    for (const {id:parent, path} of queue) {
       if (visited.has(parent)) continue;
       visited.add(parent);
       if (!valid(parent)) throw Error("フォルダIDを確認してください。");
@@ -258,7 +258,7 @@ const drive = (() => {
       const extra = new Map();
       for (const f of children) {
         if (!valid(f.id)) continue;
-        if (f.mimeType === folderType) queue.push(f.id);
+        if (f.mimeType === folderType) queue.push({id:f.id, path:path + "/" + f.name});
         if (!/\.(txt|lrc|vtt|jpg|jpeg|png|webp)$/i.test(f.name)) continue;
         const stem = f.name.replace(/\.[^.]+$/, "");
         if (!extra.has(stem)) extra.set(stem, []);
@@ -275,6 +275,7 @@ const drive = (() => {
         files.set(f.id, {
           id: f.id,
           name: f.name,
+          folderPath: path,
           size: f.size,
           modifiedTime: f.modifiedTime,
           extra: extra.get(f.name.replace(/\.[^.]+$/, "")) || [],
@@ -722,11 +723,43 @@ const drive = (() => {
       return rebuild([...profiles.values(), { id, name: f.name }], signal);
     });
     const rescan = button("再検索", (signal) => rebuild([...profiles.values()], signal));
+    const exportList = button("Googleドライブ一覧をExcel出力", async (signal) => {
+      if (!window.XLSX) throw Error("Excelライブラリを読み込めません。ページを再読み込みしてください。");
+      // 旧版の検索結果にはフォルダ名がないため、初回のみ補う。
+      if ([...index.values()].some(f => !f.folderPath))
+        await rebuild([...profiles.values()], signal);
+      signal.throwIfAborted();
+      if (!index.size) return "対象の動画・音声がありません。";
+      const known = new Map(songs.map(song => [key(song), song]));
+      let added = 0;
+      const rows = Array.from(index, ([id, f]) => {
+        const song = known.get(id);
+        if (!song) added++;
+        return {
+          ...song,
+          登録状況: song ? "登録済み" : "未登録",
+          ファイル名: f.name,
+          フォルダ名: f.folderPath,
+          ファイル形式: ext(f.name),
+          ファイルID: f.id,
+          動画URL: id,
+          曲名: song?.曲名 || fileTitle(f),
+        };
+      });
+      const compare = new Intl.Collator("ja", {numeric:true}).compare;
+      rows.sort((a,b) => compare(a.フォルダ名,b.フォルダ名) || compare(a.ファイル名,b.ファイル名));
+      writeSongSheet(rows, "GoogleDrive一覧.xlsx",
+        ["登録状況", "ファイル名", "フォルダ名", "ファイル形式", "ファイルID", "動画URL", "曲名", "歌手名"]);
+      return "Excel出力　" + rows.length + "件（未登録 " + added + "件）";
+    });
+    function fileTitle(f) {
+      return f.name.replace(/\.[^.]+$/, "").trim() || f.name;
+    }
     const register = button("未登録の曲を追加", () => {
       const known = new Set(songs.map(key)),
         rows = [];
       for (const [id, f] of index)
-        if (!known.has(id)) rows.push({ 曲名: f.name.replace(/\.[^.]+$/, "").trim() || f.name, 動画URL: id });
+        if (!known.has(id)) rows.push({ 曲名: fileTitle(f), 動画URL: id });
       if (!rows.length) return "すべて登録済みです。";
       if (!confirm(rows.length + "曲をファイル名で下書きに追加しますか？")) return;
       applyDraft([...songs, ...normalizeRows(rows)], "Driveから" + rows.length + "曲追加");
@@ -795,7 +828,7 @@ const drive = (() => {
       }
       permit.hidden = !!session?.sync;
       syncRow.hidden = !session?.sync;
-      register.disabled = !index.size;
+      exportList.disabled = register.disabled = !index.size;
       tags.disabled = !index.size;
     }
     controls.append(
@@ -805,6 +838,8 @@ const drive = (() => {
       div("row", add, rescan),
       el("p", "共有フォルダも指定できます。サブフォルダを含めて検索し、同じファイルIDは1曲にまとめます。"),
       div("row", register, tags),
+      div("row", exportList),
+      el("p", "検索結果を未登録の曲も含めて出力します。動画URLは変えずに曲情報を編集し、Excel入力の「追加・更新」で取り込んでください。「全更新」では一覧にない曲が削除対象になります。"),
       el("h3", "端末間同期"),
       el(
         "p",

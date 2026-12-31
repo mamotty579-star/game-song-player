@@ -130,8 +130,8 @@ async function prepareMp3Import(sheet, existing, active) {
   };
 }
 
-function writeSongSheet(songs, filename) {
-  const headers = [...songColumns];
+function writeSongSheet(songs, filename, leading = []) {
+  const headers = [...new Set([...leading, ...songColumns])];
   if (!management) headers.push("登録元");
   headers.push("評価");
   const workbook = XLSX.utils.book_new();
@@ -146,6 +146,9 @@ function writeSongSheet(songs, filename) {
     作詞者: 24,
     作曲者: 24,
     ブランド名: 22,
+    ファイル名: 44,
+    フォルダ名: 38,
+    ファイルID: 40,
     動画URL: 44,
     発売日: 15,
   };
