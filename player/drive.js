@@ -40,7 +40,11 @@ const drive = (() => {
     for (const f of data.files) index.set("gdrive:" + f.id, f);
     profiles.clear();
     for (const folder of data.folders) profiles.set(folder.id, folder);
-    render();
+    // 起動時のタブ復元より後に Drive の再生形式が確定する場合も、開いている一覧まで更新する。
+    if (initialized) {
+      libraryTools.updateSmart();
+      render();
+    }
   }
   function library() {
     return { files: [...index.values()], folders: [...profiles.values()], changes: differences };
