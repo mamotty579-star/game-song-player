@@ -128,6 +128,19 @@ function paintTheme(dark) {
 }
 $("theme")?.remove();
 paintTheme(read("dark", matchMedia("(prefers-color-scheme:dark)").matches));
+const useWindowFill = () => read("windowFill.v1", false);
+function fullscreenSetting() {
+  const label = el("label"), check = el("input");
+  check.id = "useWindowFill";
+  check.type = "checkbox";
+  check.checked = useWindowFill();
+  check.onchange = () => {
+    if (!write("windowFill.v1", check.checked)) check.checked = useWindowFill();
+  };
+  label.className = "themeSetting";
+  label.append(check, "疑似全画面表示を使用する");
+  return div("", label, el("small", "ブラウザの表示領域に広げます。PCでは先にF11を押すとアドレスバーも隠せます。"));
+}
 function themeSetting() {
   const label = el("label"), check = el("input");
   check.id = "theme";
@@ -983,7 +996,7 @@ $("settings").onclick = () => {
     nav.append(button);
     pages.append(content);
   }
-  page("画面表示", themeSetting(), libraryPictures.setting(), captionSetting(), tabRowSetting());
+  page("画面表示", themeSetting(), libraryPictures.setting(), fullscreenSetting(), captionSetting(), tabRowSetting());
   page("表示項目", panel, action("列を初期設定に戻す", () => {
     columns = structuredClone(initialCols);
     setArranging(false);

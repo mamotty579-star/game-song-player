@@ -703,6 +703,9 @@ fullscreenButton.onclick = async () => {
     updateFullscreen();
   } else if (document.fullscreenElement === deck) {
     await document.exitFullscreen();
+  } else if (useWindowFill()) {
+    deck.classList.add("windowFill");
+    updateFullscreen();
   } else {
     // 要素の全画面表示に対応しない端末ではブラウザの表示領域まで広げる。
     try {
@@ -728,7 +731,13 @@ document.addEventListener("keydown", (e) => {
     e.ctrlKey ||
     e.metaKey ||
     e.isComposing ||
-    document.querySelector("dialog[open]") ||
+    document.querySelector("dialog[open]")
+  ) return;
+  if (e.key === "Escape" && deck.classList.contains("expanded")) {
+    if (deck.classList.contains("windowFill")) fullscreenButton.click();
+    return;
+  }
+  if (
     e.target.closest("video,audio,input,select,textarea,[role=separator]") ||
     (e.key === " " && e.target.closest("button"))
   )
@@ -740,10 +749,6 @@ document.addEventListener("keydown", (e) => {
     r: "repeat",
     f: "theaterToggle",
   }[e.key];
-  if (e.key === "Escape" && deck.classList.contains("expanded")) {
-    if (deck.classList.contains("windowFill")) fullscreenButton.click();
-    return;
-  }
   if (e.key === "/" && !deck.classList.contains("expanded")) {
     e.preventDefault();
     $("query").focus();
