@@ -1130,7 +1130,7 @@ aside:has(#deck.windowFill) {
 #deck.expanded:has(#screen[hidden]) {
   justify-content: center;
 }
-#deck.expanded:has(#screen[hidden]) > * {
+#deck.expanded:has(#screen[hidden]) > :not(dialog) {
   width: min(100%, 680px);
   margin-inline: auto;
 }
@@ -1142,9 +1142,27 @@ aside:has(#deck.windowFill) {
   justify-content: center;
   gap: clamp(6px, 4vw, 50px);
 }
-#deck.expanded #theaterToggle {
-  display: none;
+#playerFullscreen { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; }
+dialog.modePicker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(236px, 94vw);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
 }
+.modePicker::backdrop { background: transparent; }
+.modePicker button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0 12px;
+  min-height: 44px;
+  gap: 10px;
+}
+.modePicker button[aria-pressed="true"] { color: var(--accent); background: var(--soft); }
+.modePicker button svg:last-child { margin-left: auto; }
 /* 全画面では動画の幅を確保し、操作ボタンは下端にまとめる。 */
 @media (min-width: 560px) {
   #deck.expanded:has(#screen:not([hidden])) {

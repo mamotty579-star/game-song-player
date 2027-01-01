@@ -36,6 +36,7 @@ const paths = {
   chevron: "m6 9 6 6 6-6",
   down: "M12 4v16m-6-6 6 6 6-6",
   up: "M12 20V4m-6 6 6-6 6 6",
+  windowFill: "M2 4h20v16H2zM2 9h20M5 6.5h.1M8 6.5h.1",
   screen: "M2 5h20v14H2z",
   repeat: "M4 11V9q0-3 3-3h13l-3-3m3 3-3 3M20 13v2q0 3-3 3H4l3 3m-3-3 3-3",
 };
@@ -128,19 +129,6 @@ function paintTheme(dark) {
 }
 $("theme")?.remove();
 paintTheme(read("dark", matchMedia("(prefers-color-scheme:dark)").matches));
-const useWindowFill = () => read("windowFill.v1", false);
-function fullscreenSetting() {
-  const label = el("label"), check = el("input");
-  check.id = "useWindowFill";
-  check.type = "checkbox";
-  check.checked = useWindowFill();
-  check.onchange = () => {
-    if (!write("windowFill.v1", check.checked)) check.checked = useWindowFill();
-  };
-  label.className = "themeSetting";
-  label.append(check, "疑似全画面表示を使用する");
-  return div("", label, el("small", "ブラウザの表示領域に広げます。PCでは先にF11を押すとアドレスバーも隠せます。"));
-}
 function themeSetting() {
   const label = el("label"), check = el("input");
   check.id = "theme";
@@ -996,7 +984,7 @@ $("settings").onclick = () => {
     nav.append(button);
     pages.append(content);
   }
-  page("画面表示", themeSetting(), libraryPictures.setting(), fullscreenSetting(), captionSetting(), tabRowSetting());
+  page("画面表示", themeSetting(), libraryPictures.setting(), captionSetting(), tabRowSetting());
   page("表示項目", panel, action("列を初期設定に戻す", () => {
     columns = structuredClone(initialCols);
     setArranging(false);

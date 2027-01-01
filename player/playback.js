@@ -690,40 +690,108 @@ document.addEventListener("visibilitychange", showTime);
 
 const deck = $("deck");
 const fullscreenButton = $("playerFullscreen");
+// 管理画面の保存済みHTMLには従来のボタンが残っている。
+$("theaterToggle")?.remove();
+const displayModes = [
+  ["full", "全画面表示", "expand"],
+  ["window", "疑似全画面表示", "windowFill"],
+  ["theater", "シアターモード", "screen"],
+];
+const modeKey = "displayMode.v1";
+let preferredMode = read(modeKey, read("windowFill.v1", false) ? "window" : "full");
+if (!displayModes.some(([id]) => id === preferredMode)) preferredMode = "full";
+function activeMode() {
+  if (document.fullscreenElement === deck) return "full";
+  if (deck.classList.contains("windowFill")) return "window";
+  if (document.body.classList.contains("theater")) return "theater";
+  return null;
+}
 function updateFullscreen() {
-  const on = document.fullscreenElement === deck || deck.classList.contains("windowFill");
-  deck.classList.toggle("expanded", on);
-  mark(fullscreenButton, on ? "collapse" : "expand", on ? "全画面表示を終了" : "全画面表示");
-  fullscreenButton.setAttribute("aria-pressed", on);
+  const active = activeMode();
+  const [, name, glyph] = displayModes.find(([id]) => id === (active || preferredMode));
+  deck.classList.toggle("expanded", active === "full" || active === "window");
+  const label = active ? name + "を終了" : name;
+  mark(fullscreenButton, active === "full" ? "collapse" : glyph, label);
+  fullscreenButton.title = label + "（クリックで切替／長押し・右クリックでモード選択）";
+  fullscreenButton.setAttribute("aria-pressed", !!active);
+}
+async function switchMode(mode) {
+  if (mode) {
+    preferredMode = mode;
+    write(modeKey, mode);
+  }
+  if (document.fullscreenElement === deck && mode !== "full") {
+    try { await document.exitFullscreen(); }
+    catch { updateFullscreen(); return; }
+  }
+  document.body.classList.toggle("theater", mode === "theater");
+  deck.classList.toggle("windowFill", mode === "window");
+  if (mode === "full" && document.fullscreenElement !== deck) {
+    try { await deck.requestFullscreen(); }
+    catch { deck.classList.add("windowFill"); }
+  }
+  updateFullscreen();
+  if (mode === "theater") deck.scrollIntoView({ block: "start" });
 }
 document.addEventListener("fullscreenchange", updateFullscreen);
-fullscreenButton.onclick = async () => {
-  if (deck.classList.contains("windowFill")) {
-    deck.classList.remove("windowFill");
-    updateFullscreen();
-  } else if (document.fullscreenElement === deck) {
-    await document.exitFullscreen();
-  } else if (useWindowFill()) {
-    deck.classList.add("windowFill");
-    updateFullscreen();
-  } else {
-    // 要素の全画面表示に対応しない端末ではブラウザの表示領域まで広げる。
-    try {
-      await deck.requestFullscreen();
-    } catch {
-      deck.classList.add("windowFill");
-    }
-    updateFullscreen();
+updateFullscreen();
+
+const modePicker = el("dialog");
+modePicker.className = "modePicker";
+modePicker.setAttribute("aria-label", "表示モードを選択");
+deck.append(modePicker);
+fullscreenButton.setAttribute("aria-haspopup", "dialog");
+function openModePicker() {
+  if (modePicker.open) return;
+  const rect = fullscreenButton.getBoundingClientRect();
+  modePicker.replaceChildren();
+  for (const [id, name, glyph] of displayModes) {
+    const item = btn("", () => {
+      modePicker.close();
+      switchMode(id);
+    });
+    item.append(icon(glyph), name);
+    item.setAttribute("aria-pressed", id === preferredMode);
+    if (id === preferredMode) item.append(icon("check"));
+    modePicker.append(item);
+  }
+  modePicker.showModal();
+  const x = Math.max(6, rect.right - modePicker.offsetWidth);
+  const y = rect.top - modePicker.offsetHeight - 6;
+  modePicker.style.left = x + "px";
+  modePicker.style.top = Math.max(6, y >= 6 ? y : Math.min(rect.bottom + 6, innerHeight - modePicker.offsetHeight - 6)) + "px";
+  modePicker.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+}
+modePicker.onpointerdown = e => {
+  if (e.target === modePicker) modePicker.close();
+};
+let holdTimer, held = false;
+function cancelHold() { clearTimeout(holdTimer); }
+fullscreenButton.onpointerdown = e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  cancelHold();
+  held = false;
+  holdTimer = setTimeout(() => {
+    held = true;
+    openModePicker();
+  }, 500);
+};
+for (const event of ["pointerup", "pointercancel", "pointerleave"])
+  fullscreenButton.addEventListener(event, cancelHold);
+fullscreenButton.oncontextmenu = e => {
+  e.preventDefault();
+  cancelHold();
+  openModePicker();
+};
+fullscreenButton.onkeydown = e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    openModePicker();
   }
 };
-updateFullscreen();
-$("theaterToggle").onclick = () => {
-  if (deck.classList.contains("expanded")) return;
-  const on = document.body.classList.toggle("theater");
-  $("theaterToggle").setAttribute("aria-pressed", on);
-  if (on) {
-    $("deck").scrollIntoView({ block: "start" });
-  }
+fullscreenButton.onclick = e => {
+  if (!modePicker.open && !(held && e.detail)) switchMode(activeMode() ? null : preferredMode);
+  held = false;
 };
 document.addEventListener("keydown", (e) => {
   if (
@@ -733,8 +801,8 @@ document.addEventListener("keydown", (e) => {
     e.isComposing ||
     document.querySelector("dialog[open]")
   ) return;
-  if (e.key === "Escape" && deck.classList.contains("expanded")) {
-    if (deck.classList.contains("windowFill")) fullscreenButton.click();
+  if (e.key === "Escape" && activeMode()) {
+    switchMode(null);
     return;
   }
   if (
@@ -747,7 +815,7 @@ document.addEventListener("keydown", (e) => {
     ArrowLeft: "prev",
     ArrowRight: "next",
     r: "repeat",
-    f: "theaterToggle",
+
   }[e.key];
   if (e.key === "/" && !deck.classList.contains("expanded")) {
     e.preventDefault();
@@ -757,7 +825,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     $(b).click();
   }
-  if (e.key === "Escape" && document.body.classList.contains("theater")) $("theaterToggle").click();
+  if (e.key === "f" && !deck.classList.contains("expanded")) switchMode(activeMode() ? null : "theater");
 });
 function flush() {
   savePlayback();
