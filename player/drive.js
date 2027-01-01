@@ -36,7 +36,9 @@ const drive = (() => {
     }
   }
   let differences = [], refreshing, staleTab = false;
+  let indexRevision = 0;
   function install(data) {
+    indexRevision++;
     differences = data.changes || [];
     index.clear();
     for (const f of data.files) index.set("gdrive:" + f.id, f);
@@ -252,7 +254,7 @@ const drive = (() => {
   async function json(path, q, auth, signal) {
     return (await request(path, q, auth, { signal })).json();
   }
-  async function scan(folders, signal, progress) {
+  async function scan(folders, signal, progress, unavailable) {
     const roots = [], links = new Map();
     for (const root of folders) {
       if (!valid(root.id)) throw Error("フォルダIDを確認してください。");
@@ -290,6 +292,8 @@ const drive = (() => {
           signal,
         );
         if (result.incompleteSearch) throw Error("検索が完了しませんでした。再検索してください。");
+        if (unavailable) for (const f of result.files)
+          if (f.capabilities?.canDownload === false) unavailable.add("gdrive:" + f.id);
         children.push(...result.files);
         pageToken = result.nextPageToken;
       } while (pageToken);
@@ -995,13 +999,33 @@ const drive = (() => {
       disconnect();
       return "自動再接続を解除しました。登録曲は残ります。";
     });
-    async function rebuild(folders, signal) {
+    let verified, absent = [];
+    const missing = btn("", () => {
+      const stamp = verified;
+      localMedia.reviewMissing("Googleドライブ", absent,
+        () => signed() && stamp === indexRevision && stamp === verified && !work,
+        text => { const kept = new Set(songs); absent = absent.filter(r => kept.has(r)); say(text); draw(); });
+    });
+    async function rebuild(folders, signal, review = false) {
+      verified = null;
+      const owner = account.permissionId;
       refreshing?.abort();
-      const data = await scan(folders, signal, say);
+      const unavailable = new Set();
+      const data = await scan(folders, signal, say, unavailable);
       signal.throwIfAborted();
       compareIndex(data);
-      await profile(account.permissionId, data);
+      if (account?.permissionId !== owner) throw Error("接続が変更されました。");
+      await profile(owner, data);
+      signal.throwIfAborted();
+      if (account?.permissionId !== owner) throw Error("接続が変更されました。");
       install(data);
+      if (review && folders.length) {
+        verified = indexRevision;
+        absent = songs.filter(r => {
+          const id = driveId(r.動画URL);
+          return id && !index.has(id) && !unavailable.has(id);
+        });
+      }
       scheduleAuto();
       folder.value = "";
       return "検索完了　" + data.files.length + "件";
@@ -1033,9 +1057,9 @@ const drive = (() => {
         more.hidden = cursor >= differences.length;
       }
       page();
-      changes.replaceChildren(summary, el("p","未検出には削除・移動・共有解除などが含まれます。登録曲は自動削除しません。"), rows, more);
+      changes.replaceChildren(summary, el("p","未検出には削除・移動・共有解除などが含まれます。登録曲は自動削除しません。「再検索」で未検出の登録曲を確認できます。"), rows, more);
     }
-    const rescan = button("再検索", (signal) => rebuild([...profiles.values()], signal));
+    const rescan = button("再検索", (signal) => rebuild([...profiles.values()], signal, true));
     const exportList = button("Googleドライブ一覧をExcel出力", async (signal) => {
       if (!window.XLSX) throw Error("Excelライブラリを読み込めません。ページを再読み込みしてください。");
       // 旧版の検索結果にはフォルダ名がないため、初回のみ補う。
@@ -1154,6 +1178,8 @@ const drive = (() => {
       who.textContent = ok
         ? (account.emailAddress || account.displayName || "接続中") + "　検出 " + index.size + "件"
         : "未接続";
+      missing.hidden = !ok || verified !== indexRevision || !absent.length;
+      missing.textContent = "未検出の登録曲を確認（" + absent.length + "曲）";
       showChanges();
       list.replaceChildren();
       for (const f of profiles.values()) {
@@ -1177,7 +1203,7 @@ const drive = (() => {
       el("h3", "音楽フォルダ"),
       list,
       folder,
-      div("row", add, rescan), changes,
+      div("row", add, rescan), missing, changes,
       el("p", "共有フォルダも指定できます。サブフォルダを含めて検索し、同じファイルIDは1曲にまとめます。"),
       div("row", register, tags),
       div("row", exportList),

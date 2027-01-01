@@ -614,6 +614,77 @@ const localMedia = (() => {
     XLSX.utils.book_append_sheet(book,sheet,"MP3タグ");
     XLSX.writeFile(book,"MP3タグ.xlsx");
   }
+  // 検索結果と登録曲の両方が変わっていない場合だけ、一括で保存する。
+  function reviewMissing(source, candidates, valid, done) {
+    const library = () => management ? songs : personalSongs;
+    const before = library();
+    const targets = new Set(candidates);
+    const rows = before.filter(r => targets.has(r));
+    if (!rows.length) return;
+    const dialog = modal(source + "の未検出の登録曲　" + rows.length + "曲");
+    dialog.className = "mp4Settings";
+    const selected = new Set();
+    const count = el("strong");
+    const list = div("missingSongs");
+    list.style.cssText = "max-height:40dvh;overflow:auto;margin:10px 0";
+    const message = el("p");
+    message.setAttribute("role","status");
+    const remove = btn("選択した曲をライブラリから削除", async () => {
+      if (!selected.size || remove.disabled) return;
+      const n = selected.size;
+      if (!confirm("選択した " + n + " 曲をライブラリから削除しますか？\n元ファイルは削除しません。" +
+          (management ? "同期すると他の端末のライブラリにも反映されます。" : ""))) return;
+      remove.disabled = true;
+      try {
+        if (!await valid() || before !== library() || !dialog.open)
+          throw Error("検索結果または登録曲が変わりました。再検索してください。");
+        const keep = before.filter(r => !selected.has(r));
+        const text = n + "曲をライブラリから削除しました。";
+        if (management) applyDraft(keep, text);
+        else if (!personalCommit(keep)) throw Error("個人曲の保存に失敗しました。");
+        dialog.close();
+        done(text);
+      } catch (e) { message.textContent = e.message; }
+    });
+    remove.className = "primary";
+    function update() {
+      count.textContent = selected.size + " / " + rows.length + "曲を選択";
+      remove.disabled = !selected.size;
+    }
+    const boxes = new Map();
+    function selectAll(on) {
+      selected.clear();
+      if (on) for (const r of rows) selected.add(r);
+      for (const [r, box] of boxes) box.checked = on;
+      update();
+    }
+    const more = btn("続きを表示", page);
+    function page() {
+      for (const r of rows.slice(boxes.size, boxes.size + 100)) {
+        const box = el("input");
+        box.type = "checkbox";
+        box.checked = selected.has(r);
+        box.onchange = () => {
+          if (box.checked) selected.add(r);
+          else selected.delete(r);
+          update();
+        };
+        boxes.set(r, box);
+        const label = el("label");
+        label.className = "mediaPreference";
+        label.style.cssText = "padding:9px 4px;border-bottom:1px solid var(--line);cursor:pointer";
+        label.append(box, div("", el("strong",r.曲名 || "曲名未設定"), el("br"),
+          el("small",[r.ゲーム名,r.歌手名,r.動画URL].filter(Boolean).join("　"))));
+        list.append(label);
+      }
+      more.hidden = boxes.size === rows.length;
+    }
+    page();
+    update();
+    dialog.append(el("p","設定フォルダ内で見つからない曲です。移動・改名・共有解除などでも未検出になります。元ファイルは削除しません。"),
+      div("row",btn("全選択",()=>selectAll(true)),btn("選択解除",()=>selectAll(false)),count),
+      list,more,message,div("row",btn("閉じる",()=>dialog.close()),remove));
+  }
   function open() {
     const d = modal("動画・音声フォルダ設定");
     d.className = "mp4Settings";
@@ -670,7 +741,17 @@ const localMedia = (() => {
         dialog.append(div("row",btn("キャンセル",cancel),ok));
       });
     }
+    let verified;
+    const missing = btn("", () => {
+      const stamp = verified;
+      reviewMissing("PC", rows.filter(r => r.state === "未検出").map(r => r.song),
+        async () => !!stamp && stamp === verified && stamp === (await savedFolder())?.scanned,
+        text => run(() => text));
+    });
+    missing.hidden = true;
     function change(code, op, dropped) {
+      verified = null;
+      missing.hidden = true;
       run(async () => {
         const chosen = dropped ? await Promise.all(dropped) : op === "pick"
           ? [await window.showDirectoryPicker({mode:"read",id:"game-song-mp4"})] : [];
@@ -698,7 +779,13 @@ const localMedia = (() => {
             }
           }
           const result = await rebuild(meta, folders, target, d, status, null, next, chosen.length > 0);
-          if (result && d.open) await save(result);
+          if (result && d.open) {
+            await save(result);
+            if (op === "scan" && (!code || folders.length === 1) && folders.every(f => !f.offline))
+              verified = result.meta.scanned;
+            if (op === "scan" && folders.some(f => f.offline))
+              return "接続できないフォルダがあります。読み取りを許可して「すべて再検索」を押してください。";
+          }
         });
       });
     }
@@ -821,6 +908,7 @@ const localMedia = (() => {
       drop,
       choice,
       summary,
+      missing,
       batch,
       updateTags,
       status,
@@ -885,6 +973,9 @@ const localMedia = (() => {
       rows = info.rows;
       pending = rows.filter((r) => r.state === "未登録" && mp3(r.path) && r.id === "#" + r.path);
       const editable = new Set(management ? songs : personalSongs);
+      const absent = rows.filter(r => r.state === "未検出" && editable.has(r.song));
+      missing.hidden = !verified || verified !== meta?.scanned || !absent.length;
+      missing.textContent = "未検出の登録曲を確認（" + absent.length + "曲）";
       registered = rows.filter((r) => r.state === "一致" && mp3(r.path) && editable.has(r.song));
       updateTags.hidden = !registered.length;
       batch.hidden = !pending.length;
@@ -911,14 +1002,15 @@ const localMedia = (() => {
         info.duplicate +
         " ID　未登録 " +
         info.unused +
-        " ID";
+        " ID" +
+        (missing.hidden && absent.length && !search.hidden ? "　未検出の登録曲を整理するには「すべて再検索」を押してください。" : "");
       tagSheet.hidden = mp3Sheet.hidden = !rows.some(row => mp3(row.path) && ["一致","未登録"].includes(row.state));
       list.hidden = results.hidden = !rows.length;
       filter.selectedIndex = 0;
       showRows();
     }
     async function run(job) {
-      const buttons = [...folder.querySelectorAll("button"), pick, search, download, tagSheet, mp3Sheet, add, updateTags, prefer];
+      const buttons = [...folder.querySelectorAll("button"), pick, search, missing, download, tagSheet, mp3Sheet, add, updateTags, prefer];
       for (const b of buttons) b.disabled = true;
       status.textContent = "";
       try {
@@ -939,5 +1031,5 @@ const localMedia = (() => {
     }
     run();
   }
-  return { readIndex, source, open, tagsForImport, rescanAfterImport, loadFormats, format: (id) => formats.get(id) };
+  return { reviewMissing, readIndex, source, open, tagsForImport, rescanAfterImport, loadFormats, format: (id) => formats.get(id) };
 })();
