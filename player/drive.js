@@ -10,6 +10,8 @@ const drive = (() => {
   const clientKey = "drive.client.v1";
   let session, loader, account, playback, expiryTimer;
   const index = new Map();
+  // 有効期限の短いリンクは端末の保存データや同期データに含めない。
+  let previews = new Map(), previewUntil = 0;
   const profiles = new Map();
   function connect() {
     return new Promise((resolve, reject) => {
@@ -147,6 +149,7 @@ const drive = (() => {
     clearTimeout(renewalTimer);
     pending?.abort();
     retry.hidden = true;
+    previews.clear();
     session = account = null;
     install({ files: [], folders: [] });
     redraw?.();
@@ -250,7 +253,7 @@ const drive = (() => {
     return (await request(path, q, auth, { signal })).json();
   }
   async function scan(folders, signal, progress) {
-    const roots = [];
+    const roots = [], links = new Map();
     for (const root of folders) {
       if (!valid(root.id)) throw Error("フォルダIDを確認してください。");
       const info = await json("files/" + root.id, {
@@ -276,7 +279,7 @@ const drive = (() => {
           {
             q: "'" + parent + "' in parents and trashed = false",
             fields:
-              "nextPageToken,incompleteSearch,files(id,name,mimeType,size,modifiedTime,capabilities(canDownload))",
+              "nextPageToken,incompleteSearch,files(id,name,mimeType,size,modifiedTime,thumbnailLink,capabilities(canDownload))",
             pageSize: 1000,
             spaces: "drive",
             supportsAllDrives: true,
@@ -316,6 +319,7 @@ const drive = (() => {
             numbered.get(id).push(stem);
           }
         }
+        if (f.thumbnailLink) links.set(f.id, f.thumbnailLink);
         extra.get(stem).push({ id: f.id, name: f.name, size: f.size, modifiedTime:f.modifiedTime });
       }
       for (const group of numbered.values()) group.sort();
@@ -340,6 +344,9 @@ const drive = (() => {
       }
       progress(visited.size + "フォルダを検索　" + files.size + "件");
     }
+    signal?.throwIfAborted();
+    previews = links;
+    previewUntil = Date.now() + 45 * 60000;
     return { folders, files: [...files.values()] };
   }
   async function blob(f, signal, range) {
@@ -616,22 +623,44 @@ const drive = (() => {
       size, readCover:part, slice(start,end) { return {arrayBuffer:() => header(start,end)}; }
     });
   }
-  async function picture(id) {
+  async function smallPicture(image, width) {
+    const link = previews.get(image.id);
+    if (!width || !link || Date.now() >= previewUntil || Number(image.size) < 98304) return;
+    const url = new URL(link);
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".googleusercontent.com")) return;
+    const size = url.pathname.match(/=s(\d+)(?:-|$)/);
+    if (size && Number(size[1]) < width) return;
+    // 署名付きURLは変更しない。認証トークンはDrive APIだけに送る。
+    const response = await fetch(url, {
+      credentials:"omit", referrerPolicy:"no-referrer", signal:AbortSignal.timeout(2500)
+    });
+    if (!response.ok) return;
+    const result = await response.blob();
+    if (!result.type.startsWith("image/")) return;
+    const img = new Image();
+    img.src = URL.createObjectURL(result);
+    try {
+      await img.decode();
+      if (Math.max(img.naturalWidth, img.naturalHeight) >= width) return result;
+    } finally { URL.revokeObjectURL(img.src); }
+  }
+  async function picture(id, width = 0) {
     const f = index.get(id);
     if (!f || !signed()) return;
     if (/\.mp3$/i.test(f.name)) {
       const image = await audioArtwork.mp3(await head(f)).catch(() => null);
       if (image) return image;
     }
-    if (/\.mp4$/i.test(f.name)) {
-      const cover = await embeddedCover(f).catch(() => null);
-      if (cover?.size) return cover;
-    }
     for (const image of f.extra || []) {
       if (!/\.(jpg|jpeg|png|webp)$/i.test(image.name) || Number(image.size) > 10485760) continue;
+      const small = await smallPicture(image, width).catch(() => null);
+      if (index.get(id) !== f || !signed()) return;
+      if (small) return small;
       const result = await blob(image).catch(() => null);
       if (result?.size) return result;
+      if (width) return; // 通信エラー時に代替画像を長期保存しない
     }
+    if (/\.mp4$/i.test(f.name)) return embeddedCover(f).catch(() => null);
   }
   const syncName = "game-song-library-v1.json";
   const ratingKey = "gameSongPlayer.stars.admin";
@@ -1180,6 +1209,6 @@ const drive = (() => {
   }
   return { changed: () => scheduleAuto(), start, forget, open, prefetch, source, cancel, format, picture, version(id) {
     const file = index.get(id);
-    return signed() && file && JSON.stringify(["drive2", file.modifiedTime, file.size, file.extra]);
+    return signed() && file && JSON.stringify(["drive3", account.permissionId, file.modifiedTime, file.size, file.extra?.filter(x => /\.(jpg|jpeg|png|webp)$/i.test(x.name))]);
   } };
 })();

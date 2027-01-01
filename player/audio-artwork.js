@@ -445,10 +445,11 @@ const audioArtwork = (() => {
   return { decodeText, flac, readImage, show, preview, mp4: m4a, mp3, mp3Tags, mp3Lyrics, readTags };
 })();
 
-// ライブラリの縮小画像。表示中の行だけを対象とし、元画像は保持しない。
+// ライブラリの縮小画像。表示中の行を優先し、元画像は保持しない。
 const libraryPictures = (() => {
   const preference = "libraryPictures.v1";
   const visible = new Map(), waiting = new Set(), memory = new Map(), pending = new Map();
+  const ordered = [], positions = new WeakMap(), ahead = new Map(), warming = new Set();
   let observer, timer, database, running = 0, enabled;
   const week = 7 * 86400000;
   function db() {
@@ -505,7 +506,7 @@ const libraryPictures = (() => {
   // 通常リストとジャケット一覧でキャッシュ・読み込み中の処理を分ける。
   const jacketKey = (id) => "jacket480:" + id;
   async function load(id, cacheKey, jacket) {
-    const needed = () => [...visible.values()].includes(cacheKey);
+    const needed = () => ahead.has(cacheKey) || [...visible.values()].includes(cacheKey);
     const source = id.startsWith("#") ? await localMedia.source(id) : null;
     const file = source?.file;
     const format = file?.name.split(".").pop().toLowerCase();
@@ -513,13 +514,14 @@ const libraryPictures = (() => {
     const version = driveId(id) ? drive.version(id) : file ? JSON.stringify([file.name, file.size, file.lastModified,
       source.imageRevision, source.images]) : "yt";
     const old = memory.get(cacheKey) || await cache(cacheKey);
-    if (old?.version === version && Date.now() - old.time < week) return remember(cacheKey, old);
+    if (old?.version === version && (driveId(id) ? old.src : Date.now() - old.time < week)) return remember(cacheKey, old);
     if (!needed()) return;
     let src;
     if (driveId(id)) {
-      const blob=await drive.picture(id);
-      if (!needed()) return;
-      src=blob ? await shrink(blob,jacket) : "";
+      const blob = await drive.picture(id, jacket ? 480 : 96);
+      if (!blob || !needed() || version !== drive.version(id)) return;
+      src = await shrink(blob, jacket);
+      if (!src || version !== drive.version(id)) return;
     } else if (file) {
       const parser = {mp3:audioArtwork.mp3,mp4:audioArtwork.mp4,m4a:audioArtwork.mp4,flac:audioArtwork.flac}[format];
       src = parser ? await parser(file).then(blob => shrink(blob, jacket)).catch(() => "") : "";
@@ -551,10 +553,12 @@ const libraryPictures = (() => {
     void cache(cacheKey, record);
     return remember(cacheKey, record);
   }
-  async function show(button, cacheKey) {
-    const id = button.dataset.pictureId;
+  function requestPicture(id, cacheKey) {
     if (!pending.has(cacheKey)) pending.set(cacheKey, load(id, cacheKey, cacheKey !== id).finally(() => pending.delete(cacheKey)));
-    const src = await pending.get(cacheKey);
+    return pending.get(cacheKey);
+  }
+  async function show(button, cacheKey) {
+    const src = await requestPicture(button.dataset.pictureId, cacheKey);
     if (!src || visible.get(button) !== cacheKey) return;
     const image = new Image();
     image.alt = "";
@@ -566,7 +570,7 @@ const libraryPictures = (() => {
   }
   function pump() {
     if (timer) return;
-    while (running < 3 && waiting.size) {
+    while (running < 6 && waiting.size) {
       const button = waiting.values().next().value;
       waiting.delete(button);
       const cacheKey = visible.get(button);
@@ -574,8 +578,32 @@ const libraryPictures = (() => {
       running++;
       show(button, cacheKey).catch(() => {}).finally(() => { running--; pump(); });
     }
+    // 先読みは最大2件に抑え、スクロール後の表示用に枠を残す。
+    for (const [cacheKey, id] of ahead) {
+      if (running >= 6 || warming.size >= 2) break;
+      if (pending.has(cacheKey) || warming.has(cacheKey)) continue;
+      running++;
+      warming.add(cacheKey);
+      requestPicture(id, cacheKey).catch(() => {}).finally(() => {
+        ahead.delete(cacheKey);
+        warming.delete(cacheKey);
+        running--;
+        pump();
+      });
+    }
+  }
+  function planAhead() {
+    ahead.clear();
+    if (!visible.size || navigator.connection?.saveData) return;
+    const last = Math.max(...Array.from(visible.keys(), b => positions.get(b)));
+    const jackets = $("rows").classList.contains("jackets");
+    for (const id of ordered.slice(last + 1, last + 13)) {
+      if (driveId(id)) ahead.set(jackets ? jacketKey(id) : id, id);
+    }
   }
   function reset() {
+    ordered.length = 0;
+    ahead.clear();
     enabled = read(preference, true);
     clearTimeout(timer);
     timer = null;
@@ -601,9 +629,11 @@ const libraryPictures = (() => {
         }
       }
       clearTimeout(timer);
-      timer = setTimeout(() => { timer = null; pump(); }, 85);
+      timer = setTimeout(() => { timer = null; planAhead(); pump(); }, 60);
     }, { threshold: 0.01 });
     button.dataset.pictureId = id;
+    positions.set(button, ordered.length);
+    ordered.push(id);
     observer.observe(button);
   }
   function setting() {
