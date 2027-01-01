@@ -865,3 +865,9 @@ dialog#officialChanges[open] { width:min(985px,96vw); }
   padding:6px 10px; border-radius:7px; background:#151a32e6; color:white;
   font-size:12px; font-variant-numeric:tabular-nums;
 }
+.driveChanges { max-height: 230px; overflow:auto; overflow-wrap:anywhere; }
+.driveSettings summary { cursor:pointer; color:var(--accent); }
+.driveSync label { display:flex; gap:8px; align-items:center; margin-top:12px; }
+.driveSync label input { min-height:0; height:18px; }
+.driveSettings .row { flex-wrap:wrap; }
+.driveFolders span { min-width:0; overflow-wrap:anywhere; }

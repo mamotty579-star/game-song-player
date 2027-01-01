@@ -89,6 +89,7 @@ function applyDraft(rows, message, replacements, reviewState) {
     }
   }
   lastSaved = data;
+  if (typeof drive !== "undefined") drive.changed();
   try {
     localStorage.setItem(storage + ".empty", String(!rows.length));
   } catch {}

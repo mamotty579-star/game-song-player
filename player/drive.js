@@ -33,7 +33,9 @@ const drive = (() => {
       db.close();
     }
   }
+  let differences = [], refreshing, staleTab = false;
   function install(data) {
+    differences = data.changes || [];
     index.clear();
     for (const f of data.files) index.set("gdrive:" + f.id, f);
     profiles.clear();
@@ -41,11 +43,14 @@ const drive = (() => {
     render();
   }
   function library() {
-    return { files: [...index.values()], folders: [...profiles.values()] };
+    return { files: [...index.values()], folders: [...profiles.values()], changes: differences };
   }
   const rememberedKey = "drive.previous.v1";
   let renewalTimer, pending, retry, redraw;
   function forget() {
+    refreshing?.abort();
+    background?.abort();
+    clearTimeout(autoTimer);
     clearMedia();
     pending?.abort();
     clearTimeout(renewalTimer);
@@ -111,7 +116,14 @@ const drive = (() => {
       }
     };
     document.querySelector(".bar").after(retry);
+    window.addEventListener("online", () => scheduleAuto(1000));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) scheduleAuto(1000); });
     window.addEventListener("storage", e => {
+      if ([storage, plStorage, ratingKey, "gameSongPlayer.drive.owner"].includes(e.key)) {
+        staleTab = true;
+        background?.abort();
+        putStatus("別のタブで変更されました。再読み込みしてください。");
+      }
       if (e.key === "gameSongPlayer." + rememberedKey && (!e.newValue || e.newValue === "false")) disconnect();
     });
     // 旧版はクライアントIDだけ保存していたため、最初の一度はアカウントを選んでもらう。
@@ -121,6 +133,10 @@ const drive = (() => {
     } else reconnect(true);
   }
   function disconnect() {
+    refreshing?.abort();
+    background?.abort();
+    clearTimeout(autoTimer);
+    syncMessage = "";
     clearMedia();
     if (current?.local?.startsWith("gdrive:")) stop();
     clearTimeout(expiryTimer);
@@ -188,8 +204,12 @@ const drive = (() => {
     write(clientKey, client);
     write(rememberedKey, { client, id: user.permissionId, email: user.emailAddress, sync });
     retry.hidden = true;
-    if (lib) install(lib);
+    if (lib) {
+      install(lib);
+      if (lib.folders.length) void refreshIndex();
+    }
     else if (!signedAtStart) render();
+    scheduleAuto();
     redraw?.();
   }
   function signed(auth = session) {
@@ -226,6 +246,17 @@ const drive = (() => {
     return (await request(path, q, auth, { signal })).json();
   }
   async function scan(folders, signal, progress) {
+    const roots = [];
+    for (const root of folders) {
+      if (!valid(root.id)) throw Error("フォルダIDを確認してください。");
+      const info = await json("files/" + root.id, {
+        fields:"id,name,mimeType,trashed", supportsAllDrives:true
+      }, session, signal);
+      if (info.trashed || info.mimeType !== folderType)
+        throw Error("フォルダを確認できません。移動先や共有設定を確認してください。");
+      roots.push({id:root.id, name:info.name});
+    }
+    folders = roots;
     const queue = folders.map((f) => ({id:f.id, path:f.name})),
       visited = new Set(),
       files = new Map();
@@ -255,15 +286,37 @@ const drive = (() => {
         children.push(...result.files);
         pageToken = result.nextPageToken;
       } while (pageToken);
-      const extra = new Map();
+      const extra = new Map(), numbered = new Map();
+      const number = stem => stem.match(/^#\d+(?=-|$)/)?.[0];
+      function related(name) {
+        const stem = name.replace(/\.[^.]+$/, ""), id = number(stem);
+        const matches = [...(extra.get(stem) || [])];
+        if (id) {
+          if (stem !== id) matches.push(...(extra.get(id) || []));
+          for (const other of numbered.get(id) || [])
+            if (other !== stem) matches.push(...extra.get(other));
+        }
+        return matches;
+      }
       for (const f of children) {
         if (!valid(f.id)) continue;
         if (f.mimeType === folderType) queue.push({id:f.id, path:path + "/" + f.name});
         if (!/\.(txt|lrc|vtt|jpg|jpeg|png|webp)$/i.test(f.name)) continue;
         const stem = f.name.replace(/\.[^.]+$/, "");
-        if (!extra.has(stem)) extra.set(stem, []);
-        extra.get(stem).push({ id: f.id, name: f.name, size: f.size });
+        if (f.capabilities?.canDownload === false) continue;
+        if (!extra.has(stem)) {
+          extra.set(stem, []);
+          const id = number(stem);
+          if (id && id !== stem) {
+            if (!numbered.has(id)) numbered.set(id, []);
+            numbered.get(id).push(stem);
+          }
+        }
+        extra.get(stem).push({ id: f.id, name: f.name, size: f.size, modifiedTime:f.modifiedTime });
       }
+      for (const group of numbered.values()) group.sort();
+      const priority = f => ["lrc","vtt","txt","jpg","jpeg","png","webp"].indexOf(ext(f.name).toLowerCase());
+      for (const group of extra.values()) group.sort((a,b) => priority(a)-priority(b) || a.id.localeCompare(b.id));
       for (const f of children) {
         if (
           !valid(f.id) ||
@@ -278,7 +331,7 @@ const drive = (() => {
           folderPath: path,
           size: f.size,
           modifiedTime: f.modifiedTime,
-          extra: extra.get(f.name.replace(/\.[^.]+$/, "")) || [],
+          extra: related(f.name),
         });
       }
       progress(visited.size + "フォルダを検索　" + files.size + "件");
@@ -537,6 +590,28 @@ const drive = (() => {
       lyricFile: get,
     };
   }
+  // Read small windows around MP4 box headers, skipping the video payload.
+  async function embeddedCover(f) {
+    const size = Number(f.size), owner = account, windows = new Map();
+    if (!Number.isSafeInteger(size) || size < 16) return;
+    async function part(start, end) {
+      if (account !== owner || end-start > 10485760) throw Error("画像の読み込みを中止しました。");
+      const data = await blob(f, undefined, start + "-" + (end-1));
+      if (data.size !== end-start) throw Error("部分取得に失敗しました。");
+      return data;
+    }
+    async function header(start, end) {
+      const offset = start - start % 65536;
+      if (!windows.has(offset)) {
+        if (windows.size >= 16) throw Error("画像の検索範囲を超えました。");
+        windows.set(offset, await part(offset, Math.min(size,offset+65552)));
+      }
+      return windows.get(offset).slice(start-offset,end-offset).arrayBuffer();
+    }
+    return audioArtwork.mp4({
+      size, readCover:part, slice(start,end) { return {arrayBuffer:() => header(start,end)}; }
+    });
+  }
   async function picture(id) {
     const f = index.get(id);
     if (!f || !signed()) return;
@@ -544,8 +619,15 @@ const drive = (() => {
       const image = await audioArtwork.mp3(await head(f)).catch(() => null);
       if (image) return image;
     }
-    const image = f.extra?.find((x) => /\.(jpg|jpeg|png|webp)$/i.test(x.name));
-    if (image && Number(image.size) <= 10485760) return blob(image);
+    if (/\.mp4$/i.test(f.name)) {
+      const cover = await embeddedCover(f).catch(() => null);
+      if (cover?.size) return cover;
+    }
+    for (const image of f.extra || []) {
+      if (!/\.(jpg|jpeg|png|webp)$/i.test(image.name) || Number(image.size) > 10485760) continue;
+      const result = await blob(image).catch(() => null);
+      if (result?.size) return result;
+    }
   }
   const syncName = "game-song-library-v1.json";
   const ratingKey = "gameSongPlayer.stars.admin";
@@ -598,21 +680,99 @@ const drive = (() => {
         q: "name = '" + syncName + "' and trashed = false",
         orderBy: "modifiedTime desc",
         pageSize: 1,
-        fields: "files(id,modifiedTime,size)",
+        fields: "files(id,modifiedTime,size,version)",
       },
       session,
       signal,
     );
     return files[0];
   }
+  // Enable only after the user has chosen the authoritative copy on this browser.
+  let autoTimer, busySync = false, background, syncMessage = "";
+  const autoKey = () => "drive.sync.v1." + read(clientKey, "") + "." + account?.permissionId;
+  const autoState = () => account && read(autoKey(), {});
+  const revision = file => file && file.id + ":" + (file.version || file.modifiedTime);
+  async function digest(data) {
+    const stable = {
+      songs: data.songs.map(r => songColumns.map(k => String(r[k] ?? ""))),
+      tabs: data.tabs, stars: data.stars, folders: data.folders.map(f => f.id)
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(stable));
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).join("-");
+  }
+  function scheduleAuto(delay = 4000) {
+    clearTimeout(autoTimer);
+    if (session?.sync && autoState()?.enabled) autoTimer = setTimeout(autoRun, delay);
+  }
+  function canReceive() {
+    return !active && !moving && !document.hidden && !document.querySelector("dialog[open]") &&
+      !document.activeElement?.matches("input,textarea,[contenteditable=true]");
+  }
+  function putStatus(text) {
+    syncMessage = text;
+    const label = document.getElementById("driveSyncStatus");
+    if (label) label.textContent = text;
+  }
+  async function autoRun() {
+    if (!session?.sync || !signed() || !autoState()?.enabled) return;
+    try {
+      if (document.hidden || !navigator.onLine || !initialized || busySync || refreshing ||
+          document.querySelector(".driveSettings[open]")) return;
+      background = new AbortController();
+      await sync(null, background.signal, putStatus);
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        const msg = "自動同期を保留　" + error.message;
+        if (syncMessage !== msg) notify(msg);
+        putStatus(msg);
+      }
+    } finally {
+      background = null;
+      scheduleAuto(60000);
+    }
+  }
   async function sync(upload, signal, progress) {
+    if (busySync) throw Error("同期中です。しばらくお待ちください。");
+    busySync = true;
+    try { return await transfer(upload, signal, progress); }
+    finally { busySync = false; }
+  }
+  async function transfer(upload, signal, progress) {
+    const automatic = upload === null;
+    if (staleTab) throw Error("別のタブで変更されました。再読み込みしてください。");
+    if (!automatic) refreshing?.abort();
     if (!session?.sync || !signed()) throw Error("同期を許可してください。");
+    const settings = autoKey(), state = autoState();
+    if (automatic && read("drive.owner","") !== settings) return;
+    const check = () => {
+      signal.throwIfAborted();
+      if (staleTab || !signed() || !session.sync || autoKey() !== settings ||
+          (automatic && (!autoState()?.enabled || autoState().revision !== state.revision)))
+        throw Error("同期設定が変わりました。");
+    };
     const prev = await remote(signal);
-    const local = snapshot();
+    check();
+    const local = snapshot(), hash = await digest(local);
+    const remember = (hash, file) => {
+      if (!write(settings, {enabled:!!state.enabled && read("drive.owner","") === settings, hash, revision:revision(file)}))
+        throw Error("同期の基準を保存できません。");
+      putStatus("同期済み　" + new Date().toLocaleTimeString());
+    };
+    if (automatic) {
+      if (!prev || !state.revision || !state.hash) throw Error("手動で送信または受信してください。");
+      if (state.revision === revision(prev)) {
+        if (hash === state.hash) return putStatus("同期済み　" + new Date().toLocaleTimeString());
+        upload = true;
+      } else {
+        if (hash !== state.hash) throw Error("両方に変更があります。バックアップ後に送信か受信を選んでください。");
+        if (!canReceive()) return putStatus("再生・編集終了後に受信します。");
+        upload = false;
+      }
+    }
     if (upload) {
       if (!local.songs.length) throw Error("送信する曲がありません。");
       if (
-        !confirm(
+        !automatic && !confirm(
           local.songs.length +
             "曲・" +
             local.tabs.length +
@@ -638,24 +798,35 @@ const drive = (() => {
           .concat("--" + boundary + "--\r\n"),
       );
       if (payload.size > 33554432) throw Error("同期データが大きすぎます。");
-      await request(
+      check();
+      let etag;
+      if (prev) {
+        const meta = await request("files/" + prev.id, {fields:"id,version,modifiedTime"}, session, {signal});
+        etag = meta.headers.get("etag");
+        if (revision(await meta.json()) !== revision(prev)) throw Error("他の端末から更新されました。");
+      }
+      check();
+      const result = await request(
         "/upload/drive/v3/files" + (prev ? "/" + prev.id : ""),
-        { uploadType: "multipart" },
+        { uploadType: "multipart", fields:"id,version,modifiedTime" },
         session,
         {
           method: prev ? "PATCH" : "POST",
-          headers: { "Content-Type": "multipart/related; boundary=" + boundary },
-          body: payload,
+          headers: { "Content-Type": "multipart/related; boundary=" + boundary, ...(etag ? {"If-Match":etag} : {}) },
+          body: await payload.arrayBuffer(),
           signal,
         },
       );
+      const saved = await result.json();
+      check();
+      remember(hash, saved);
       return "送信しました。別の端末で同じアカウントにログインし、受信してください。";
     }
     if (!prev) throw Error("同期データがありません。先に元の端末から送信してください。");
     if (Number(prev.size) > 33554432) throw Error("同期データが大きすぎます。");
     const data = validate(await json("files/" + prev.id, { alt: "media" }, session, signal));
     if (
-      !confirm(
+      !automatic && !confirm(
         new Date(prev.modifiedTime).toLocaleString() +
           " のデータを受信します。\nこの端末の下書き " +
           local.songs.length +
@@ -669,14 +840,22 @@ const drive = (() => {
       )
     )
       return;
+    check();
+    const incoming = await digest(data);
+    check();
+    if (automatic && incoming === hash) return remember(hash, prev);
     const lib = await scan(data.folders, signal, progress);
+    compareIndex(lib);
+    if (revision(await remote(signal)) !== revision(prev)) throw Error("受信中にクラウドが変更されました。");
+    check();
     signal.throwIfAborted();
     const before = library();
     const owner = account.permissionId;
     await profile(owner, lib);
     const rollback = [];
     try {
-      signal.throwIfAborted();
+      check();
+      if (automatic && !canReceive()) throw Error("再生・編集終了後に再試行します。");
       if (JSON.stringify(snapshot()) !== JSON.stringify(local))
         throw Error("受信中に変更がありました。もう一度お試しください。");
       for (const [k, v] of [
@@ -688,6 +867,7 @@ const drive = (() => {
         rollback.push([k, localStorage.getItem(k)]);
         localStorage.setItem(k, v);
       }
+      remember(incoming, prev);
     } catch (error) {
       for (const [k, v] of rollback.reverse())
         v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
@@ -695,6 +875,41 @@ const drive = (() => {
       throw error;
     }
     location.reload();
+  }
+  function compareIndex(data) {
+    const changes = data.changes = [];
+    const label = f => [f.folderPath, f.name].filter(Boolean).join("/");
+    const remaining = new Map(index);
+    for (const f of data.files) {
+      const id = "gdrive:" + f.id, old = remaining.get(id);
+      if (!old) changes.push(["新規", label(f)]);
+      else if (label(old) !== label(f)) changes.push(["移動・改名", label(old) + " → " + label(f)]);
+      else if (old.modifiedTime !== f.modifiedTime || JSON.stringify(old.extra)!==JSON.stringify(f.extra))
+        changes.push(["更新", label(f)]);
+      remaining.delete(id);
+    }
+    for (const f of remaining.values()) changes.push(["未検出", label(f)]);
+  }
+  // Refresh once after login. Never delete registered songs when a file disappears.
+  async function refreshIndex() {
+    refreshing?.abort();
+    const task = refreshing = new AbortController();
+    const owner = account.permissionId;
+    try {
+      const data = await scan([...profiles.values()], task.signal, () => {});
+      task.signal.throwIfAborted();
+      compareIndex(data);
+      if (!data.changes.length && JSON.stringify(data.folders) === JSON.stringify([...profiles.values()])) return;
+      await profile(owner, data);
+      task.signal.throwIfAborted();
+      install(data);
+      redraw?.();
+      if (differences.length) notify("Googleドライブの変更 " + differences.length + "件　設定で確認できます。");
+    } catch (error) {
+      if (!task.signal.aborted) notify("Driveの再検索を保留　" + error.message);
+    } finally {
+      if (refreshing === task) refreshing = null;
+    }
   }
   function open() {
     const d = modal("Googleドライブ設定");
@@ -748,10 +963,13 @@ const drive = (() => {
       return "自動再接続を解除しました。登録曲は残ります。";
     });
     async function rebuild(folders, signal) {
+      refreshing?.abort();
       const data = await scan(folders, signal, say);
       signal.throwIfAborted();
+      compareIndex(data);
       await profile(account.permissionId, data);
       install(data);
+      scheduleAuto();
       folder.value = "";
       return "検索完了　" + data.files.length + "件";
     }
@@ -764,15 +982,26 @@ const drive = (() => {
       }
       if (!valid(id)) throw Error("フォルダのリンクまたはIDを入力してください。");
       if (profiles.has(id)) throw Error("登録済みのフォルダです。");
-      const f = await json(
-        "files/" + id,
-        { fields: "id,name,mimeType,trashed", supportsAllDrives: true },
-        session,
-        signal,
-      );
-      if (f.mimeType !== folderType || f.trashed) throw Error("フォルダを指定してください。");
-      return rebuild([...profiles.values(), { id, name: f.name }], signal);
+      return rebuild([...profiles.values(), { id }], signal);
     });
+    const changes = el("details");
+    function showChanges() {
+      const counts = new Map();
+      for (const [kind] of differences) counts.set(kind, (counts.get(kind)||0)+1);
+      const summary = el("summary", "前回の検索結果　" +
+        ([...counts].map(([k,n]) => k+" "+n+"件").join("　") || "変更なし"));
+      const rows = div("driveChanges");
+      const more = btn("続きを表示", page);
+      let cursor = 0;
+      function page() {
+        for (const [kind, text] of differences.slice(cursor,cursor+100))
+          rows.append(el("p", kind + "　" + text));
+        cursor += 100;
+        more.hidden = cursor >= differences.length;
+      }
+      page();
+      changes.replaceChildren(summary, el("p","未検出には削除・移動・共有解除などが含まれます。登録曲は自動削除しません。"), rows, more);
+    }
     const rescan = button("再検索", (signal) => rebuild([...profiles.values()], signal));
     const exportList = button("Googleドライブ一覧をExcel出力", async (signal) => {
       if (!window.XLSX) throw Error("Excelライブラリを読み込めません。ページを再読み込みしてください。");
@@ -856,7 +1085,33 @@ const drive = (() => {
     const permit = button("端末間同期を許可", (signal) => authorize(input.value.trim(), true, signal));
     const send = button("この端末から送信", (s) => sync(true, s, say));
     const receive = button("この端末で受信", (s) => sync(false, s, say));
-    const syncRow = div("row", send, receive);
+    const toggle = el("input");
+    toggle.type = "checkbox";
+    toggle.style.width = "auto";
+    const label = el("label");
+    label.append(toggle, " この端末で自動同期");
+    const stateLabel = el("p");
+    stateLabel.id = "driveSyncStatus";
+    toggle.onchange = () => {
+      const state = autoState();
+      if (!state?.revision || !state.hash) {
+        toggle.checked = false;
+        return putStatus("まず、この端末から送信するか、他の端末のデータを受信してください。");
+      }
+      if (toggle.checked && !confirm("曲情報（PCの相対パスを含む）、タブ、評価、フォルダ設定を自動で送受信します。受信時は画面を再読み込みします。続けますか？")) {
+        toggle.checked = false;
+        return;
+      }
+      if (toggle.checked && !write("drive.owner", autoKey())) {
+        toggle.checked = false;
+        return;
+      }
+      if (!write(autoKey(), {...state, enabled:toggle.checked})) toggle.checked = !!state.enabled;
+      if (!toggle.checked) background?.abort();
+      putStatus(toggle.checked ? "自動同期を有効にしました。" : "自動同期を停止しました。");
+      scheduleAuto(1000);
+    };
+    const syncRow = div("driveSync", div("row", send, receive), label, stateLabel);
     function draw() {
       const ok = signed();
       input.disabled = !!ok;
@@ -866,6 +1121,7 @@ const drive = (() => {
       who.textContent = ok
         ? (account.emailAddress || account.displayName || "接続中") + "　検出 " + index.size + "件"
         : "未接続";
+      showChanges();
       list.replaceChildren();
       for (const f of profiles.values()) {
         const remove = button("解除", (signal) => {
@@ -879,6 +1135,8 @@ const drive = (() => {
       }
       permit.hidden = !!session?.sync;
       syncRow.hidden = !session?.sync;
+      toggle.checked = !!autoState()?.enabled && read("drive.owner","") === autoKey();
+      stateLabel.textContent = syncMessage || (toggle.checked ? "自動同期中" : "初回は送信または受信後に自動同期を有効にできます。");
       exportList.disabled = register.disabled = !index.size;
       tags.disabled = !index.size;
     }
@@ -886,7 +1144,7 @@ const drive = (() => {
       el("h3", "音楽フォルダ"),
       list,
       folder,
-      div("row", add, rescan),
+      div("row", add, rescan), changes,
       el("p", "共有フォルダも指定できます。サブフォルダを含めて検索し、同じファイルIDは1曲にまとめます。"),
       div("row", register, tags),
       div("row", exportList),
@@ -916,5 +1174,8 @@ const drive = (() => {
     draw();
     identity().catch((e) => say(e.message));
   }
-  return { start, forget, open, prefetch, source, cancel, format, picture, version: (id) => signed() && index.get(id)?.modifiedTime };
+  return { changed: () => scheduleAuto(), start, forget, open, prefetch, source, cancel, format, picture, version(id) {
+    const file = index.get(id);
+    return signed() && file && JSON.stringify(["drive2", file.modifiedTime, file.size, file.extra]);
+  } };
 })();

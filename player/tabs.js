@@ -120,6 +120,7 @@ function commitTabs(next) {
     const json = JSON.stringify(packTabs(next));
     localStorage.setItem(plStorage, json);
     tabsSnapshot = json;
+    if (typeof drive !== "undefined") drive.changed();
     customTabs = next;
     return true;
   } catch {

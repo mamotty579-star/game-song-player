@@ -302,7 +302,7 @@ const audioArtwork = (() => {
         if (children[parent].includes(kind)) {
           if (kind === "data") {
             if (size > header + 8 && size - header - 8 <= limit)
-              return file.slice(pos + header + 8, pos + size);
+              return file.readCover ? file.readCover(pos + header + 8, pos + size) : file.slice(pos + header + 8, pos + size);
           } else {
             const result = await boxes(kind, pos + header + (kind === "meta" ? 4 : 0), pos + size);
             if (result) return result;

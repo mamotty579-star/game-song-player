@@ -169,6 +169,7 @@ const libraryTools = (() => {
           if (i) next.set(key(r), i);
           else next.delete(key(r));
           if (!write(ratingKey, [...next])) return;
+          if (typeof drive !== "undefined") drive.changed();
           ratings = next;
           d.close();
           updateSmart();
