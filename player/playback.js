@@ -712,7 +712,6 @@ function updateFullscreen() {
   deck.classList.toggle("expanded", active === "full" || active === "window");
   const label = active ? name + "を終了" : name;
   mark(fullscreenButton, active === "full" ? "collapse" : glyph, label);
-  fullscreenButton.title = label + "（クリックで切替／長押し・右クリックでモード選択）";
   fullscreenButton.setAttribute("aria-pressed", !!active);
 }
 async function switchMode(mode) {
@@ -740,10 +739,17 @@ const modePicker = el("dialog");
 modePicker.className = "modePicker";
 modePicker.setAttribute("aria-label", "表示モードを選択");
 deck.append(modePicker);
-fullscreenButton.setAttribute("aria-haspopup", "dialog");
+const modeArrow = btn("", openModePicker);
+modeArrow.id = "displayModeMenu";
+modeArrow.title = "表示モードを選択";
+modeArrow.setAttribute("aria-label", modeArrow.title);
+modeArrow.setAttribute("aria-haspopup", "dialog");
+const modeControls = div("modeControls");
+fullscreenButton.before(modeControls);
+modeControls.append(fullscreenButton, modeArrow);
 function openModePicker() {
   if (modePicker.open) return;
-  const rect = fullscreenButton.getBoundingClientRect();
+  const rect = modeArrow.getBoundingClientRect();
   modePicker.replaceChildren();
   for (const [id, name, glyph] of displayModes) {
     const item = btn("", () => {
@@ -765,34 +771,13 @@ function openModePicker() {
 modePicker.onpointerdown = e => {
   if (e.target === modePicker) modePicker.close();
 };
-let holdTimer, held = false;
-function cancelHold() { clearTimeout(holdTimer); }
-fullscreenButton.onpointerdown = e => {
-  if (!e.isPrimary || e.button !== 0) return;
-  cancelHold();
-  held = false;
-  holdTimer = setTimeout(() => {
-    held = true;
-    openModePicker();
-  }, 500);
-};
-for (const event of ["pointerup", "pointercancel", "pointerleave"])
-  fullscreenButton.addEventListener(event, cancelHold);
-fullscreenButton.oncontextmenu = e => {
-  e.preventDefault();
-  cancelHold();
-  openModePicker();
-};
-fullscreenButton.onkeydown = e => {
+modeControls.onkeydown = e => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     openModePicker();
   }
 };
-fullscreenButton.onclick = e => {
-  if (!modePicker.open && !(held && e.detail)) switchMode(activeMode() ? null : preferredMode);
-  held = false;
-};
+fullscreenButton.onclick = () => switchMode(activeMode() ? null : preferredMode);
 document.addEventListener("keydown", (e) => {
   if (
     e.altKey ||

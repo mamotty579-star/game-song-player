@@ -31,7 +31,7 @@
     "lyric-editor.js?v=77",
     "equalizer.js?v=77",
     "library-tools.js?v=101",
-    "playback.js?v=106",
+    "playback.js?v=107",
   ];
 
   let dark = matchMedia("(prefers-color-scheme:dark)").matches;
