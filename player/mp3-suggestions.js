@@ -149,7 +149,8 @@ const mp3Suggestions = (() => {
     const hint = "登録済みMP3 " + files.size + "曲　対象項目を選んで調査できます。";
     options.onchange = () => { panel.replaceChildren(); status.textContent = hint; };
     status.textContent = hint;
-    d.append(options, search, panel);
+    const web = webCredits.setup(d,files,boxes,panel,status,review,()=>before===songs);
+    d.append(options, search, web, panel);
     function review(items) {
       const chosen = new Set(), list = div("suggestList"), count = el("strong"), error = el("p");
       const labels = ["","低","中","高"];
@@ -200,6 +201,13 @@ const mp3Suggestions = (() => {
           };
           label.append(box, div("",el("small",item.r.曲名+"　"+item.file),el("strong",item.c+"　"+item.value),
             el("small","確度 "+labels[item.rank]+"　"+item.source)));
+          if (item.url) {
+            const source = el("a","出典を開く ↗");
+            source.href=item.url;
+            source.target="_blank";
+            source.rel="noopener noreferrer";
+            label.lastChild.append(source);
+          }
           list.append(label);
         }
         list.scrollTop = 0;

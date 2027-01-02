@@ -30,7 +30,8 @@
     "sound-tools.js?v=86",
     "lyric-editor.js?v=77",
     "equalizer.js?v=77",
-    "mp3-suggestions.js?v=108",
+    "web-credits.js?v=109",
+    "mp3-suggestions.js?v=109",
     "library-tools.js?v=108",
     "playback.js?v=107",
   ];

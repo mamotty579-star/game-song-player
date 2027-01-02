@@ -2250,3 +2250,12 @@ dialog.gspWriter { width:min(560px,94vw); overflow-wrap:anywhere; font-size:14px
 .suggestList small { display: block; }
 .suggestResults .row { margin: 8px 0; }
 .suggestResults .row strong { margin-right: auto; }
+.webCredits { border-block: 1px solid var(--line); padding-block: 12px; margin-top: 14px; }
+.webCredits summary { font-weight: 600; }
+.webCredits input[type=search] { width: 100%; margin-block: 6px; }
+.webCredits .row { margin-top: 6px; }
+.webCredits .row > strong { font-size: 13px; color: var(--muted); }
+.webChoices { max-height: 26dvh; overflow: auto; overscroll-behavior: contain; }
+.webChoices label { border-bottom: 1px solid var(--line); padding: 6px; }
+.webChoices label:has(:checked) { background: var(--soft); }
+.suggestList a { font-size: 13px; text-decoration: underline; }
