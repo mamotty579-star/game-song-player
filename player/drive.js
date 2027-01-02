@@ -1233,7 +1233,7 @@ const drive = (() => {
     draw();
     identity().catch((e) => say(e.message));
   }
-  return { changed: () => scheduleAuto(), start, forget, open, prefetch, source, cancel, format, picture, version(id) {
+  return { fileName: id => index.get(id)?.name, changed: () => scheduleAuto(), start, forget, open, prefetch, source, cancel, format, picture, version(id) {
     const file = index.get(id);
     return signed() && file && JSON.stringify(["drive3", account.permissionId, file.modifiedTime, file.size, file.extra?.filter(x => /\.(jpg|jpeg|png|webp)$/i.test(x.name))]);
   } };

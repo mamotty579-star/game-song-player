@@ -201,6 +201,7 @@ const libraryTools = (() => {
     };
     group("楽曲管理", [
       ["複数曲を一括編集", () => batch(tabSongs)],
+      ["曲情報の自動補完", () => mp3Suggestions.open(commit)],
       ["ファイル情報", () => files(false)],
       ["MP4変換", mediaTools.convert],
       ...(!management ? [["公開曲の編集・非表示を管理", managePublicChanges]] : []),

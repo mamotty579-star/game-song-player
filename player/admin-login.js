@@ -19,7 +19,7 @@
     "audio-artwork.js?v=103",
     "mp3-cover.js?v=89",
     "media-tools.js?v=89",
-    "drive.js?v=104",
+    "drive.js?v=108",
     "library.js?v=106",
     "excel.js?v=98",
     "admin-review.js?v=82",
@@ -30,7 +30,8 @@
     "sound-tools.js?v=86",
     "lyric-editor.js?v=77",
     "equalizer.js?v=77",
-    "library-tools.js?v=101",
+    "mp3-suggestions.js?v=108",
+    "library-tools.js?v=108",
     "playback.js?v=107",
   ];
 

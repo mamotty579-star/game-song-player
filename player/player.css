@@ -2238,3 +2238,15 @@ dialog.gspWriter { width:min(560px,94vw); overflow-wrap:anywhere; font-size:14px
 .gspChanges label input { flex:none; }
 .gspChanges strong { font-size:12px; color:var(--muted); }
 .gspWriter .row { justify-content:flex-end; }
+
+.mp3Suggest details { margin-bottom: 12px; }
+.mp3Suggest summary { cursor: pointer; color: var(--accent); }
+.suggestFields { display: grid; grid-template-columns: repeat(auto-fit,minmax(134px,1fr)); margin: 8px 0; }
+.mp3Suggest label { display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 36px; font-size: 14px; }
+.mp3Suggest input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.suggestList { max-height: 36dvh; overflow: auto; overscroll-behavior: contain; }
+.suggestList label { padding: 8px; border-bottom: 1px solid var(--line); }
+.suggestList label:has(:checked) { background: var(--soft); }
+.suggestList small { display: block; }
+.suggestResults .row { margin: 8px 0; }
+.suggestResults .row strong { margin-right: auto; }
